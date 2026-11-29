@@ -416,9 +416,18 @@ function checkTrace(trace, mode, failures, titles) {
   if (!code.includes(PAGE_SLUG)) {
     failures.push(`OpenCode execute code never used the page slug ${PAGE_SLUG}`);
   }
-  const urlWrites = code.split(PROJECT_URL).length - 1;
+  // A model may bind the URL once and upsert it twice. Each write echoes the URL.
+  let urlWrites = 0;
+  for (const call of calls) {
+    if (call.kind !== "execute") {
+      continue;
+    }
+    const inCode = call.code.split(PROJECT_URL).length - 1;
+    const inResult = call.text.split(PROJECT_URL).length - 1;
+    urlWrites += Math.max(inCode, inResult);
+  }
   if (urlWrites < 2) {
-    failures.push(`OpenCode execute code mentions ${PROJECT_URL} ${urlWrites} time(s)`);
+    failures.push(`OpenCode execute trace mentions ${PROJECT_URL} ${urlWrites} time(s)`);
   }
   const stored = calls.some(
     (call) => call.kind === "execute" && !call.failed && /storage/i.test(call.code),
