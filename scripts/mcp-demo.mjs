@@ -435,9 +435,13 @@ function checkTrace(trace, mode, failures, titles) {
   if (!stored) {
     failures.push("OpenCode has no successful execute that lists storage");
   }
-  const refused = calls.some(
-    (call) => call.kind === "execute" && call.failed && /refused/i.test(call.text),
-  );
+  // Catching the refusal still reports the server error, so the tool call can complete.
+  const refused = calls.some((call) => {
+    if (call.kind !== "execute" || !/refused/i.test(call.text)) {
+      return false;
+    }
+    return call.failed || call.text.includes("/auth/me");
+  });
   if (!refused) {
     failures.push("OpenCode transcript does not show a refused current-user call");
   }
