@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Probe the local Blog Copilot stack. Exits 0 only when API, frontend,
+# Probe the local blog stack. Exits 0 only when API, frontend,
 # Postgres, and object storage all answer. Safe to re-run.
 set -euo pipefail
 

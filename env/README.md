@@ -15,6 +15,12 @@ cp env/production.env.example env/production.env
 The resulting `*.env` files are ignored by Git and excluded from Docker build
 contexts. The `*.env.example` files are the tracked configuration contract.
 
+A native backend still needs the local database, fixtures, and object storage:
+
+```sh
+docker compose up -d db external-fixtures object-storage object-storage-init
+```
+
 Run a command with an explicit profile from the repository root:
 
 ```sh
@@ -35,3 +41,27 @@ docker compose --profile test up -d \
 Profile files use shell-compatible `KEY=value` declarations. URL-encode special
 characters in connection-string credentials. Do not put commands or other shell
 code in a profile.
+
+## Frontend
+
+For a native frontend, install dependencies and start Vite from `frontend/`:
+
+```sh
+cd frontend
+bun install --frozen-lockfile
+bun run dev
+```
+
+Put browser-visible values in `frontend/.env`:
+
+```env
+VITE_API_BASE_URL=http://localhost:8080
+VITE_WS_URL=ws://localhost:8080/websocket
+VITE_PUBLIC_S3_URL_PREFIX=http://localhost:9000/blog
+```
+
+`VITE_GA_MEASUREMENT_ID` is optional. Leave it unset locally. Set it to a GA4
+measurement ID (`G-…`) only in the production frontend build. The backend's
+`PUBLIC_API_URL` and `PUBLIC_APP_URL` configure MCP OAuth callback and return
+origins. Model endpoints in `local.env` point at the fixture service. Unset
+model endpoints use the real OpenAI, Groq, and Exa APIs.

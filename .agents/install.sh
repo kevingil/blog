@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Agent-agnostic environment bootstrap for the Blog Copilot Docker Compose stack.
+# Agent-agnostic environment bootstrap for the blog Docker Compose stack.
 #
 # Purpose: make a bare Linux VM (e.g. a Cloud Agent sandbox that ships without
 # Docker) capable of running `docker compose`. On a machine that already has a
