@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Agent-agnostic startup for the Blog Copilot Docker Compose stack.
+# Agent-agnostic startup for the blog Docker Compose stack.
 # Ensures a Docker daemon is available, then brings the full stack up and waits
 # for the API health check. Idempotent; safe to re-run.
 set -euo pipefail
