@@ -1,0 +1,29 @@
+# MCP
+
+`/mcp` is a streamable HTTP MCP server. It replaced the in-app copilot. An admin holding a JWT session creates a token at `POST /auth/mcp-tokens`. The plaintext is returned once and starts with `mcp_`. OAuth access tokens for this resource use the same prefix. An MCP token cannot mint or revoke tokens, and it cannot change the password.
+
+Two tools are exposed:
+
+- `search` matches words against method, path, operation id, summary, and parameters in the live OpenAPI document. It returns articles, pages, projects, sources, and storage operations, including parameters and request or response schemas. It does not call the API. The default limit is 10 and the maximum is 25.
+- `execute` runs a short async JavaScript snippet. The snippet is an async function body: `await blog.request({ method, path, query, body })` and return a JSON value. `blog.request` dispatches in-process to one of those same routes and returns `{ status, body }`, using the caller's bearer token. `console.log` comes back with the result. Other routes, network, files, timers, and imports are unavailable. A thrown error, a disallowed path, a timeout, or a limit is a tool error.
+
+Auth, insights, workers, task runs, and `/agent` are excluded.
+
+`PUBLIC_API_URL` and `PUBLIC_APP_URL` configure the OAuth callback and return origins. Local Compose sets both to the local frontend and API.
+
+## Demo harness
+
+[`scripts/mcp-demo.sh`](../scripts/mcp-demo.sh) starts the same test-profile Postgres and MinIO services, migrates a separate `blog_mcp_demo` database with the local `migrate` binary, and runs `blog-backend` against the local fixture process. The first account, `mcp-demo@example.com` / `McpDemoPass123!`, is the admin. The script mints an `mcp_` token and writes a project-scoped [OpenCode](https://opencode.ai) config in its own workspace. It does not edit `~/.config/opencode`. That config registers `http://127.0.0.1:8080/mcp` as a remote MCP server (`oauth: false`, `Authorization: Bearer {env:BLOG_MCP_TOKEN}`, `codemode: false`, `protocol: "legacy"`). `codemode: false` puts the server's `search` and `execute` tools on the model's tool list as `blog_search` and `blog_execute`.
+
+The script installs OpenCode CLI 2.4.2 (`@opencode/cli`) when that version is not already on `PATH` or in its cache, starts a private `opencode serve` in that workspace, and runs `opencode run --format json` against it on [`scripts/mcp-demo-prompt.txt`](../scripts/mcp-demo-prompt.txt). That prompt states the outcomes and does not include paths or code: search the API, write two drafts on a theme, list them, revise one, edit the page `mcp-demo-desk`, upsert `https://example.test/mcp-demo-harbor` twice, attach two sources, list storage, and try to read the current user. The script then reads those rows back through the REST API and exits non-zero if any check fails.
+
+`MCP_DEMO_MODEL` is required, in `provider/model` form, and is passed to `opencode run --model`. There is no default. OpenCode reads the provider credential from the environment. Any OpenCode provider works: OpenAI, another lab, or an open-source model behind an OpenAI-compatible endpoint. The script does not set a provider, a base URL, or an API key.
+
+```bash
+MCP_DEMO_MODEL=openai/gpt-6.1-sol ./scripts/mcp-demo.sh
+MCP_DEMO_MODEL=anthropic/claude-sonnet-5-5 ./scripts/mcp-demo.sh
+```
+
+An unset `MCP_DEMO_MODEL` exits non-zero. `MCP_DEMO_CLIENT=1` skips OpenCode, does not require a model, and runs the scripted MCP client in [`scripts/mcp-demo.mjs`](../scripts/mcp-demo.mjs). That path does not write an OpenCode transcript. The script is not part of CI.
+
+Logs and, when `asciinema` is installed, a cast of the run go to `tmp/mcp-demo`. Set `MCP_DEMO_ARTIFACT_DIR` to write them somewhere else. `MCP_DEMO_NO_RECORD=1` skips the cast. `agg` renders a gif from the cast, and `ffmpeg` makes an mp4 from that gif.
