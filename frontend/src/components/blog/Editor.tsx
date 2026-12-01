@@ -1387,8 +1387,8 @@ export default function ArticleEditor({ isNew = false }: { isNew?: boolean }) {
                     ) : (
                       <DropdownMenuItem asChild>
                         <Link
-                          to="/blog"
-                          params={{ slug: article?.article.slug || '' }}
+                          to="/blog/$blogSlug"
+                          params={{ blogSlug: article?.article.id || '' }}
                           search={{ page: undefined, tag: undefined, search: undefined }}
                           target="_blank"
                         >

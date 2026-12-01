@@ -308,6 +308,7 @@ export default function ArticlesList({ pagination }: ArticleListProps) {
                 <CardContent className="p-0">
                   <ArticleHref
                     slug={article.article.slug as string}
+                    id={article.article.id}
                     externalUrl={externalUrl}
                     className="flex items-stretch gap-4"
                   >

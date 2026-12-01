@@ -58,6 +58,7 @@ function articleMeta(article: ArticleListItem) {
     dateStr,
     plain,
     slug: article.article.slug as string,
+    id: article.article.id,
     author: article.author?.name,
     externalUrl: externalArticleUrl(article.article),
     tags: (article.tags ?? []).map((tag) => tag.name).filter((name) => name.length > 0),
@@ -154,10 +155,11 @@ function ArticlesSection() {
 }
 
 function LeadArticle({ article }: { article: ArticleListItem }) {
-  const { title, image, dateStr, plain, slug, author, externalUrl } = articleMeta(article);
+  const { title, image, dateStr, plain, slug, id, author, externalUrl } = articleMeta(article);
   return (
     <ArticleHref
       slug={slug}
+      id={id}
       externalUrl={externalUrl}
       className={cn(glassCard, "group flex items-center gap-4 p-3")}
     >
@@ -189,10 +191,11 @@ function ArticleTags({ tags }: { tags: string[] }) {
 }
 
 function ArticleRow({ article, bordered }: { article: ArticleListItem; bordered: boolean }) {
-  const { title, image, dateStr, plain, slug, author, externalUrl, tags } = articleMeta(article);
+  const { title, image, dateStr, plain, slug, id, author, externalUrl, tags } = articleMeta(article);
   return (
     <ArticleHref
       slug={slug}
+      id={id}
       externalUrl={externalUrl}
       className={cn(
         "group flex items-start gap-3 px-3 py-2.5 hover:bg-accent transition-colors",
