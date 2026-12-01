@@ -6098,6 +6098,81 @@
         ]
       }
     },
+    "/sources/article/{articleId}/link/{sourceId}": {
+      "delete": {
+        "tags": [
+          "sources"
+        ],
+        "operationId": "unlinkArticleSource",
+        "parameters": [
+          {
+            "name": "articleId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "sourceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse_SuccessFlag"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/sources/article/{articleId}/search": {
       "get": {
         "tags": [
@@ -6508,6 +6583,143 @@
         "security": [
           {
             "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/stats/popular": {
+      "get": {
+        "tags": [
+          "stats"
+        ],
+        "operationId": "getPopularStats",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "How many articles to return",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse_PopularStatsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/stats/sync": {
+      "post": {
+        "tags": [
+          "stats"
+        ],
+        "operationId": "syncArticleStats",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SyncStatsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse_SyncStatsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/stats/views": {
+      "get": {
+        "tags": [
+          "stats"
+        ],
+        "operationId": "listArticleViews",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse_Vec_ArticleViewCountResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
           }
         ]
       }
@@ -7129,6 +7341,46 @@
         ]
       }
     },
+    "/visits": {
+      "post": {
+        "tags": [
+          "stats"
+        ],
+        "operationId": "recordVisit",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordVisitRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse_RecordVisitResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/websocket": {
       "get": {
         "tags": [
@@ -7736,6 +7988,23 @@
               "null"
             ],
             "format": "date-time"
+          }
+        }
+      },
+      "ArticleViewCountResponse": {
+        "type": "object",
+        "required": [
+          "article_id",
+          "views"
+        ],
+        "properties": {
+          "article_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "views": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -9878,6 +10147,65 @@
           }
         }
       },
+      "PopularArticleResponse": {
+        "type": "object",
+        "required": [
+          "id",
+          "slug",
+          "title",
+          "views",
+          "first_party",
+          "google_analytics"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "views": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "first_party": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "google_analytics": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "PopularStatsResponse": {
+        "type": "object",
+        "required": [
+          "visitors",
+          "views",
+          "articles"
+        ],
+        "properties": {
+          "visitors": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "views": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "articles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PopularArticleResponse"
+            }
+          }
+        }
+      },
       "PopularTagsResponse": {
         "type": "object",
         "required": [
@@ -10341,6 +10669,38 @@
           }
         }
       },
+      "RecordVisitRequest": {
+        "type": "object",
+        "required": [
+          "visitor_id",
+          "path"
+        ],
+        "properties": {
+          "visitor_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "path": {
+            "type": "string"
+          }
+        }
+      },
+      "RecordVisitResponse": {
+        "type": "object",
+        "required": [
+          "visitor_id",
+          "article_recorded"
+        ],
+        "properties": {
+          "visitor_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "article_recorded": {
+            "type": "boolean"
+          }
+        }
+      },
       "RegisterRequest": {
         "type": "object",
         "required": [
@@ -10528,7 +10888,8 @@
           "content",
           "url",
           "source_type",
-          "created_at"
+          "created_at",
+          "article_count"
         ],
         "properties": {
           "id": {
@@ -10569,6 +10930,10 @@
           },
           "created_at": {
             "type": "string"
+          },
+          "article_count": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -12171,6 +12536,38 @@
           }
         }
       },
+      "SuccessResponse_PopularStatsResponse": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "visitors",
+              "views",
+              "articles"
+            ],
+            "properties": {
+              "visitors": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "views": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "articles": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PopularArticleResponse"
+                }
+              }
+            }
+          }
+        }
+      },
       "SuccessResponse_PopularTagsResponse": {
         "type": "object",
         "required": [
@@ -12418,6 +12815,30 @@
           }
         }
       },
+      "SuccessResponse_RecordVisitResponse": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "visitor_id",
+              "article_recorded"
+            ],
+            "properties": {
+              "visitor_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "article_recorded": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      },
       "SuccessResponse_RunWorkerResponse": {
         "type": "object",
         "required": [
@@ -12573,7 +12994,8 @@
               "content",
               "url",
               "source_type",
-              "created_at"
+              "created_at",
+              "article_count"
             ],
             "properties": {
               "id": {
@@ -12614,6 +13036,10 @@
               },
               "created_at": {
                 "type": "string"
+              },
+              "article_count": {
+                "type": "integer",
+                "format": "int64"
               }
             }
           }
@@ -12697,6 +13123,33 @@
             "properties": {
               "success": {
                 "type": "boolean"
+              }
+            }
+          }
+        }
+      },
+      "SuccessResponse_SyncStatsResponse": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "updated",
+              "missing"
+            ],
+            "properties": {
+              "updated": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "missing": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
               }
             }
           }
@@ -12979,6 +13432,34 @@
                     "$ref": "#/components/schemas/ImageAsset"
                   }
                 ]
+              }
+            }
+          }
+        }
+      },
+      "SuccessResponse_Vec_ArticleViewCountResponse": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "article_id",
+                "views"
+              ],
+              "properties": {
+                "article_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "views": {
+                  "type": "integer",
+                  "format": "int64"
+                }
               }
             }
           }
@@ -13645,6 +14126,64 @@
                 "type": "integer",
                 "format": "int32"
               }
+            }
+          }
+        }
+      },
+      "SyncStatRow": {
+        "type": "object",
+        "required": [
+          "slug",
+          "day",
+          "views"
+        ],
+        "properties": {
+          "slug": {
+            "type": "string"
+          },
+          "day": {
+            "type": "string",
+            "description": "Calendar day, `YYYY-MM-DD`."
+          },
+          "views": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "SyncStatsRequest": {
+        "type": "object",
+        "required": [
+          "source",
+          "rows"
+        ],
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SyncStatRow"
+            }
+          }
+        }
+      },
+      "SyncStatsResponse": {
+        "type": "object",
+        "required": [
+          "updated",
+          "missing"
+        ],
+        "properties": {
+          "updated": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
             }
           }
         }
