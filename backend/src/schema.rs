@@ -65,7 +65,6 @@ diesel::table! {
 
     article_source (id) {
         id -> Uuid,
-        article_id -> Uuid,
         #[max_length = 500]
         title -> Nullable<Varchar>,
         content -> Text,
@@ -75,6 +74,17 @@ diesel::table! {
         embedding -> Nullable<Vector>,
         meta_data -> Nullable<Jsonb>,
         created_at -> Nullable<Timestamptz>,
+        url_key -> Nullable<Text>,
+    }
+}
+
+diesel::table! {
+    use diesel::sql_types::*;
+
+    article_source_link (article_id, source_id) {
+        article_id -> Uuid,
+        source_id -> Uuid,
+        created_at -> Timestamptz,
     }
 }
 
@@ -538,7 +548,8 @@ diesel::joinable!(oauth_authorization_code -> oauth_client (client_id));
 diesel::joinable!(upload_files -> account (created_by));
 diesel::joinable!(upload_file_refs -> upload_files (upload_file_id));
 diesel::joinable!(article -> account (author_id));
-diesel::joinable!(article_source -> article (article_id));
+diesel::joinable!(article_source_link -> article (article_id));
+diesel::joinable!(article_source_link -> article_source (source_id));
 diesel::joinable!(article_version -> account (edited_by));
 diesel::joinable!(content_topic_match -> crawled_content (content_id));
 diesel::joinable!(content_topic_match -> insight_topic (topic_id));
@@ -564,6 +575,7 @@ diesel::allow_tables_to_appear_in_same_query!(
     account,
     article,
     article_source,
+    article_source_link,
     article_version,
     content_topic_match,
     crawled_content,
