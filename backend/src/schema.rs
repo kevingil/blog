@@ -105,6 +105,21 @@ diesel::table! {
 diesel::table! {
     use diesel::sql_types::*;
 
+    reader_event (id) {
+        id -> Int8,
+        visitor_id -> Nullable<Uuid>,
+        seen_at -> Timestamptz,
+        path -> Text,
+        latitude -> Nullable<Float8>,
+        longitude -> Nullable<Float8>,
+        place -> Nullable<Text>,
+        title -> Nullable<Text>,
+    }
+}
+
+diesel::table! {
+    use diesel::sql_types::*;
+
     article_view_day (article_id, day, source) {
         article_id -> Uuid,
         day -> Date,
