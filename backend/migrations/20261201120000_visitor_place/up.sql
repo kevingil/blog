@@ -1,0 +1,4 @@
+ALTER TABLE visitor
+    ADD COLUMN latitude DOUBLE PRECISION,
+    ADD COLUMN longitude DOUBLE PRECISION,
+    ADD COLUMN place TEXT;

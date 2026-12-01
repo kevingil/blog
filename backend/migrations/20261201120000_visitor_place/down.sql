@@ -1,0 +1,4 @@
+ALTER TABLE visitor
+    DROP COLUMN IF EXISTS place,
+    DROP COLUMN IF EXISTS longitude,
+    DROP COLUMN IF EXISTS latitude;

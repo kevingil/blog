@@ -96,6 +96,9 @@ diesel::table! {
         first_seen -> Timestamptz,
         last_seen -> Timestamptz,
         last_path -> Nullable<Text>,
+        latitude -> Nullable<Float8>,
+        longitude -> Nullable<Float8>,
+        place -> Nullable<Text>,
     }
 }
 
