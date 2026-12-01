@@ -25,6 +25,7 @@ import {
 import { useLocation, useNavigate } from "@tanstack/react-router"
 import { useInfiniteQuery } from "@tanstack/react-query"
 import { getArticles } from "@/services/blog"
+import { useAuth } from "@/services/auth/auth"
 import { Plus } from "lucide-react"
 
 
@@ -181,6 +182,8 @@ function isWritingPath(pathname: string) {
 
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const { state } = useSidebar()
+  const { user } = useAuth()
+  const dashboardTitle = user?.name?.trim() || user?.email || ""
   const location = useLocation()
   const navigate = useNavigate()
   const isWriting = isWritingPath(location.pathname)
@@ -221,9 +224,9 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
             <button
               type="button"
               onClick={startWriting}
-              className="font-wordmark text-[1.35rem] leading-none tracking-tight text-sidebar-foreground"
+              className="min-w-0 truncate font-wordmark text-[1.35rem] leading-none tracking-tight text-sidebar-foreground"
             >
-              Copilot
+              {dashboardTitle}
             </button>
           )}
         </div>

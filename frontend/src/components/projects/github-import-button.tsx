@@ -17,6 +17,64 @@ type GithubImportButtonProps = {
   onImported: (project: GithubProjectImport) => void;
 };
 
+export function GithubSyncButton({
+  url,
+  onSynced,
+}: {
+  url?: string;
+  onSynced: (project: GithubProjectImport) => void;
+}) {
+  const [syncing, setSyncing] = useState(false);
+  const [error, setError] = useState("");
+  const repositoryUrl = url?.trim() ?? "";
+  const canSync = isGithubRepositoryUrl(repositoryUrl);
+
+  const sync = async () => {
+    if (!canSync) {
+      setError("Set the project URL to a GitHub repository first");
+      return;
+    }
+    setSyncing(true);
+    setError("");
+    try {
+      onSynced(await importProjectFromGithub(repositoryUrl));
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not sync that repository");
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-col items-end gap-1">
+      <Button
+        type="button"
+        variant="ghost"
+        onClick={() => void sync()}
+        disabled={!canSync || syncing}
+      >
+        {syncing && <Loader2 className="animate-spin" />}
+        Sync from GitHub
+      </Button>
+      {error && <p className="text-sm text-red-500">{error}</p>}
+    </div>
+  );
+}
+
+function isGithubRepositoryUrl(value: string) {
+  if (!value) return false;
+  try {
+    const withScheme = value.includes("://") ? value : `https://${value}`;
+    const parsed = new URL(withScheme);
+    const host = parsed.hostname.toLowerCase();
+    if (host !== "github.com" && host !== "www.github.com") return false;
+    const parts = parsed.pathname.split("/").filter(Boolean);
+    return parts.length >= 2;
+  } catch {
+    return false;
+  }
+}
+
 export function GithubImportButton({ initialUrl = "", onImported }: GithubImportButtonProps) {
   const [open, setOpen] = useState(false);
   const [url, setUrl] = useState(initialUrl);
