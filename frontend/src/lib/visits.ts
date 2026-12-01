@@ -22,12 +22,24 @@ export function recordVisit(pagePath: string): void {
   void send(pagePath);
 }
 
+function timeZone(): string | undefined {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone;
+  } catch {
+    return undefined;
+  }
+}
+
 async function send(pagePath: string): Promise<void> {
   try {
     await fetch(`${VITE_API_BASE_URL}/echo`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ visitor_id: await visitorId(), path: pagePath }),
+      body: JSON.stringify({
+        visitor_id: await visitorId(),
+        path: pagePath,
+        zone: timeZone(),
+      }),
       keepalive: true,
     });
   } catch {

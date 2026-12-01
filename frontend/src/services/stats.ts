@@ -10,10 +10,20 @@ export interface PopularArticle {
   google_analytics: number;
 }
 
+export interface ReaderPlace {
+  latitude: number;
+  longitude: number;
+  place: string;
+  visitors: number;
+  last_seen: string;
+  live: boolean;
+}
+
 export interface PopularStats {
   visitors: number;
   views: number;
   articles: PopularArticle[];
+  places: ReaderPlace[];
 }
 
 export interface ArticleViewCount {
