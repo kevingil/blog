@@ -11,7 +11,7 @@ import { getProject, updateProject } from '@/services/projects';
 import { useQuery } from '@tanstack/react-query';
 import { ChipInput } from '@/components/ui/chip-input';
 import { useAdminDashboard } from '@/services/dashboard/dashboard';
-import { GithubImportButton, ProjectImagePreview } from '@/components/projects/github-import-button';
+import { GithubImportButton, GithubSyncButton, ProjectImagePreview } from '@/components/projects/github-import-button';
 import type { GithubProjectImport } from '@/services/projects';
 
 export const Route = createFileRoute('/dashboard/projects/edit/$projectId')({
@@ -62,6 +62,12 @@ function EditProjectPage() {
     setValue('url', project.url, options);
   };
 
+  const applyGithubImages = (project: GithubProjectImport) => {
+    const options = { shouldDirty: true, shouldValidate: true } as const;
+    setValue('content', project.content, options);
+    setValue('image_url', project.image_url, options);
+  };
+
   // Sync fetched data to form once after load
   // Avoid calling reset during render to prevent render loops
   useEffect(() => {
@@ -95,7 +101,10 @@ function EditProjectPage() {
     <section className="flex-1 min-h-0 overflow-auto p-0 md:p-4">
       <div className="mb-6 flex items-center justify-between gap-4">
         <h1 className="text-lg lg:text-2xl font-medium text-foreground">Edit Project</h1>
-        <GithubImportButton initialUrl={watchedUrl} onImported={applyGithubImport} />
+        <div className="flex items-start gap-2">
+          <GithubSyncButton url={watchedUrl} onSynced={applyGithubImages} />
+          <GithubImportButton initialUrl={watchedUrl} onImported={applyGithubImport} />
+        </div>
       </div>
       {isLoading ? (
         <div>Loading project...</div>
