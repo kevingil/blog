@@ -94,10 +94,12 @@ function paintLights(lights: THREE.Group, places: ReaderPlace[], reduceMotion: b
     lights.add(mark);
     if (place.live && !reduceMotion) {
       const halo = new THREE.Mesh(
-        new THREE.SphereGeometry(0.055, 16, 16),
-        new THREE.MeshBasicMaterial({ color: PAPER, transparent: true, opacity: 0.28 }),
+        new THREE.SphereGeometry(0.045, 20, 20),
+        new THREE.MeshBasicMaterial({ color: PAPER, transparent: true, opacity: 0.35 }),
       );
       halo.position.copy(mark.position);
+      halo.userData.pulse = true;
+      halo.userData.phase = Math.random();
       lights.add(halo);
     }
   }
@@ -125,7 +127,7 @@ export function ReaderGlobe({ places }: { places: ReaderPlace[] }) {
     globe.rotation.y = 0.9;
     scene.add(globe);
     const surface = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
+      color: INK,
       roughness: 0.95,
       metalness: 0,
     });
@@ -133,6 +135,7 @@ export function ReaderGlobe({ places }: { places: ReaderPlace[] }) {
     const earth = new Image();
     earth.onload = () => {
       surface.map = tintEarth(earth);
+      surface.color.set(0xffffff);
       surface.needsUpdate = true;
     };
     earth.src = "/globe/earth-dark.jpg";
@@ -179,6 +182,17 @@ export function ReaderGlobe({ places }: { places: ReaderPlace[] }) {
     const render = () => {
       resize();
       if (!reduceMotion && !dragging) globe.rotation.y += 0.0011;
+      if (!reduceMotion) {
+        const beat = performance.now() / 1400;
+        for (const child of lights.children) {
+          if (!child.userData.pulse) continue;
+          const material = (child as THREE.Mesh).material;
+          if (Array.isArray(material) || !("opacity" in material)) continue;
+          const phase = (beat + Number(child.userData.phase ?? 0)) % 1;
+          child.scale.setScalar(1 + phase * 2.4);
+          material.opacity = 0.42 * (1 - phase);
+        }
+      }
       renderer.render(scene, camera);
       frame = window.requestAnimationFrame(render);
     };

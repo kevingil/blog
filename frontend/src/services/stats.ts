@@ -19,11 +19,24 @@ export interface ReaderPlace {
   live: boolean;
 }
 
+export interface ReaderActivity {
+  seen_at: string;
+  path: string;
+  latitude: number | null;
+  longitude: number | null;
+  place: string | null;
+  title: string | null;
+  live: boolean;
+}
+
 export interface PopularStats {
   visitors: number;
   views: number;
+  active: number;
+  opened_today: number;
   articles: PopularArticle[];
   places: ReaderPlace[];
+  activity: ReaderActivity[];
 }
 
 export interface ArticleViewCount {
