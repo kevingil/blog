@@ -27,6 +27,7 @@ function EditPagePage() {
     description: '',
     image_url: '',
     is_published: true,
+    show_social_links: true,
   });
 
   const { data: page, isLoading, error } = useQuery({
@@ -46,6 +47,7 @@ function EditPagePage() {
         description: page.description || '',
         image_url: page.image_url || '',
         is_published: page.is_published,
+        show_social_links: page.meta_data?.show_social_links !== false,
       });
     }
   }, [page]);
@@ -55,7 +57,22 @@ function EditPagePage() {
     setIsSubmitting(true);
 
     try {
-      await updatePage(pageId, formData);
+      const system = page?.meta_data?.system;
+      await updatePage(pageId, {
+        title: formData.title,
+        content: formData.content,
+        description: formData.description,
+        image_url: formData.image_url,
+        is_published: formData.is_published,
+        ...(system
+          ? {
+              meta_data: {
+                ...(page?.meta_data ?? {}),
+                show_social_links: formData.show_social_links,
+              },
+            }
+          : {}),
+      });
       navigate({ to: '/dashboard/pages' });
     } catch (error: any) {
       alert(error.message || 'Failed to update page');
@@ -81,7 +98,10 @@ function EditPagePage() {
       <Card>
         <CardHeader>
           <CardTitle>Edit Page: {page.title}</CardTitle>
-          <p className="text-sm text-muted-foreground">Slug: /{page.slug}</p>
+          <p className="text-sm text-muted-foreground">
+            Slug: /{page.slug}
+            {page.meta_data?.system ? " · System page" : ""}
+          </p>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-6">
@@ -134,6 +154,19 @@ function EditPagePage() {
                 placeholder="https://example.com/image.jpg"
               />
             </div>
+
+            {page.meta_data?.system === "about" ? (
+              <div className="flex items-center space-x-2">
+                <Switch
+                  id="show_social_links"
+                  checked={formData.show_social_links}
+                  onCheckedChange={(checked) =>
+                    setFormData({ ...formData, show_social_links: checked })
+                  }
+                />
+                <Label htmlFor="show_social_links">Show social links</Label>
+              </div>
+            ) : null}
 
             <div className="flex items-center space-x-2">
               <Switch

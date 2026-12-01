@@ -38,6 +38,11 @@ export const createColumns = (onPageDeleted: () => void): ColumnDef<Page>[] => [
           >
             {page.title}
           </Link>
+          {page.meta_data?.system ? (
+            <Badge variant="outline" className="w-fit px-1.5 py-0 text-[0.65rem]">
+              System
+            </Badge>
+          ) : null}
           {page.description && (
             <p className="text-xs text-muted-foreground line-clamp-1">
               {page.description}
@@ -152,10 +157,12 @@ export const createColumns = (onPageDeleted: () => void): ColumnDef<Page>[] => [
                 Edit
               </Link>
             </DropdownMenuItem>
-            <DropdownMenuItem onClick={handleDelete}>
-              <Trash2 className="mr-2 h-4 w-4" />
-              Delete
-            </DropdownMenuItem>
+            {page.meta_data?.system ? null : (
+              <DropdownMenuItem onClick={handleDelete}>
+                <Trash2 className="mr-2 h-4 w-4" />
+                Delete
+              </DropdownMenuItem>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
       );
