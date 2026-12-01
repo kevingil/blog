@@ -2,11 +2,13 @@ use chrono::NaiveDate;
 use uuid::Uuid;
 
 use crate::{
-    database::repository::stats::{ArticleViewTotal, DieselStatsRepository, PopularArticleRow},
+    database::repository::stats::{
+        ArticleViewTotal, DieselStatsRepository, PopularArticleRow, VisitorPlaceRow,
+    },
     error::AppError,
 };
 
-use super::article_key_from_path;
+use super::{article_key_from_path, zone::zone_point};
 
 const MAX_SYNC_ROWS: usize = 2000;
 const GOOGLE_ANALYTICS: &str = "google_analytics";
@@ -34,14 +36,22 @@ impl StatsService {
         Self { repository }
     }
 
-    pub async fn record(&self, visitor_id: Uuid, path: &str) -> Result<bool, AppError> {
+    pub async fn record(
+        &self,
+        visitor_id: Uuid,
+        path: &str,
+        zone: Option<&str>,
+    ) -> Result<bool, AppError> {
         let path = path.trim();
         if path.is_empty() || path.len() > 2048 {
             return Err(AppError::InvalidInput(
                 "path is required and must be at most 2048 characters".to_owned(),
             ));
         }
-        self.repository.touch_visitor(visitor_id, path).await?;
+        let place = zone.and_then(zone_point);
+        self.repository
+            .touch_visitor(visitor_id, path, place)
+            .await?;
         let Some(key) = article_key_from_path(path) else {
             return Ok(false);
         };
@@ -51,11 +61,12 @@ impl StatsService {
     pub async fn popular(
         &self,
         limit: i64,
-    ) -> Result<(i64, i64, Vec<PopularArticleRow>), AppError> {
+    ) -> Result<(i64, i64, Vec<PopularArticleRow>, Vec<VisitorPlaceRow>), AppError> {
         let limit = limit.clamp(1, 50);
         let (visitors, views) = self.repository.totals().await?;
         let articles = self.repository.popular(limit).await?;
-        Ok((visitors, views, articles))
+        let places = self.repository.places().await?;
+        Ok((visitors, views, articles, places))
     }
 
     pub async fn view_totals(&self) -> Result<Vec<ArticleViewTotal>, AppError> {

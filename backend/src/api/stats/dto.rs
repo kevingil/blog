@@ -1,17 +1,19 @@
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::{
     core::stats::AnalyticsRow,
-    database::repository::stats::{ArticleViewTotal, PopularArticleRow},
+    database::repository::stats::{ArticleViewTotal, PopularArticleRow, VisitorPlaceRow},
 };
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct RecordVisitRequest {
     pub visitor_id: Uuid,
     pub path: String,
+    #[serde(default)]
+    pub zone: Option<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -53,6 +55,30 @@ pub struct PopularStatsResponse {
     pub visitors: i64,
     pub views: i64,
     pub articles: Vec<PopularArticleResponse>,
+    pub places: Vec<VisitorPlaceResponse>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct VisitorPlaceResponse {
+    pub latitude: f64,
+    pub longitude: f64,
+    pub place: String,
+    pub visitors: i64,
+    pub last_seen: DateTime<Utc>,
+    pub live: bool,
+}
+
+impl From<VisitorPlaceRow> for VisitorPlaceResponse {
+    fn from(row: VisitorPlaceRow) -> Self {
+        Self {
+            latitude: row.latitude,
+            longitude: row.longitude,
+            place: row.place,
+            visitors: row.visitors,
+            last_seen: row.last_seen,
+            live: row.live,
+        }
+    }
 }
 
 #[derive(Debug, Serialize, ToSchema)]

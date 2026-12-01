@@ -7,8 +7,9 @@ use crate::api::response::SuccessResponse;
 
 use super::{
     dto::{
-        ArticleViewCountResponse, PopularQuery, PopularStatsResponse, RecordVisitRequest,
-        RecordVisitResponse, SyncStatsRequest, SyncStatsResponse, analytics_rows,
+        ArticleViewCountResponse,         PopularQuery, PopularStatsResponse, RecordVisitRequest,
+        RecordVisitResponse, SyncStatsRequest, SyncStatsResponse, VisitorPlaceResponse,
+        analytics_rows,
     },
     error::{StatsApiError, StatsAuthenticated},
     state::StatsState,
@@ -34,7 +35,7 @@ pub async fn record_visit(
     let Json(request) = body.map_err(|_| StatsApiError::invalid_body())?;
     let article_recorded = state
         .service()
-        .record(request.visitor_id, &request.path)
+        .record(request.visitor_id, &request.path, request.zone.as_deref())
         .await?;
     Ok(Json(SuccessResponse::new(RecordVisitResponse {
         visitor_id: request.visitor_id,
@@ -59,11 +60,16 @@ pub async fn popular_stats(
     _auth: StatsAuthenticated,
     Query(query): Query<PopularQuery>,
 ) -> ApiResult<PopularStatsResponse> {
-    let (visitors, views, articles) = state.service().popular(query.limit.unwrap_or(12)).await?;
+    let (visitors, views, articles, places) =
+        state.service().popular(query.limit.unwrap_or(12)).await?;
     Ok(Json(SuccessResponse::new(PopularStatsResponse {
         visitors,
         views,
         articles: articles.into_iter().map(Into::into).collect(),
+        places: places
+            .into_iter()
+            .map(VisitorPlaceResponse::from)
+            .collect(),
     })))
 }
 

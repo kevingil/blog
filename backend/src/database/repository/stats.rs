@@ -1,6 +1,6 @@
 use chrono::NaiveDate;
 use diesel::{
-    sql_types::{BigInt, Date, Integer, Nullable, Text, Uuid as SqlUuid},
+    sql_types::{BigInt, Bool, Date, Double, Integer, Nullable, Text, Timestamptz, Uuid as SqlUuid},
     QueryableByName,
 };
 use diesel_async::RunQueryDsl;
@@ -24,6 +24,16 @@ pub struct ArticleViewTotal {
     pub views: i64,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct VisitorPlaceRow {
+    pub latitude: f64,
+    pub longitude: f64,
+    pub place: String,
+    pub visitors: i64,
+    pub last_seen: chrono::DateTime<chrono::Utc>,
+    pub live: bool,
+}
+
 #[derive(Clone)]
 pub struct DieselStatsRepository {
     pool: PgPool,
@@ -43,22 +53,72 @@ impl DieselStatsRepository {
         self.pool.get().await.map_err(AppError::database)
     }
 
-    pub async fn touch_visitor(&self, id: Uuid, path: &str) -> Result<(), AppError> {
+    pub async fn touch_visitor(
+        &self,
+        id: Uuid,
+        path: &str,
+        place: Option<(f64, f64, &str)>,
+    ) -> Result<(), AppError> {
         let mut connection = self.connection().await?;
+        let (latitude, longitude, name) = match place {
+            Some((latitude, longitude, name)) => (Some(latitude), Some(longitude), Some(name)),
+            None => (None, None, None),
+        };
         diesel::sql_query(
             r#"
-            INSERT INTO visitor (id, first_seen, last_seen, last_path)
-            VALUES ($1, NOW(), NOW(), $2)
+            INSERT INTO visitor (id, first_seen, last_seen, last_path, latitude, longitude, place)
+            VALUES ($1, NOW(), NOW(), $2, $3, $4, $5)
             ON CONFLICT (id) DO UPDATE
-            SET last_seen = NOW(), last_path = EXCLUDED.last_path
+            SET last_seen = NOW(),
+                last_path = EXCLUDED.last_path,
+                latitude = COALESCE(EXCLUDED.latitude, visitor.latitude),
+                longitude = COALESCE(EXCLUDED.longitude, visitor.longitude),
+                place = COALESCE(EXCLUDED.place, visitor.place)
             "#,
         )
         .bind::<SqlUuid, _>(id)
         .bind::<Text, _>(path)
+        .bind::<Nullable<Double>, _>(latitude)
+        .bind::<Nullable<Double>, _>(longitude)
+        .bind::<Nullable<Text>, _>(name)
         .execute(&mut connection)
         .await
         .map(|_| ())
         .map_err(AppError::database)
+    }
+
+    pub async fn places(&self) -> Result<Vec<VisitorPlaceRow>, AppError> {
+        let mut connection = self.connection().await?;
+        let rows = diesel::sql_query(
+            r#"
+            SELECT
+                latitude,
+                longitude,
+                place,
+                COUNT(*)::bigint AS visitors,
+                MAX(last_seen) AS last_seen,
+                BOOL_OR(last_seen > NOW() - INTERVAL '15 minutes') AS live
+            FROM visitor
+            WHERE latitude IS NOT NULL AND longitude IS NOT NULL AND place IS NOT NULL
+            GROUP BY latitude, longitude, place
+            ORDER BY MAX(last_seen) DESC
+            LIMIT 80
+            "#,
+        )
+        .load::<PlaceQuery>(&mut connection)
+        .await
+        .map_err(AppError::database)?;
+        Ok(rows
+            .into_iter()
+            .map(|row| VisitorPlaceRow {
+                latitude: row.latitude,
+                longitude: row.longitude,
+                place: row.place,
+                visitors: row.visitors,
+                last_seen: row.last_seen,
+                live: row.live,
+            })
+            .collect())
     }
 
     pub async fn increment_article(&self, key: &str) -> Result<bool, AppError> {
@@ -179,6 +239,22 @@ impl DieselStatsRepository {
             })
             .collect())
     }
+}
+
+#[derive(QueryableByName)]
+struct PlaceQuery {
+    #[diesel(sql_type = Double)]
+    latitude: f64,
+    #[diesel(sql_type = Double)]
+    longitude: f64,
+    #[diesel(sql_type = Text)]
+    place: String,
+    #[diesel(sql_type = BigInt)]
+    visitors: i64,
+    #[diesel(sql_type = Timestamptz)]
+    last_seen: chrono::DateTime<chrono::Utc>,
+    #[diesel(sql_type = Bool)]
+    live: bool,
 }
 
 #[derive(QueryableByName)]
