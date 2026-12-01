@@ -4329,7 +4329,7 @@ export type RecordVisitData = {
     body: RecordVisitRequest;
     path?: never;
     query?: never;
-    url: '/visits';
+    url: '/echo';
 };
 
 export type RecordVisitErrors = {
