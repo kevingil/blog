@@ -349,7 +349,15 @@ pub async fn get_article_data(
     if slug.is_empty() {
         return Err(AppError::InvalidInput("slug is required".to_owned()));
     }
-    let item = state.service()?.get_by_slug(&slug).await?;
+    let service = state.service()?;
+    let item = match Uuid::parse_str(&slug) {
+        Ok(id) => match service.get_by_id(id).await {
+            Ok(item) => item,
+            Err(AppError::NotFound) => service.get_by_slug(&slug).await?,
+            Err(error) => return Err(error),
+        },
+        Err(_) => service.get_by_slug(&slug).await?,
+    };
     if viewer.0.is_none() && item.article.published_at.is_none() {
         return Err(AppError::NotFound);
     }

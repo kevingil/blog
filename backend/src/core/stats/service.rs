@@ -6,7 +6,7 @@ use crate::{
     error::AppError,
 };
 
-use super::article_slug_from_path;
+use super::article_key_from_path;
 
 const MAX_SYNC_ROWS: usize = 2000;
 const GOOGLE_ANALYTICS: &str = "google_analytics";
@@ -42,10 +42,10 @@ impl StatsService {
             ));
         }
         self.repository.touch_visitor(visitor_id, path).await?;
-        let Some(slug) = article_slug_from_path(path) else {
+        let Some(key) = article_key_from_path(path) else {
             return Ok(false);
         };
-        self.repository.increment_article(slug).await
+        self.repository.increment_article(key).await
     }
 
     pub async fn popular(

@@ -1,6 +1,6 @@
 use chrono::NaiveDate;
 use diesel::{
-    sql_types::{BigInt, Date, Integer, Text, Uuid as SqlUuid},
+    sql_types::{BigInt, Date, Integer, Nullable, Text, Uuid as SqlUuid},
     QueryableByName,
 };
 use diesel_async::RunQueryDsl;
@@ -61,19 +61,22 @@ impl DieselStatsRepository {
         .map_err(AppError::database)
     }
 
-    pub async fn increment_article(&self, slug: &str) -> Result<bool, AppError> {
+    pub async fn increment_article(&self, key: &str) -> Result<bool, AppError> {
         let mut connection = self.connection().await?;
+        let id = Uuid::parse_str(key).ok();
         let affected = diesel::sql_query(
             r#"
             INSERT INTO article_view_day (article_id, day, source, views)
             SELECT id, CURRENT_DATE, 'first_party', 1
             FROM article
-            WHERE slug = $1
+            WHERE ($2::uuid IS NOT NULL AND id = $2::uuid)
+               OR ($2::uuid IS NULL AND slug = $1)
             ON CONFLICT (article_id, day, source)
             DO UPDATE SET views = article_view_day.views + 1
             "#,
         )
-        .bind::<Text, _>(slug)
+        .bind::<Text, _>(key)
+        .bind::<Nullable<SqlUuid>, _>(id)
         .execute(&mut connection)
         .await
         .map_err(AppError::database)?;
