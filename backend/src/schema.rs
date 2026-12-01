@@ -90,6 +90,28 @@ diesel::table! {
 
 diesel::table! {
     use diesel::sql_types::*;
+
+    visitor (id) {
+        id -> Uuid,
+        first_seen -> Timestamptz,
+        last_seen -> Timestamptz,
+        last_path -> Nullable<Text>,
+    }
+}
+
+diesel::table! {
+    use diesel::sql_types::*;
+
+    article_view_day (article_id, day, source) {
+        article_id -> Uuid,
+        day -> Date,
+        source -> Text,
+        views -> Int4,
+    }
+}
+
+diesel::table! {
+    use diesel::sql_types::*;
     use pgvector::sql_types::*;
 
     article_version (id) {
@@ -549,6 +571,7 @@ diesel::joinable!(upload_files -> account (created_by));
 diesel::joinable!(upload_file_refs -> upload_files (upload_file_id));
 diesel::joinable!(article -> account (author_id));
 diesel::joinable!(article_source_link -> article (article_id));
+diesel::joinable!(article_view_day -> article (article_id));
 diesel::joinable!(article_source_link -> article_source (source_id));
 diesel::joinable!(article_version -> account (edited_by));
 diesel::joinable!(content_topic_match -> crawled_content (content_id));
@@ -576,6 +599,7 @@ diesel::allow_tables_to_appear_in_same_query!(
     article,
     article_source,
     article_source_link,
+    article_view_day,
     article_version,
     content_topic_match,
     crawled_content,
@@ -598,4 +622,5 @@ diesel::allow_tables_to_appear_in_same_query!(
     upload_file_refs,
     upload_files,
     user_insight_status,
+    visitor,
 );
