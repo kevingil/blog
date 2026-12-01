@@ -5,7 +5,9 @@ use uuid::Uuid;
 
 use crate::{
     core::stats::AnalyticsRow,
-    database::repository::stats::{ArticleViewTotal, PopularArticleRow, VisitorPlaceRow},
+    database::repository::stats::{
+        ActivityRow, ArticleViewTotal, PopularArticleRow, VisitorPlaceRow,
+    },
 };
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -54,8 +56,36 @@ impl From<PopularArticleRow> for PopularArticleResponse {
 pub struct PopularStatsResponse {
     pub visitors: i64,
     pub views: i64,
+    pub active: i64,
+    pub opened_today: i64,
     pub articles: Vec<PopularArticleResponse>,
     pub places: Vec<VisitorPlaceResponse>,
+    pub activity: Vec<ActivityResponse>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ActivityResponse {
+    pub seen_at: DateTime<Utc>,
+    pub path: String,
+    pub latitude: Option<f64>,
+    pub longitude: Option<f64>,
+    pub place: Option<String>,
+    pub title: Option<String>,
+    pub live: bool,
+}
+
+impl From<ActivityRow> for ActivityResponse {
+    fn from(row: ActivityRow) -> Self {
+        Self {
+            seen_at: row.seen_at,
+            path: row.path,
+            latitude: row.latitude,
+            longitude: row.longitude,
+            place: row.place,
+            title: row.title,
+            live: row.live,
+        }
+    }
 }
 
 #[derive(Debug, Serialize, ToSchema)]

@@ -3,7 +3,7 @@ use uuid::Uuid;
 
 use crate::{
     database::repository::stats::{
-        ArticleViewTotal, DieselStatsRepository, PopularArticleRow, VisitorPlaceRow,
+        ActivityRow, ArticleViewTotal, DieselStatsRepository, PopularArticleRow, VisitorPlaceRow,
     },
     error::AppError,
 };
@@ -52,7 +52,11 @@ impl StatsService {
         self.repository
             .touch_visitor(visitor_id, path, place)
             .await?;
-        let Some(key) = article_key_from_path(path) else {
+        let key = article_key_from_path(path);
+        self.repository
+            .record_event(visitor_id, path, place, key)
+            .await?;
+        let Some(key) = key else {
             return Ok(false);
         };
         self.repository.increment_article(key).await
@@ -61,12 +65,32 @@ impl StatsService {
     pub async fn popular(
         &self,
         limit: i64,
-    ) -> Result<(i64, i64, Vec<PopularArticleRow>, Vec<VisitorPlaceRow>), AppError> {
+    ) -> Result<
+        (
+            i64,
+            i64,
+            i64,
+            i64,
+            Vec<PopularArticleRow>,
+            Vec<VisitorPlaceRow>,
+            Vec<ActivityRow>,
+        ),
+        AppError,
+    > {
         let limit = limit.clamp(1, 50);
         let (visitors, views) = self.repository.totals().await?;
         let articles = self.repository.popular(limit).await?;
         let places = self.repository.places().await?;
-        Ok((visitors, views, articles, places))
+        let (active, opened_today, activity) = self.repository.activity().await?;
+        Ok((
+            visitors,
+            views,
+            active,
+            opened_today,
+            articles,
+            places,
+            activity,
+        ))
     }
 
     pub async fn view_totals(&self) -> Result<Vec<ArticleViewTotal>, AppError> {

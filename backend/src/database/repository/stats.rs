@@ -25,6 +25,17 @@ pub struct ArticleViewTotal {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct ActivityRow {
+    pub seen_at: chrono::DateTime<chrono::Utc>,
+    pub path: String,
+    pub latitude: Option<f64>,
+    pub longitude: Option<f64>,
+    pub place: Option<String>,
+    pub title: Option<String>,
+    pub live: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct VisitorPlaceRow {
     pub latitude: f64,
     pub longitude: f64,
@@ -119,6 +130,86 @@ impl DieselStatsRepository {
                 live: row.live,
             })
             .collect())
+    }
+
+    pub async fn record_event(
+        &self,
+        visitor_id: Uuid,
+        path: &str,
+        place: Option<(f64, f64, &str)>,
+        article_key: Option<&str>,
+    ) -> Result<(), AppError> {
+        let mut connection = self.connection().await?;
+        let (latitude, longitude, name) = match place {
+            Some((latitude, longitude, name)) => (Some(latitude), Some(longitude), Some(name)),
+            None => (None, None, None),
+        };
+        let article_id = article_key.and_then(|key| Uuid::parse_str(key).ok());
+        diesel::sql_query(
+            r#"
+            INSERT INTO reader_event (visitor_id, seen_at, path, latitude, longitude, place, title)
+            SELECT $1, NOW(), $2, $3, $4, $5, (
+                SELECT COALESCE(NULLIF(published_title, ''), NULLIF(draft_title, ''))
+                FROM article
+                WHERE ($6::uuid IS NOT NULL AND id = $6::uuid)
+                   OR ($7 <> '' AND slug = $7)
+                LIMIT 1
+            )
+            "#,
+        )
+        .bind::<SqlUuid, _>(visitor_id)
+        .bind::<Text, _>(path)
+        .bind::<Nullable<Double>, _>(latitude)
+        .bind::<Nullable<Double>, _>(longitude)
+        .bind::<Nullable<Text>, _>(name)
+        .bind::<Nullable<SqlUuid>, _>(article_id)
+        .bind::<Text, _>(article_key.unwrap_or(""))
+        .execute(&mut connection)
+        .await
+        .map(|_| ())
+        .map_err(AppError::database)
+    }
+
+    pub async fn activity(&self) -> Result<(i64, i64, Vec<ActivityRow>), AppError> {
+        let mut connection = self.connection().await?;
+        let counts = diesel::sql_query(
+            r#"
+            SELECT
+                COUNT(DISTINCT visitor_id) FILTER (WHERE seen_at > NOW() - INTERVAL '15 minutes')::bigint AS active,
+                COUNT(*) FILTER (WHERE seen_at >= date_trunc('day', NOW()))::bigint AS opened_today
+            FROM reader_event
+            "#,
+        )
+        .get_result::<ActivityCount>(&mut connection)
+        .await
+        .map_err(AppError::database)?;
+        let rows = diesel::sql_query(
+            r#"
+            SELECT seen_at, path, latitude, longitude, place, title,
+                   (seen_at > NOW() - INTERVAL '15 minutes') AS live
+            FROM reader_event
+            ORDER BY seen_at DESC
+            LIMIT 40
+            "#,
+        )
+        .load::<ActivityQuery>(&mut connection)
+        .await
+        .map_err(AppError::database)?;
+        Ok((
+            counts.active,
+            counts.opened_today,
+            rows.into_iter()
+                .map(|row| ActivityRow {
+                    seen_at: row.seen_at,
+                    path: row.path,
+                    latitude: row.latitude,
+                    longitude: row.longitude,
+                    place: row.place,
+                    title: row.title,
+                    live: row.live,
+                })
+                .collect(),
+        ))
     }
 
     pub async fn increment_article(&self, key: &str) -> Result<bool, AppError> {
@@ -239,6 +330,32 @@ impl DieselStatsRepository {
             })
             .collect())
     }
+}
+
+#[derive(QueryableByName)]
+struct ActivityCount {
+    #[diesel(sql_type = BigInt)]
+    active: i64,
+    #[diesel(sql_type = BigInt)]
+    opened_today: i64,
+}
+
+#[derive(QueryableByName)]
+struct ActivityQuery {
+    #[diesel(sql_type = Timestamptz)]
+    seen_at: chrono::DateTime<chrono::Utc>,
+    #[diesel(sql_type = Text)]
+    path: String,
+    #[diesel(sql_type = Nullable<Double>)]
+    latitude: Option<f64>,
+    #[diesel(sql_type = Nullable<Double>)]
+    longitude: Option<f64>,
+    #[diesel(sql_type = Nullable<Text>)]
+    place: Option<String>,
+    #[diesel(sql_type = Nullable<Text>)]
+    title: Option<String>,
+    #[diesel(sql_type = Bool)]
+    live: bool,
 }
 
 #[derive(QueryableByName)]

@@ -7,7 +7,7 @@ use crate::api::response::SuccessResponse;
 
 use super::{
     dto::{
-        ArticleViewCountResponse,         PopularQuery, PopularStatsResponse, RecordVisitRequest,
+        ArticleViewCountResponse,         ActivityResponse, PopularQuery, PopularStatsResponse, RecordVisitRequest,
         RecordVisitResponse, SyncStatsRequest, SyncStatsResponse, VisitorPlaceResponse,
         analytics_rows,
     },
@@ -60,16 +60,19 @@ pub async fn popular_stats(
     _auth: StatsAuthenticated,
     Query(query): Query<PopularQuery>,
 ) -> ApiResult<PopularStatsResponse> {
-    let (visitors, views, articles, places) =
+    let (visitors, views, active, opened_today, articles, places, activity) =
         state.service().popular(query.limit.unwrap_or(12)).await?;
     Ok(Json(SuccessResponse::new(PopularStatsResponse {
         visitors,
         views,
+        active,
+        opened_today,
         articles: articles.into_iter().map(Into::into).collect(),
         places: places
             .into_iter()
             .map(VisitorPlaceResponse::from)
             .collect(),
+        activity: activity.into_iter().map(ActivityResponse::from).collect(),
     })))
 }
 
