@@ -163,15 +163,42 @@ pub async fn get_article_sources(
     Path(article_id): Path<String>,
 ) -> ApiResult<SourcesResponse> {
     let article_id = parse_article_id(&article_id)?;
-    Ok(Json(SuccessResponse::new(SourcesResponse {
-        sources: state
-            .service()
-            .get_by_article_id(article_id)
-            .await?
-            .into_iter()
-            .map(Into::into)
-            .collect(),
-    })))
+    let mut sources: Vec<SourceResponse> = state
+        .service()
+        .get_by_article_id(article_id)
+        .await?
+        .into_iter()
+        .map(Into::into)
+        .collect();
+    for source in &mut sources {
+        source.article_count = state.service().usage_count(source.id).await?;
+    }
+    Ok(Json(SuccessResponse::new(SourcesResponse { sources })))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/sources/article/{articleId}/link/{sourceId}",
+    params(("articleId" = Uuid, Path), ("sourceId" = Uuid, Path)),
+    responses(
+        (status = 200, body = SuccessResponse<SuccessFlag>),
+        (status = 401, body = crate::error::ErrorEnvelope),
+        (status = 404, body = crate::error::ErrorEnvelope),
+        (status = 500, body = crate::error::ErrorEnvelope)
+    ),
+    security(("bearerAuth" = [])),
+    tag = "sources",
+    operation_id = "unlinkArticleSource"
+)]
+pub async fn unlink_article_source(
+    _authenticated: AuthenticatedAccount,
+    State(state): State<SourceState>,
+    Path((article_id, source_id)): Path<(String, String)>,
+) -> ApiResult<SuccessFlag> {
+    let article_id = parse_article_id(&article_id)?;
+    let source_id = parse_article_id(&source_id)?;
+    state.service().unlink(article_id, source_id).await?;
+    Ok(Json(SuccessResponse::new(SuccessFlag { success: true })))
 }
 
 #[utoipa::path(
