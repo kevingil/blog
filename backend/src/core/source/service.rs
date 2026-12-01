@@ -7,7 +7,7 @@ use uuid::Uuid;
 use crate::error::AppError;
 
 use super::{
-    AgentResourceSelection, ArticleLookupPort, CreateSourceRequest, EmbeddingPort,
+    source_url_key, AgentResourceSelection, ArticleLookupPort, CreateSourceRequest, EmbeddingPort,
     FetchExtractPort, Source, SourceByUrl, SourceListOptions, SourceListResponse, SourceRepository,
     UpdateSourceRequest,
 };
@@ -66,6 +66,30 @@ impl SourceService {
 
     pub async fn create(&self, request: CreateSourceRequest) -> Result<Source, AppError> {
         self.articles.ensure_exists(request.article_id).await?;
+        if let Some(key) = source_url_key(&request.url) {
+            if let Some(mut existing) = self.sources.find_by_url_key(&key).await? {
+                self.sources.link(request.article_id, existing.id).await?;
+                if !request.title.is_empty() {
+                    existing.title = request.title;
+                }
+                if !request.content.is_empty() {
+                    existing.content = request.content;
+                    existing.embedding = Some(
+                        self.embeddings
+                            .generate_embedding(&existing.content)
+                            .await
+                            .map_err(AppError::external)?,
+                    );
+                }
+                existing.url = request.url;
+                if !request.source_type.is_empty() {
+                    existing.source_type = request.source_type;
+                }
+                existing.article_id = request.article_id;
+                self.sources.update(&existing).await?;
+                return Ok(existing);
+            }
+        }
         let embedding = self
             .embeddings
             .generate_embedding(&request.content)
@@ -151,6 +175,14 @@ impl SourceService {
         self.sources.delete(id).await
     }
 
+    pub async fn unlink(&self, article_id: Uuid, source_id: Uuid) -> Result<(), AppError> {
+        self.sources.unlink(article_id, source_id).await
+    }
+
+    pub async fn usage_count(&self, source_id: Uuid) -> Result<i64, AppError> {
+        self.sources.usage_count(source_id).await
+    }
+
     pub async fn search_similar(
         &self,
         article_id: Uuid,
@@ -186,12 +218,9 @@ impl SourceService {
                 .find_by_id(request.source_id.unwrap_or_default())
                 .await
             {
-                Ok(source) => {
-                    if source.article_id != request.article_id {
-                        return Err(AppError::InvalidInput(
-                            "source does not belong to article".to_owned(),
-                        ));
-                    }
+                Ok(mut source) => {
+                    self.sources.link(request.article_id, source.id).await?;
+                    source.article_id = request.article_id;
                     Some(source)
                 }
                 Err(AppError::NotFound) => None,
@@ -260,20 +289,28 @@ impl SourceService {
             if url.is_empty() {
                 return Err(AppError::InvalidInput("url is required".to_owned()));
             }
-            let existing =
-                source_with_url(&self.sources.find_by_article_id(article_id).await?, &url);
+            let existing = if let Some(key) = source_url_key(&url) {
+                self.sources.find_by_url_key(&key).await?
+            } else {
+                source_with_url(&self.sources.find_by_article_id(article_id).await?, &url)
+            };
             let source = if let Some(existing) = existing {
-                self.update(
-                    existing.id,
-                    UpdateSourceRequest {
-                        title: (!item.title.is_empty()).then_some(item.title),
-                        content: (!item.content.is_empty()).then_some(item.content),
-                        url: Some(url),
-                        source_type: (!item.source_type.is_empty()).then_some(item.source_type),
-                        meta_data: None,
-                    },
-                )
-                .await?
+                self.sources.link(article_id, existing.id).await?;
+                let mut source = self
+                    .update(
+                        existing.id,
+                        UpdateSourceRequest {
+                            title: (!item.title.is_empty()).then_some(item.title),
+                            content: (!item.content.is_empty()).then_some(item.content),
+                            url: Some(url),
+                            source_type: (!item.source_type.is_empty())
+                                .then_some(item.source_type),
+                            meta_data: None,
+                        },
+                    )
+                    .await?;
+                source.article_id = article_id;
+                source
             } else if item.content.trim().is_empty() {
                 return Err(AppError::InvalidInput("content is required".to_owned()));
             } else {

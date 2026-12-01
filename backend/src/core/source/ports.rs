@@ -8,7 +8,11 @@ use super::{ScrapedContent, Source, SourceListOptions, SourceWithArticle};
 #[async_trait]
 pub trait SourceRepository: Send + Sync {
     async fn find_by_id(&self, id: Uuid) -> Result<Source, AppError>;
+    async fn find_by_url_key(&self, url_key: &str) -> Result<Option<Source>, AppError>;
     async fn find_by_article_id(&self, article_id: Uuid) -> Result<Vec<Source>, AppError>;
+    async fn link(&self, article_id: Uuid, source_id: Uuid) -> Result<(), AppError>;
+    async fn unlink(&self, article_id: Uuid, source_id: Uuid) -> Result<(), AppError>;
+    async fn usage_count(&self, source_id: Uuid) -> Result<i64, AppError>;
     async fn list(
         &self,
         options: SourceListOptions,

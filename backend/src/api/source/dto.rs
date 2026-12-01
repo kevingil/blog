@@ -159,6 +159,7 @@ pub struct SourceResponse {
     #[schema(value_type = Option<Object>)]
     pub meta_data: Option<MetaData>,
     pub created_at: String,
+    pub article_count: i64,
 }
 
 impl From<CoreSource> for SourceResponse {
@@ -173,6 +174,7 @@ impl From<CoreSource> for SourceResponse {
             embedding: value.embedding,
             meta_data: value.meta_data,
             created_at: timestamp(value.created_at),
+            article_count: 1,
         }
     }
 }

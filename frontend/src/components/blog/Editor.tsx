@@ -8,14 +8,11 @@ import { Calendar as CalendarIcon, PencilIcon, SparklesIcon, RefreshCw } from "l
 import { ExternalLinkIcon, UploadIcon } from '@radix-ui/react-icons';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { VITE_API_BASE_URL, VITE_PUBLIC_S3_URL_PREFIX } from "@/services/constants";
-import { getArticleSources } from '@/services/sources';
 import { uploadFile } from '@/services/storage';
-import type { ArticleCitation } from './ArticleSources';
 import { addedTextRanges, type TextRange } from '@/lib/added-text';
 // Editor modules
-import { TipTapEditor } from './editor/TipTapEditor';
+import { NoteEditor } from './editor/NoteEditor';
 import { SourcesManager } from './SourcesManager';
-import { ImageLoader } from './editor/ImageLoader';
 import { ImagePickerFromUploads } from './editor/ImagePickerFromUploads';
 import { BlurhashImage } from '@/components/media/BlurhashImage';
 import { GenerateBlurhash } from '@/components/media/GenerateBlurhash';
@@ -26,16 +23,9 @@ import {
 } from './editor/editor-types';
 
 // Card removed - no longer needed after toolbar simplification
-import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
-import { ChipInput } from "@/components/ui/chip-input";
 import { Calendar } from "@/components/ui/calendar"
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover"
 import { useToast } from "@/hooks/use-toast";
 import { cn } from '@/lib/utils';
 import { BookOpen, MoreHorizontal } from "lucide-react";
@@ -57,7 +47,7 @@ import { ArticleListItem, ArticleVersion, ArticleVersionListResponse, isPublishe
 import { listItemFromArticle, patchSidebarArticleTitle, upsertSidebarArticle, type SidebarArticlesPage } from '@/lib/sidebar-articles';
 import type { InfiniteData } from '@tanstack/react-query';
 import { Badge } from '@/components/ui/badge';
-import { Eye, Globe, EyeOff, History, Save, Tag } from 'lucide-react';
+import { Globe, EyeOff, History, Save } from 'lucide-react';
 import { Dialog, DialogTitle, DialogContent, DialogTrigger, DialogDescription, DialogFooter, DialogHeader, DialogClose } from '@/components/ui/dialog';
 import {
   DropdownMenu,
@@ -291,10 +281,7 @@ export default function ArticleEditor({ isNew = false }: { isNew?: boolean }) {
   const [generatingRewrite, setGeneratingRewrite] = useState(false);
   const [publishDrawerOpen, setPublishDrawerOpen] = useState(false);
   const [resourcesOpen, setResourcesOpen] = useState(false);
-  const [articleSources, setArticleSources] = useState<ArticleCitation[]>([]);
-  const [sourcesReloadToken, setSourcesReloadToken] = useState(0);
-  const [tagsOpen, setTagsOpen] = useState(false);
-  const [externalOpen, setExternalOpen] = useState(false);
+  const [sourcesReloadToken] = useState(0);
   const [autosaveStatus, setAutosaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [draftEpoch, setDraftEpoch] = useState(0);
   const savedSnapshotRef = useRef<string | null>(null);
@@ -662,7 +649,7 @@ export default function ArticleEditor({ isNew = false }: { isNew?: boolean }) {
     }
   });
 
-  const { register, handleSubmit, setValue, getValues, formState: { errors }, control, reset } = useForm<ArticleFormData>({
+  const { handleSubmit, setValue, getValues, formState: { errors }, control, reset } = useForm<ArticleFormData>({
     resolver: zodResolver(articleSchema),
     defaultValues: {
       title: '',
@@ -723,32 +710,8 @@ export default function ArticleEditor({ isNew = false }: { isNew?: boolean }) {
   const [addedRanges, setAddedRanges] = useState<TextRange[]>([]);
 
   const onContentChange = (md: string) => {
-    setValue('content', md);
+    setValue('content', md, { shouldDirty: true });
   };
-
-  useEffect(() => {
-    const articleId = article?.article.id;
-    if (!articleId) {
-      setArticleSources([]);
-      return;
-    }
-    let cancelled = false;
-    getArticleSources(articleId)
-      .then((sources) => {
-        if (cancelled) return;
-        setArticleSources(sources.map((source) => ({
-          id: source.id,
-          title: source.title,
-          url: source.url,
-        })));
-      })
-      .catch(() => {
-        if (!cancelled) setArticleSources([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [article?.article.id, sourcesReloadToken]);
 
   const applyAgentMarkdown = (next: string) => {
     const previous = getValues('content') || '';
@@ -1092,7 +1055,7 @@ export default function ArticleEditor({ isNew = false }: { isNew?: boolean }) {
 
   return (
       <section className="article-editor-shell">
-        <div className="article-editor-main px-2 pt-2 md:px-0 md:pt-0">
+        <div className="article-editor-main">
         {/* Article Metadata Card */}
         
                 <Dialog open={imageModalOpen} onOpenChange={setImageModalOpen}>
@@ -1344,65 +1307,6 @@ export default function ArticleEditor({ isNew = false }: { isNew?: boolean }) {
                 reloadToken={sourcesReloadToken}
               />
             )}
-            <Drawer direction="right" open={tagsOpen} onOpenChange={setTagsOpen}>
-              <DrawerContent className="ml-auto w-full data-[vaul-drawer-direction=right]:w-full sm:max-w-sm sm:data-[vaul-drawer-direction=right]:max-w-sm">
-                <DrawerHeader>
-                  <DrawerTitle>Edit Tags</DrawerTitle>
-                  <DrawerDescription>Add or remove tags for your article.</DrawerDescription>
-                </DrawerHeader>
-                <div className="space-y-4 px-4">
-                  <div className="space-y-2">
-                    <label className="block text-md font-medium leading-6 text-foreground">Article Tags</label>
-                    <ChipInput
-                      value={watchedTags}
-                      onChange={(tags) => setValue('tags', tags.map((tag: string) => tag.toUpperCase()))}
-                      placeholder="Type and press Enter to add tags..."
-                    />
-                    {errors.tags && <p className="text-red-500 text-sm">{errors.tags.message}</p>}
-                  </div>
-                  <div className="text-xs text-muted-foreground">
-                    Tags help categorize your article and make it easier to find. Press Enter or comma to add a tag.
-                  </div>
-                </div>
-                <DrawerFooter>
-                  <DrawerClose asChild>
-                    <Button variant="outline" className="w-full">Done</Button>
-                  </DrawerClose>
-                </DrawerFooter>
-              </DrawerContent>
-            </Drawer>
-            <Drawer direction="right" open={externalOpen} onOpenChange={setExternalOpen}>
-              <DrawerContent className="ml-auto w-full data-[vaul-drawer-direction=right]:w-full sm:max-w-sm sm:data-[vaul-drawer-direction=right]:max-w-sm">
-                <DrawerHeader>
-                  <DrawerTitle>External link</DrawerTitle>
-                  <DrawerDescription>
-                    Point this article at a post published somewhere else. Readers open that link in a new tab. Clear the link and save to keep the article on this site.
-                  </DrawerDescription>
-                </DrawerHeader>
-                <div className="space-y-2 px-4">
-                  <label htmlFor="external-article-url" className="text-sm font-medium">
-                    Article link
-                  </label>
-                  <Input
-                    id="external-article-url"
-                    type="url"
-                    placeholder="https://example.com/blog/post"
-                    {...register('external_url')}
-                  />
-                  {errors.external_url && (
-                    <p className="text-sm text-destructive">{errors.external_url.message}</p>
-                  )}
-                  <p className="text-xs text-muted-foreground">
-                    Saving with a new link stores it, and fills in a title, preview, and cover when those are still empty.
-                  </p>
-                </div>
-                <DrawerFooter>
-                  <DrawerClose asChild>
-                    <Button variant="outline" className="w-full">Done</Button>
-                  </DrawerClose>
-                </DrawerFooter>
-              </DrawerContent>
-            </Drawer>
             <Drawer direction="right" open={publishDrawerOpen} onOpenChange={setPublishDrawerOpen}>
               <PublishDrawerContent
                 article={article}
@@ -1416,262 +1320,102 @@ export default function ArticleEditor({ isNew = false }: { isNew?: boolean }) {
             className="flex-1 flex flex-col min-h-0 min-w-0"
             onSubmit={(event) => event.preventDefault()}
           >
-              <div className="flex-1 flex flex-col border border-border rounded-sm min-h-0 min-w-0">
-                <TipTapEditor
-                  content={watchedContent || ''}
-                  onChange={onContentChange}
-                  highlights={addedRanges}
-                  title={watchedTitle}
-                  onTitleChange={(value) => setValue('title', value, { shouldDirty: true, shouldValidate: true })}
-                  titleError={errors.title?.message}
-                  authorName={user?.name}
-                  imageUrl={previewImageUrl}
-                  imageBlurhash={currentHeader?.blurhash ?? article?.article.draft_image?.blurhash}
-                  onEditImage={() => setImageModalOpen(true)}
-                  onDropCover={dropCoverImage}
-                  onUploadBodyImage={uploadBodyImage}
-                  sources={articleSources}
-                  tags={watchedTags}
-                  meta={(
-                    <div className="article-editor-meta">
-                      <span
-                        className={cn(
-                          "inline-flex h-5 shrink-0 items-center rounded-none border px-1.5 text-[10px] font-semibold uppercase tracking-wide",
-                          articleIsLive
-                            ? "border-primary/50 bg-primary/10 text-primary"
-                            : "border-border bg-muted text-foreground",
-                        )}
-                        data-testid="article-status-badge"
-                      >
-                        {articleIsLive ? "Live" : "Draft"}
-                      </span>
-                      <span className="truncate font-mono">
-                        {article?.article.slug ? `/${article.article.slug}` : "Not saved"}
-                      </span>
-                      {articleWordCount > 0 && (
-                        <span className="shrink-0">{articleWordCount.toLocaleString()} words</span>
-                      )}
-                      {articleWhenLabel && (
-                        <span className="shrink-0">{articleWhenLabel}</span>
-                      )}
-                      {articleIsLive && hasDraftChanges(article?.article) && (
-                        <span className="shrink-0 text-primary">Unpublished edits</span>
-                      )}
-                      {watchedExternalUrl?.trim() && (
-                        <span className="shrink-0">External</span>
-                      )}
-                    </div>
-                  )}
-                  mobileControls={(
-                    <>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="size-8 text-primary"
-                        aria-label={saveLabel}
-                        title={autosaveLabel || saveLabel}
-                        onClick={() => {
-                          handleSubmit((data) => onSubmit(data, false))();
-                        }}
-                        disabled={savePending}
-                      >
-                        <Save className="h-4 w-4" />
-                      </Button>
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="icon"
-                            className="size-8"
-                            aria-label="Article options"
-                          >
-                            <MoreHorizontal className="h-4 w-4" />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-52">
-                          <DropdownMenuItem
-                            disabled={!article?.article.id}
-                            onSelect={() => window.setTimeout(() => setResourcesOpen(true), 0)}
-                          >
-                            <BookOpen />
-                            Resources
-                          </DropdownMenuItem>
-                          <DropdownMenuItem onSelect={() => window.setTimeout(() => setTagsOpen(true), 0)}>
-                            <Tag />
-                            Tags
-                            {watchedTags && watchedTags.length > 0 && (
-                              <span className="ml-auto text-xs text-muted-foreground">{watchedTags.length}</span>
-                            )}
-                          </DropdownMenuItem>
-                          <DropdownMenuItem onSelect={() => window.setTimeout(() => setExternalOpen(true), 0)}>
-                            <ExternalLinkIcon />
-                            External
-                            {watchedExternalUrl?.trim() && (
-                              <span className="ml-auto text-xs text-muted-foreground">on</span>
-                            )}
-                          </DropdownMenuItem>
-                          <DropdownMenuItem onSelect={() => window.setTimeout(() => setPublishDrawerOpen(true), 0)}>
-                            {isPublished(article?.article) ? <Globe /> : <EyeOff />}
-                            {isPublished(article?.article) ? "Published" : "Draft"}
-                          </DropdownMenuItem>
-                          {!isNew && isPublished(article?.article) && hasDraftChanges(article?.article) && (
-                            <DropdownMenuItem onSelect={() => window.setTimeout(() => setPublishDrawerOpen(true), 0)}>
-                              <RefreshCw />
-                              Update published
-                            </DropdownMenuItem>
-                          )}
-                          {!isNew && (
-                            <DropdownMenuItem asChild>
-                              <Link
-                                to="/blog"
-                                params={{ slug: article?.article.slug || '' }}
-                                search={{ page: undefined, tag: undefined, search: undefined }}
-                                target="_blank"
-                              >
-                                <ExternalLinkIcon />
-                                View
-                              </Link>
-                            </DropdownMenuItem>
-                          )}
-                          {!isNew && (
-                            <DropdownMenuItem onSelect={() => window.setTimeout(() => setShowVersions(true), 0)}>
-                              <History />
-                              History
-                            </DropdownMenuItem>
-                          )}
-                          {!isNew && (
-                            <DropdownMenuItem
-                              disabled={generatingRewrite}
-                              onSelect={() => rewriteArticle()}
-                            >
-                              <RefreshCw />
-                              Regenerate
-                            </DropdownMenuItem>
-                          )}
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </>
-                  )}
-                  sideControls={(
-                    <>
-                      <div className="article-editor-rail article-editor-rail-left" aria-label="Article actions">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          className="relative"
-                          aria-label="Resources"
-                          title="Resources"
-                          onClick={() => setResourcesOpen(true)}
-                          disabled={!article?.article.id}
+            <NoteEditor
+              content={watchedContent || ''}
+              onChange={onContentChange}
+              highlights={addedRanges}
+              title={watchedTitle}
+              onTitleChange={(value) => setValue('title', value, { shouldDirty: true, shouldValidate: true })}
+              titleError={errors.title?.message}
+              authorName={user?.name}
+              imageUrl={previewImageUrl}
+              imageBlurhash={currentHeader?.blurhash ?? article?.article.draft_image?.blurhash}
+              onEditImage={() => setImageModalOpen(true)}
+              onDropCover={dropCoverImage}
+              onUploadBodyImage={uploadBodyImage}
+              tags={watchedTags || []}
+              onTagsChange={(tags) => setValue('tags', tags, { shouldDirty: true, shouldValidate: true })}
+              externalUrl={watchedExternalUrl || ''}
+              onExternalUrlChange={(value) => setValue('external_url', value, { shouldDirty: true, shouldValidate: true })}
+              externalUrlError={errors.external_url?.message}
+              slug={article?.article.slug}
+              articleId={article?.article.id}
+              isLive={articleIsLive}
+              hasUnpublishedEdits={Boolean(articleIsLive && hasDraftChanges(article?.article))}
+              wordCount={articleWordCount}
+              whenLabel={articleWhenLabel}
+              autosaveLabel={autosaveLabel}
+              onOpenPublish={() => setPublishDrawerOpen(true)}
+              menu={(
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label="Article actions"
+                    >
+                      <MoreHorizontal className="h-4 w-4" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-52">
+                    <DropdownMenuItem
+                      disabled={savePending}
+                      onSelect={() => {
+                        handleSubmit((data) => onSubmit(data, false))();
+                      }}
+                    >
+                      <Save />
+                      {saveLabel}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      disabled={!article?.article.id}
+                      onSelect={() => window.setTimeout(() => setResourcesOpen(true), 0)}
+                    >
+                      <BookOpen />
+                      Resources
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => window.setTimeout(() => setPublishDrawerOpen(true), 0)}>
+                      {isPublished(article?.article) ? <Globe /> : <EyeOff />}
+                      Publish
+                    </DropdownMenuItem>
+                    {isNew ? (
+                      <DropdownMenuItem disabled>
+                        <ExternalLinkIcon />
+                        View
+                      </DropdownMenuItem>
+                    ) : (
+                      <DropdownMenuItem asChild>
+                        <Link
+                          to="/blog"
+                          params={{ slug: article?.article.slug || '' }}
+                          search={{ page: undefined, tag: undefined, search: undefined }}
+                          target="_blank"
                         >
-                          <BookOpen className="h-4 w-4" />
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          className="relative"
-                          aria-label="Tags"
-                          title="Tags"
-                          onClick={() => setTagsOpen(true)}
-                        >
-                          <Tag className="h-4 w-4" />
-                          {watchedTags && watchedTags.length > 0 ? <span className="article-editor-mark" /> : null}
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          className="relative"
-                          aria-label="External link"
-                          title="External link"
-                          onClick={() => setExternalOpen(true)}
-                        >
-                          <ExternalLinkIcon className="h-4 w-4" />
-                          {watchedExternalUrl?.trim() ? <span className="article-editor-mark" /> : null}
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          className="relative"
-                          aria-label={isPublished(article?.article) ? "Published" : "Draft"}
-                          title={isPublished(article?.article) ? "Published" : "Draft"}
-                          onClick={() => setPublishDrawerOpen(true)}
-                        >
-                          {isPublished(article?.article) ? (
-                            <Globe className="h-4 w-4" />
-                          ) : (
-                            <EyeOff className="h-4 w-4" />
-                          )}
-                          {isPublished(article?.article) && hasDraftChanges(article?.article) ? (
-                            <span className="article-editor-mark" />
-                          ) : null}
-                        </Button>
-                      </div>
-                      <div className="article-editor-rail article-editor-rail-right" aria-label="Article actions">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          className="article-editor-save"
-                          aria-label={saveLabel}
-                          title={autosaveLabel || saveLabel}
-                          onClick={() => {
-                            handleSubmit((data) => onSubmit(data, false))();
-                          }}
-                          disabled={savePending}
-                        >
-                          <Save className={cn('h-4 w-4', savePending && 'animate-pulse')} />
-                        </Button>
-                        {!isNew && (
-                          <Button variant="ghost" size="icon" asChild>
-                            <Link
-                              to="/blog"
-                              params={{ slug: article?.article.slug || '' }}
-                              search={{ page: undefined, tag: undefined, search: undefined }}
-                              target="_blank"
-                              aria-label="View"
-                              title="View"
-                            >
-                              <Eye className="h-4 w-4" />
-                            </Link>
-                          </Button>
-                        )}
-                        {!isNew && (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            aria-label="History"
-                            title="History"
-                            onClick={() => setShowVersions(true)}
-                          >
-                            <History className="h-4 w-4" />
-                          </Button>
-                        )}
-                        {!isNew && (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            aria-label="Regenerate"
-                            title="Regenerate"
-                            onClick={rewriteArticle}
-                            disabled={generatingRewrite}
-                          >
-                            <RefreshCw className={cn('h-4 w-4', generatingRewrite && 'animate-spin')} />
-                          </Button>
-                        )}
-                      </div>
-                    </>
-                  )}
-                />
-                {errors.content && <p className="text-red-500">{errors.content.message}</p>}
-              </div>
+                          <ExternalLinkIcon />
+                          View
+                        </Link>
+                      </DropdownMenuItem>
+                    )}
+                    <DropdownMenuItem
+                      disabled={isNew}
+                      onSelect={() => window.setTimeout(() => setShowVersions(true), 0)}
+                    >
+                      <History />
+                      History
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      disabled={isNew || generatingRewrite}
+                      onSelect={() => rewriteArticle()}
+                    >
+                      <RefreshCw />
+                      Regenerate
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
+            />
+            {errors.content && <p className="text-red-500">{errors.content.message}</p>}
           </form>
 
       </div>

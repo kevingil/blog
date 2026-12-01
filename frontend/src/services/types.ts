@@ -305,6 +305,7 @@ export interface ArticleSource {
   embedding?: number[];
   meta_data?: Record<string, any>;
   created_at: string;
+  article_count?: number;
 }
 
 export interface ArticleSourceWithArticle extends ArticleSource {
