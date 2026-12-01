@@ -84,7 +84,7 @@ export function ChipInput({
           onKeyDown={handleKeyDown}
           onBlur={addTag}
           placeholder={value.length === 0 ? placeholder : ''}
-          className="flex-1 min-w-[120px] border-0 p-0 h-6 shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
+          className="flex-1 min-w-[120px] border-0 bg-transparent p-0 h-6 shadow-none focus-visible:ring-0 focus-visible:ring-offset-0 dark:bg-transparent"
           style={{ outline: 'none', boxShadow: 'none' }}
         />
       </div>
