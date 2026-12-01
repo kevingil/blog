@@ -6,9 +6,9 @@ use std::{
 use async_trait::async_trait;
 use blog_backend::{
     core::source::{
-        AgentResourceSelection, ArticleLookupPort, CreateSourceRequest, EmbeddingPort,
-        FetchExtractPort, ScrapedContent, Source, SourceByUrl, SourceListOptions, SourceRepository,
-        SourceService, SourceWithArticle, UpdateSourceRequest,
+        source_url_key, AgentResourceSelection, ArticleLookupPort, CreateSourceRequest,
+        EmbeddingPort, FetchExtractPort, ScrapedContent, Source, SourceByUrl, SourceListOptions,
+        SourceRepository, SourceService, SourceWithArticle, UpdateSourceRequest,
     },
     error::AppError,
 };
@@ -20,6 +20,7 @@ type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
 #[derive(Default)]
 struct Store {
     values: Mutex<Vec<Source>>,
+    links: Mutex<Vec<(Uuid, Uuid)>>,
 }
 
 fn lock<T>(value: &Mutex<T>) -> Result<MutexGuard<'_, T>, AppError> {
@@ -74,12 +75,71 @@ impl SourceRepository for Store {
             .ok_or(AppError::NotFound)
     }
 
-    async fn find_by_article_id(&self, article_id: Uuid) -> Result<Vec<Source>, AppError> {
+    async fn find_by_url_key(&self, url_key: &str) -> Result<Option<Source>, AppError> {
         Ok(lock(&self.values)?
             .iter()
-            .filter(|value| value.article_id == article_id)
+            .find(|value| source_url_key(&value.url).as_deref() == Some(url_key))
+            .cloned())
+    }
+
+    async fn find_by_article_id(&self, article_id: Uuid) -> Result<Vec<Source>, AppError> {
+        let values = lock(&self.values)?;
+        let links = lock(&self.links)?;
+        Ok(values
+            .iter()
+            .filter(|value| {
+                value.article_id == article_id
+                    || links
+                        .iter()
+                        .any(|(article, source)| *article == article_id && *source == value.id)
+            })
             .cloned()
+            .map(|mut value| {
+                value.article_id = article_id;
+                value
+            })
             .collect())
+    }
+
+    async fn link(&self, article_id: Uuid, source_id: Uuid) -> Result<(), AppError> {
+        let mut links = lock(&self.links)?;
+        if !links
+            .iter()
+            .any(|(article, source)| *article == article_id && *source == source_id)
+        {
+            links.push((article_id, source_id));
+        }
+        Ok(())
+    }
+
+    async fn unlink(&self, article_id: Uuid, source_id: Uuid) -> Result<(), AppError> {
+        let mut links = lock(&self.links)?;
+        let before = links.len();
+        links.retain(|(article, source)| !(*article == article_id && *source == source_id));
+        if links.len() == before {
+            return Err(AppError::NotFound);
+        }
+        let mut values = lock(&self.values)?;
+        if let Some(value) = values.iter_mut().find(|value| value.id == source_id) {
+            if value.article_id == article_id {
+                value.article_id = links
+                    .iter()
+                    .find(|(_, source)| *source == source_id)
+                    .map(|(article, _)| *article)
+                    .unwrap_or_else(Uuid::nil);
+            }
+        }
+        Ok(())
+    }
+
+    async fn usage_count(&self, source_id: Uuid) -> Result<i64, AppError> {
+        let values = lock(&self.values)?;
+        let links = lock(&self.links)?;
+        let linked = links.iter().filter(|(_, source)| *source == source_id).count() as i64;
+        if linked > 0 {
+            return Ok(linked);
+        }
+        Ok(values.iter().filter(|value| value.id == source_id).count() as i64)
     }
 
     async fn list(
@@ -107,6 +167,9 @@ impl SourceRepository for Store {
 
     async fn save(&self, source: &mut Source) -> Result<(), AppError> {
         lock(&self.values)?.push(source.clone());
+        if !source.article_id.is_nil() {
+            self.link(source.article_id, source.id).await?;
+        }
         Ok(())
     }
 
@@ -137,9 +200,16 @@ impl SourceRepository for Store {
         _embedding: &[f32],
         limit: i64,
     ) -> Result<Vec<Source>, AppError> {
-        Ok(lock(&self.values)?
+        let values = lock(&self.values)?;
+        let links = lock(&self.links)?;
+        Ok(values
             .iter()
-            .filter(|value| value.article_id == article_id)
+            .filter(|value| {
+                value.article_id == article_id
+                    || links
+                        .iter()
+                        .any(|(article, source)| *article == article_id && *source == value.id)
+            })
             .take(limit.max(0) as usize)
             .cloned()
             .collect())
@@ -286,6 +356,19 @@ async fn test_service_upsert_by_url_inserts_and_updates_without_duplicates() -> 
     assert_eq!(updated[0].title, "One revised");
     assert_eq!(updated[0].content, "One revised body");
     assert_eq!(lock(&store.values)?.len(), 3);
+    let other_article = Uuid::new_v4();
+    let shared = source_service
+        .upsert_by_url(
+            other_article,
+            vec![source_by_url("Elsewhere", "https://example.com/one")],
+        )
+        .await?;
+    assert_eq!(shared[0].id, created[0].id);
+    assert_eq!(lock(&store.values)?.len(), 3);
+    assert_eq!(
+        source_service.get_by_article_id(other_article).await?[0].id,
+        created[0].id
+    );
     Ok(())
 }
 
