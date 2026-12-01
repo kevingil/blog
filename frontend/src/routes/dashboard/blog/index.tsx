@@ -1,5 +1,6 @@
 import { Card, CardContent } from '@/components/ui/card';
 import { getArticles, searchArticles } from '@/services/blog';
+import { getArticleViewCounts } from '@/services/stats';
 import { ArticleListItem } from '@/services/types';
 import { createFileRoute } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
@@ -74,7 +75,19 @@ function ArticlesPage() {
     },
   });
 
-  const columns = useMemo(() => createColumns(() => refetch()), [refetch]);
+  const { data: viewCounts } = useQuery({
+    queryKey: ['article-view-counts'],
+    queryFn: getArticleViewCounts,
+  });
+  const viewsByArticle = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const row of viewCounts ?? []) counts[row.article_id] = row.views;
+    return counts;
+  }, [viewCounts]);
+  const columns = useMemo(
+    () => createColumns(() => refetch(), viewsByArticle),
+    [refetch, viewsByArticle],
+  );
 
   const handlePageChange = (newPage: number) => {
     setPage(newPage);

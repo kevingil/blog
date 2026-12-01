@@ -26,23 +26,13 @@ import { DataTablePagination } from "./data-table-pagination";
 import { DataTableToolbar } from "./data-table-toolbar";
 import { cn } from "@/lib/utils";
 
-const COMPACT_HIDDEN_COLUMNS = new Set([
-  "tags",
-  "article_created_at",
-  "article_published_at",
-  "status",
-]);
-
 function compactColumnClass(id: string) {
-  if (COMPACT_HIDDEN_COLUMNS.has(id)) {
-    return "hidden w-0 max-w-0 overflow-hidden border-0 p-0 md:table-cell md:w-auto md:max-w-none md:overflow-visible md:p-2";
-  }
-  if (id === "article_draft_title") {
-    return "max-w-0 whitespace-normal md:max-w-none";
-  }
-  if (id === "actions") {
-    return "w-10 px-1";
-  }
+  if (id === "article_draft_title") return "w-[34%] min-w-0";
+  if (id === "tags") return "w-[16%] min-w-0";
+  if (id === "status") return "w-[9%]";
+  if (id === "views") return "w-[8%] px-1 text-right";
+  if (id === "article.created_at" || id === "article.published_at") return "w-[12%] whitespace-nowrap px-1";
+  if (id === "actions") return "w-9 px-0";
   return undefined;
 }
 
@@ -114,8 +104,8 @@ export function DataTable<TData, TValue>({
         statusFilter={statusFilter}
         onStatusFilterChange={onStatusFilterChange}
       />
-      <div className="relative min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden rounded-md border border-border bg-card md:overflow-x-auto">
-        <Table noWrapper className="table-fixed md:table-auto">
+      <div className="relative min-h-0 min-w-0 flex-1 overflow-auto rounded-md border border-border bg-card">
+        <Table noWrapper className="table-fixed min-w-[44rem]">
           <TableHeader className="sticky top-0 bg-muted/60 z-10 border-b border-border">
             {table.getHeaderGroups().map((headerGroup) => (
               <TableRow key={headerGroup.id}>
