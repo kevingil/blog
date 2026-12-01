@@ -1,4 +1,6 @@
 import { Sources } from '@/client';
+import { VITE_API_BASE_URL } from './constants';
+import { currentSession } from './auth/session';
 import { generatedData } from './generatedClient';
 import type { 
   ArticleSource, 
@@ -52,6 +54,20 @@ export async function updateSource(sourceId: string, request: UpdateSourceReques
 }
 
 // Delete a source
+export async function unlinkArticleSource(articleId: string, sourceId: string): Promise<void> {
+  const token = currentSession()?.token;
+  const response = await fetch(
+    `${VITE_API_BASE_URL}/sources/article/${articleId}/link/${sourceId}`,
+    {
+      method: 'DELETE',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    },
+  );
+  if (!response.ok) {
+    throw new Error('Could not remove that source.');
+  }
+}
+
 export async function deleteSource(sourceId: string): Promise<void> {
   await generatedData<{ success: boolean }>(Sources.deleteSource({ path: { sourceId } }));
 }
