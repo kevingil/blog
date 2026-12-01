@@ -22,6 +22,7 @@ use crate::{
         profile::ProfileState,
         project::ProjectState,
         source::SourceState,
+        stats::StatsState,
         storage::StorageState,
         taskrun::TaskRunState,
         websocket::{WebSocketConfig, WebSocketSupervisor},
@@ -234,6 +235,9 @@ pub async fn build(config: Config) -> anyhow::Result<Application> {
         fetch.clone(),
     ));
     let source = SourceState::new(source_service.clone());
+    let stats = StatsState::new(Arc::new(crate::core::stats::StatsService::new(
+        crate::database::repository::stats::DieselStatsRepository::new(pool.clone()),
+    )));
     let storage = StorageState::new(storage_service);
     let taskrun = TaskRunState::new(task_runs.clone());
 
@@ -312,6 +316,7 @@ pub async fn build(config: Config) -> anyhow::Result<Application> {
             profile,
             project,
             source,
+            stats,
             storage,
             taskrun,
             worker,

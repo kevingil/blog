@@ -29,6 +29,7 @@ use crate::{
         profile::ProfileState,
         project::ProjectState,
         source::SourceState,
+        stats::StatsState,
         storage::StorageState,
         taskrun::TaskRunState,
         websocket::WebSocketSupervisorHandle,
@@ -52,6 +53,7 @@ pub struct AppState {
     profile: ProfileState,
     project: ProjectState,
     source: SourceState,
+    stats: StatsState,
     storage: StorageState,
     taskrun: TaskRunState,
     websocket: WebSocketSupervisorHandle,
@@ -68,6 +70,7 @@ pub struct AppDependencies {
     pub profile: ProfileState,
     pub project: ProjectState,
     pub source: SourceState,
+    pub stats: StatsState,
     pub storage: StorageState,
     pub taskrun: TaskRunState,
     pub worker: WorkerState,
@@ -92,6 +95,7 @@ impl AppState {
             profile: dependencies.profile,
             project: dependencies.project,
             source: dependencies.source,
+            stats: dependencies.stats,
             storage: dependencies.storage,
             taskrun: dependencies.taskrun,
             websocket,
@@ -133,6 +137,7 @@ from_app_state!(PageState, page);
 from_app_state!(ProfileState, profile);
 from_app_state!(ProjectState, project);
 from_app_state!(SourceState, source);
+from_app_state!(StatsState, stats);
 from_app_state!(StorageState, storage);
 from_app_state!(TaskRunState, taskrun);
 from_app_state!(WorkerState, worker);
