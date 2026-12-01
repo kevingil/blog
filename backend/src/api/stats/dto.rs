@@ -1,0 +1,109 @@
+use chrono::NaiveDate;
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use crate::{
+    core::stats::AnalyticsRow,
+    database::repository::stats::{ArticleViewTotal, PopularArticleRow},
+};
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct RecordVisitRequest {
+    pub visitor_id: Uuid,
+    pub path: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RecordVisitResponse {
+    pub visitor_id: Uuid,
+    pub article_recorded: bool,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct PopularQuery {
+    pub limit: Option<i64>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PopularArticleResponse {
+    pub id: Uuid,
+    pub slug: String,
+    pub title: String,
+    pub views: i64,
+    pub first_party: i64,
+    pub google_analytics: i64,
+}
+
+impl From<PopularArticleRow> for PopularArticleResponse {
+    fn from(row: PopularArticleRow) -> Self {
+        Self {
+            id: row.id,
+            slug: row.slug,
+            title: row.title,
+            views: row.views,
+            first_party: row.first_party,
+            google_analytics: row.google_analytics,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PopularStatsResponse {
+    pub visitors: i64,
+    pub views: i64,
+    pub articles: Vec<PopularArticleResponse>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ArticleViewCountResponse {
+    pub article_id: Uuid,
+    pub views: i64,
+}
+
+impl From<ArticleViewTotal> for ArticleViewCountResponse {
+    fn from(row: ArticleViewTotal) -> Self {
+        Self {
+            article_id: row.article_id,
+            views: row.views,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct SyncStatsRequest {
+    pub source: String,
+    pub rows: Vec<SyncStatRow>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct SyncStatRow {
+    pub slug: String,
+    /// Calendar day, `YYYY-MM-DD`.
+    pub day: String,
+    pub views: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SyncStatsResponse {
+    pub updated: i64,
+    pub missing: Vec<String>,
+}
+
+pub fn analytics_rows(rows: Vec<SyncStatRow>) -> Result<Vec<AnalyticsRow>, String> {
+    rows.into_iter()
+        .map(|row| {
+            let day = NaiveDate::parse_from_str(&row.day, "%Y-%m-%d")
+                .map_err(|_| format!("day must be YYYY-MM-DD ({})", row.day))?;
+            let views = i32::try_from(row.views).map_err(|_| "views are too large".to_owned())?;
+            if row.slug.trim().is_empty() {
+                return Err("slug is required".to_owned());
+            }
+            Ok(AnalyticsRow {
+                slug: row.slug,
+                day,
+                views,
+            })
+        })
+        .collect()
+}
