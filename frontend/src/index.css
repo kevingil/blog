@@ -436,6 +436,76 @@
     color: var(--muted-foreground);
   }
 
+  .article-note-tags {
+    margin: 0 0 1rem;
+  }
+
+  .article-note-tags-input {
+    min-height: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    padding: 0;
+    box-shadow: none;
+  }
+
+  .article-note-sources {
+    margin-top: 2.5rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--border);
+  }
+
+  .article-note-sources h2 {
+    margin: 0 0 0.75rem;
+    font-size: 0.8rem;
+    font-weight: 650;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+  }
+
+  .article-note-source {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.15rem 0.75rem;
+    margin-bottom: 0.85rem;
+  }
+
+  .article-note-source a,
+  .article-note-source-shared {
+    grid-column: 1;
+    color: var(--muted-foreground);
+    font-size: 0.8rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .article-note-source button {
+    grid-row: 1 / span 2;
+    grid-column: 2;
+    align-self: center;
+    background: transparent;
+    border: 0;
+    color: var(--muted-foreground);
+    cursor: pointer;
+  }
+
+  .article-note-blend {
+    appearance: none;
+    background: transparent;
+    border: 0;
+    color: var(--foreground);
+    font: inherit;
+    outline: none;
+    padding: 0;
+    width: 100%;
+  }
+
+  .article-note-blend::placeholder {
+    color: color-mix(in oklab, var(--muted-foreground) 70%, transparent);
+  }
+
   .article-note-author {
     font-weight: 600;
     margin: 0 0 1rem;

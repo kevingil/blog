@@ -1339,6 +1339,7 @@ export default function ArticleEditor({ isNew = false }: { isNew?: boolean }) {
               onExternalUrlChange={(value) => setValue('external_url', value, { shouldDirty: true, shouldValidate: true })}
               externalUrlError={errors.external_url?.message}
               slug={article?.article.slug}
+              articleId={article?.article.id}
               isLive={articleIsLive}
               hasUnpublishedEdits={Boolean(articleIsLive && hasDraftChanges(article?.article))}
               wordCount={articleWordCount}

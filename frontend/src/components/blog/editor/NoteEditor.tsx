@@ -7,6 +7,7 @@ import { BlurhashImage } from '@/components/media/BlurhashImage';
 import type { TextRange } from '@/lib/added-text';
 import { cn } from '@/lib/utils';
 import { ArticleBody } from './ArticleBody';
+import { NoteSources } from './NoteSources';
 
 const MODE_KEY = 'blog-editor-view';
 
@@ -52,6 +53,7 @@ export interface NoteEditorProps {
   onExternalUrlChange: (url: string) => void;
   externalUrlError?: string;
   slug?: string;
+  articleId?: string;
   isLive: boolean;
   hasUnpublishedEdits: boolean;
   wordCount: number;
@@ -80,6 +82,7 @@ export function NoteEditor({
   onExternalUrlChange,
   externalUrlError,
   slug,
+  articleId,
   isLive,
   hasUnpublishedEdits,
   wordCount,
@@ -128,25 +131,27 @@ export function NoteEditor({
           <NoteProperties
             isLive={isLive}
             hasUnpublishedEdits={hasUnpublishedEdits}
-            tags={tags}
-            onTagsChange={onTagsChange}
             externalUrl={externalUrl}
             onExternalUrlChange={onExternalUrlChange}
             externalUrlError={externalUrlError}
             slug={slug}
-            imageUrl={imageUrl}
             onOpenPublish={onOpenPublish}
-            onEditImage={onEditImage}
           />
-          {imageUrl ? (
-            <CoverImage
-              imageUrl={imageUrl}
-              imageBlurhash={imageBlurhash}
-              title={title}
-              onEditImage={onEditImage}
-              onDropCover={onDropCover}
+          <div className="article-note-tags">
+            <ChipInput
+              value={tags}
+              onChange={(next) => onTagsChange(next.map((tag) => tag.toUpperCase()))}
+              placeholder="Add a tag"
+              className="article-note-tags-input border-0 bg-transparent px-0 py-0 shadow-none rounded-none min-h-0 focus-within:border-0 focus-within:ring-0 dark:bg-transparent"
             />
-          ) : null}
+          </div>
+          <CoverImage
+            imageUrl={imageUrl}
+            imageBlurhash={imageBlurhash}
+            title={title}
+            onEditImage={onEditImage}
+            onDropCover={onDropCover}
+          />
           {authorName ? <p className="article-note-author">{authorName}</p> : null}
           <ArticleBody
             content={content}
@@ -156,6 +161,7 @@ export function NoteEditor({
             mode={mode}
             onUploadBodyImage={onUploadBodyImage}
           />
+          <NoteSources articleId={articleId} />
         </article>
       </div>
       <footer className="article-note-status">
@@ -177,33 +183,23 @@ export function NoteEditor({
 function NoteProperties({
   isLive,
   hasUnpublishedEdits,
-  tags,
-  onTagsChange,
   externalUrl,
   onExternalUrlChange,
   externalUrlError,
   slug,
-  imageUrl,
   onOpenPublish,
-  onEditImage,
 }: {
   isLive: boolean;
   hasUnpublishedEdits: boolean;
-  tags: string[];
-  onTagsChange: (tags: string[]) => void;
   externalUrl: string;
   onExternalUrlChange: (url: string) => void;
   externalUrlError?: string;
   slug?: string;
-  imageUrl?: string;
   onOpenPublish: () => void;
-  onEditImage?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const bits = [
     isLive ? 'Live' : 'Draft',
-    tags.length > 0 ? `${tags.length} ${tags.length === 1 ? 'tag' : 'tags'}` : null,
-    imageUrl ? 'Cover' : null,
     externalUrl.trim() ? 'Link' : null,
     hasUnpublishedEdits ? 'Unpublished edits' : null,
   ].filter(Boolean);
@@ -229,14 +225,6 @@ function NoteProperties({
               {hasUnpublishedEdits ? ' · Unpublished edits' : ''}
             </button>
           </div>
-          <div className="article-note-property article-note-property-tags">
-            <span>Tags</span>
-            <ChipInput
-              value={tags}
-              onChange={(next) => onTagsChange(next.map((tag) => tag.toUpperCase()))}
-              placeholder="Add a tag"
-            />
-          </div>
           <label className="article-note-property">
             <span>Link</span>
             <Input
@@ -253,12 +241,6 @@ function NoteProperties({
             <span>Slug</span>
             <span className="font-mono text-sm">{slug ? `/${slug}` : 'Not saved'}</span>
           </div>
-          <div className="article-note-property">
-            <span>Cover</span>
-            <button type="button" className="article-note-property-button" onClick={onEditImage}>
-              {imageUrl ? 'Change cover' : 'Add cover'}
-            </button>
-          </div>
         </div>
       ) : null}
     </section>
@@ -272,7 +254,7 @@ function CoverImage({
   onEditImage,
   onDropCover,
 }: {
-  imageUrl: string;
+  imageUrl?: string;
   imageBlurhash?: string | null;
   title?: string;
   onEditImage?: () => void;
@@ -290,7 +272,11 @@ function CoverImage({
   return (
     <button
       type="button"
-      className={cn('article-cover-preview', dropping && 'article-cover-preview-dropping')}
+      className={cn(
+        'article-cover-preview',
+        !imageUrl && 'article-cover-preview-empty',
+        dropping && 'article-cover-preview-dropping',
+      )}
       aria-label="Edit header image"
       onClick={onEditImage}
       onDragEnter={(event) => {
@@ -307,12 +293,7 @@ function CoverImage({
         if (file && onDropCover) void onDropCover(file);
       }}
     >
-      {dropping ? (
-        <span className="relative z-[1] flex items-center gap-2 text-sm text-muted-foreground">
-          <ImageIcon className="h-5 w-5" />
-          Drop image to upload
-        </span>
-      ) : (
+      {imageUrl && !dropping ? (
         <BlurhashImage
           src={imageUrl}
           alt={title || 'Article image'}
@@ -320,6 +301,11 @@ function CoverImage({
           className="absolute inset-0"
           imgClassName="h-full w-full object-cover"
         />
+      ) : (
+        <span className="relative z-[1] flex flex-col items-center gap-2 text-sm text-muted-foreground">
+          <ImageIcon className="h-5 w-5" />
+          {dropping ? 'Drop image to upload' : 'Drop an image, or click to choose one'}
+        </span>
       )}
     </button>
   );
