@@ -1,12 +1,12 @@
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import { createFileRoute } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
-import { getPopularStats, type ReaderActivity, type ReaderPlace } from '@/services/stats';
+import { getPopularStats, type ReaderActivity } from '@/services/stats';
 import { useAdminDashboard } from '@/services/dashboard/dashboard';
-import { ReaderGlobe } from '@/components/dashboard/ReaderGlobe';
+import { ActivityGlobe, type GlobeHop, type GlobeMark } from '@/components/dashboard/ActivityGlobe';
 
 export const Route = createFileRoute('/dashboard/')({
-  component: DashboardIndex,
+  component: ActivityPage,
 });
 
 function clock(value: string) {
@@ -21,9 +21,9 @@ function opened(event: ReaderActivity) {
   return event.path;
 }
 
-function DashboardIndex() {
+function ActivityPage() {
   const { setPageTitle } = useAdminDashboard();
-  const { data, isLoading, error } = useQuery({
+  const { data, error } = useQuery({
     queryKey: ['popular-stats'],
     queryFn: () => getPopularStats(8),
     refetchInterval: 8_000,
@@ -33,54 +33,63 @@ function DashboardIndex() {
     setPageTitle('Activity');
   }, [setPageTitle]);
 
-  const places: ReaderPlace[] = data?.places ?? [];
+  const marks = useMemo<GlobeMark[]>(() => {
+    return (data?.places ?? []).map((place) => ({
+      latitude: place.latitude,
+      longitude: place.longitude,
+      place: place.place,
+      live: place.live,
+    }));
+  }, [data?.places]);
+
+  const hops = useMemo<GlobeHop[]>(() => {
+    const located = (data?.activity ?? []).filter(
+      (event) => event.latitude != null && event.longitude != null,
+    );
+    const sequence = [...located].reverse();
+    const links: GlobeHop[] = [];
+    for (let index = 1; index < sequence.length && links.length < 6; index += 1) {
+      const previous = sequence[index - 1];
+      const next = sequence[index];
+      if (previous.place && previous.place === next.place) continue;
+      links.push({
+        from: { latitude: previous.latitude as number, longitude: previous.longitude as number },
+        to: { latitude: next.latitude as number, longitude: next.longitude as number },
+      });
+    }
+    return links;
+  }, [data?.activity]);
+
   const activity = data?.activity ?? [];
 
   return (
-    <section className="flex h-full min-h-0 flex-col px-3 py-3 md:px-5">
-      <div className="mb-2 flex flex-wrap gap-x-8 gap-y-1 text-sm">
-        <p>
-          <span className="font-wordmark text-2xl tabular-nums">{data ? data.active : '–'}</span>
-          <span className="ml-2 text-muted-foreground">active</span>
+    <section className="relative h-full min-h-0 overflow-hidden bg-[#070b10]">
+      <ActivityGlobe marks={marks} hops={hops} />
+      <div className="pointer-events-none absolute left-5 top-4 z-10">
+        <p className="font-wordmark text-7xl leading-none text-[#f4f7fb]">
+          {data ? data.active : '–'}
         </p>
-        <p>
-          <span className="font-wordmark text-2xl tabular-nums">{data ? data.opened_today : '–'}</span>
-          <span className="ml-2 text-muted-foreground">opened today</span>
+        <p className="mt-1 text-sm text-[#d5deea]">active now</p>
+        <p className="mt-3 text-sm text-[#8ea0b5]">
+          {data ? `${data.opened_today} opened today` : 'Loading activity'}
         </p>
-        <p>
-          <span className="font-wordmark text-2xl tabular-nums">{data ? data.visitors : '–'}</span>
-          <span className="ml-2 text-muted-foreground">readers</span>
-        </p>
+        {error ? <p className="mt-2 text-sm text-red-300">Activity did not load.</p> : null}
       </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-3 lg:flex-row">
-        <div className="min-h-[280px] min-w-0 flex-1">
-          {isLoading ? <div className="h-full min-h-[280px]" /> : <ReaderGlobe places={places} />}
-        </div>
-        <aside className="flex min-h-0 w-full shrink-0 flex-col lg:w-80">
-          {error ? (
-            <p className="text-sm text-destructive">Activity did not load.</p>
-          ) : (
-            <ol className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
-              {activity.map((event, index) => (
-                <li key={`${event.seen_at}-${event.path}-${index}`} className="grid grid-cols-[4.5rem_1fr] gap-x-3 text-sm">
-                  <time className="tabular-nums text-muted-foreground" dateTime={event.seen_at}>
-                    {clock(event.seen_at)}
-                  </time>
-                  <div className="min-w-0">
-                    <p className={event.live ? 'text-foreground' : 'text-muted-foreground'}>
-                      {event.place ?? 'No time zone'}
-                    </p>
-                    <p className="truncate font-wordmark text-base leading-snug">{opened(event)}</p>
-                  </div>
-                </li>
-              ))}
-              {data && activity.length === 0 ? (
-                <li className="text-sm text-muted-foreground">Nothing has opened yet.</li>
-              ) : null}
-            </ol>
-          )}
-        </aside>
-      </div>
+      <ol className="absolute inset-x-0 bottom-0 z-10 flex gap-px overflow-x-auto bg-[#070b10]/75">
+        {activity.map((event, index) => (
+          <li
+            key={`${event.seen_at}-${event.path}-${index}`}
+            className={`min-w-44 shrink-0 px-4 py-3 ${event.live ? 'bg-white/10' : ''}`}
+          >
+            <p className="tabular-nums text-xs text-[#8ea0b5]">{clock(event.seen_at)}</p>
+            <p className="text-sm text-[#f4f7fb]">{event.place ?? 'No time zone'}</p>
+            <p className="truncate font-wordmark text-lg leading-tight text-[#f4f7fb]">{opened(event)}</p>
+          </li>
+        ))}
+        {data && activity.length === 0 ? (
+          <li className="px-4 py-3 text-sm text-[#8ea0b5]">Nothing has opened yet.</li>
+        ) : null}
+      </ol>
     </section>
   );
 }
