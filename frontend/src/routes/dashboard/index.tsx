@@ -1,9 +1,12 @@
 import { useEffect, useMemo } from 'react';
 import { createFileRoute } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
-import { getPopularStats, type ReaderActivity } from '@/services/stats';
+import { getDashboard, type ReaderActivity } from '@/services/stats';
 import { useAdminDashboard } from '@/services/dashboard/dashboard';
 import { ActivityGlobe, type GlobeHop, type GlobeMark } from '@/components/dashboard/ActivityGlobe';
+import { Kpis } from '@/components/dashboard/board/Kpis';
+import { Trend } from '@/components/dashboard/board/Trend';
+import { Rank } from '@/components/dashboard/board/Rank';
 
 export const Route = createFileRoute('/dashboard/')({
   component: ActivityPage,
@@ -21,11 +24,30 @@ function opened(event: ReaderActivity) {
   return event.path;
 }
 
+function pageLabel(label: string, path: string) {
+  if (label && !label.startsWith('/')) return label;
+  if (path === '/' || path === '') return 'Home';
+  if (path === '/about') return 'About';
+  if (path === '/blog' || path === '/blog/') return 'The blog';
+  return label || path;
+}
+
+function count(value: number, one: string, many: string) {
+  return `${value.toLocaleString()} ${value === 1 ? one : many}`;
+}
+
+function screenName(name: string) {
+  if (name === 'small') return 'Small screen';
+  if (name === 'medium') return 'Medium screen';
+  if (name === 'wide') return 'Wide screen';
+  return name;
+}
+
 function ActivityPage() {
   const { setPageTitle } = useAdminDashboard();
   const { data, error } = useQuery({
-    queryKey: ['popular-stats'],
-    queryFn: () => getPopularStats(8),
+    queryKey: ['dashboard-stats'],
+    queryFn: getDashboard,
     refetchInterval: 8_000,
   });
 
@@ -33,14 +55,16 @@ function ActivityPage() {
     setPageTitle('Activity');
   }, [setPageTitle]);
 
-  const marks = useMemo<GlobeMark[]>(() => {
-    return (data?.places ?? []).map((place) => ({
-      latitude: place.latitude,
-      longitude: place.longitude,
-      place: place.place,
-      live: place.live,
-    }));
-  }, [data?.places]);
+  const marks = useMemo<GlobeMark[]>(
+    () =>
+      (data?.places ?? []).map((place) => ({
+        latitude: place.latitude,
+        longitude: place.longitude,
+        place: place.place,
+        live: place.live,
+      })),
+    [data?.places],
+  );
 
   const hops = useMemo<GlobeHop[]>(() => {
     const located = (data?.activity ?? []).filter(
@@ -60,36 +84,83 @@ function ActivityPage() {
     return links;
   }, [data?.activity]);
 
-  const activity = data?.activity ?? [];
-
   return (
-    <section className="relative h-full min-h-0 overflow-hidden bg-[#070b10]">
-      <ActivityGlobe marks={marks} hops={hops} />
-      <div className="pointer-events-none absolute left-5 top-4 z-10">
-        <p className="font-wordmark text-7xl leading-none text-[#f4f7fb]">
-          {data ? data.active : '–'}
-        </p>
-        <p className="mt-1 text-sm text-[#d5deea]">active now</p>
-        <p className="mt-3 text-sm text-[#8ea0b5]">
-          {data ? `${data.opened_today} opened today` : 'Loading activity'}
-        </p>
-        {error ? <p className="mt-2 text-sm text-red-300">Activity did not load.</p> : null}
+    <section className="flex h-full min-h-0 flex-col gap-3 overflow-auto p-3 md:p-4">
+      {error ? <p className="text-sm text-destructive">Activity did not load.</p> : null}
+      {data ? <Kpis summary={data.summary} /> : <p className="text-sm text-muted-foreground">Loading activity</p>}
+      <div className="grid gap-3 lg:grid-cols-2">
+        <Trend title="Last 24 hours" points={data?.hours ?? []} stamp="hour" />
+        <Trend title="Last 14 days" points={data?.days ?? []} stamp="day" />
       </div>
-      <ol className="absolute inset-x-0 bottom-0 z-10 flex gap-px overflow-x-auto bg-[#070b10]/75">
-        {activity.map((event, index) => (
-          <li
-            key={`${event.seen_at}-${event.path}-${index}`}
-            className={`min-w-44 shrink-0 px-4 py-3 ${event.live ? 'bg-white/10' : ''}`}
-          >
-            <p className="tabular-nums text-xs text-[#8ea0b5]">{clock(event.seen_at)}</p>
-            <p className="text-sm text-[#f4f7fb]">{event.place ?? 'No time zone'}</p>
-            <p className="truncate font-wordmark text-lg leading-tight text-[#f4f7fb]">{opened(event)}</p>
-          </li>
-        ))}
-        {data && activity.length === 0 ? (
-          <li className="px-4 py-3 text-sm text-[#8ea0b5]">Nothing has opened yet.</li>
-        ) : null}
-      </ol>
+      <div className="grid gap-3 lg:grid-cols-3">
+        <Rank
+          title="Pages today"
+          empty="No pages opened today."
+          rows={(data?.pages ?? []).map((row) => ({
+            key: row.path + row.label,
+            title: pageLabel(row.label, row.path),
+            meta: row.path,
+            primary: count(row.opens, 'open', 'opens'),
+            secondary: count(row.readers, 'reader', 'readers'),
+          }))}
+        />
+        <Rank
+          title="Articles"
+          empty="No articles yet."
+          rows={(data?.articles ?? []).map((row) => ({
+            key: row.id,
+            title: row.title || row.slug,
+            meta: `${count(row.views_today, 'view', 'views')} today`,
+            primary: count(row.views, 'view', 'views'),
+            secondary: `${row.first_party} site, ${row.google_analytics} analytics`,
+          }))}
+        />
+        <Rank
+          title="Places, 14 days"
+          empty="No time zones recorded."
+          rows={(data?.places ?? []).map((row) => ({
+            key: row.place,
+            title: row.place,
+            meta: row.live ? 'active' : undefined,
+            primary: count(row.opens, 'open', 'opens'),
+            secondary: count(row.readers, 'reader', 'readers'),
+          }))}
+        />
+      </div>
+      <div className="grid min-h-[320px] gap-3 lg:grid-cols-[minmax(0,1.3fr)_minmax(16rem,0.8fr)_minmax(16rem,0.8fr)]">
+        <div className="relative min-h-[280px] overflow-hidden border border-border bg-[#070b10]">
+          <ActivityGlobe marks={marks} hops={hops} />
+        </div>
+        <Rank
+          title="Sources today"
+          empty="No opens today."
+          rows={(data?.sources ?? []).map((row) => ({
+            key: row.name,
+            title: row.name,
+            primary: `${row.opens}`,
+          }))}
+        />
+        <Rank
+          title="Screens today"
+          empty="No screen sizes yet."
+          rows={(data?.screens ?? []).map((row) => ({
+            key: row.name,
+            title: screenName(row.name),
+            primary: `${row.opens}`,
+          }))}
+        />
+      </div>
+      <Rank
+        title="Latest opens"
+        empty="Nothing has opened yet."
+        rows={(data?.activity ?? []).map((event, index) => ({
+          key: `${event.seen_at}-${index}`,
+          title: opened(event),
+          meta: event.place ?? 'No time zone',
+          primary: clock(event.seen_at),
+          secondary: event.live ? 'active' : undefined,
+        }))}
+      />
     </section>
   );
 }

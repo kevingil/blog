@@ -56,6 +56,75 @@ async function authed<T>(path: string): Promise<T> {
   return payload.data;
 }
 
+export interface CountPoint {
+  at: string;
+  opens: number;
+  readers: number;
+}
+
+export interface PageRank {
+  label: string;
+  path: string;
+  opens: number;
+  readers: number;
+}
+
+export interface ArticleRank {
+  id: string;
+  slug: string;
+  title: string;
+  views: number;
+  views_today: number;
+  first_party: number;
+  google_analytics: number;
+}
+
+export interface PlaceRank {
+  place: string;
+  latitude: number;
+  longitude: number;
+  opens: number;
+  readers: number;
+  live: boolean;
+}
+
+export interface NamedCount {
+  name: string;
+  opens: number;
+}
+
+export interface DashboardSummary {
+  active: number;
+  opens_today: number;
+  opens_yesterday: number;
+  readers_today: number;
+  readers_yesterday: number;
+  new_today: number;
+  new_yesterday: number;
+  returning_today: number;
+  views_today: number;
+  views_yesterday: number;
+  views_site: number;
+  views_analytics: number;
+  readers: number;
+}
+
+export interface DashboardStats {
+  summary: DashboardSummary;
+  hours: CountPoint[];
+  days: CountPoint[];
+  pages: PageRank[];
+  articles: ArticleRank[];
+  places: PlaceRank[];
+  sources: NamedCount[];
+  screens: NamedCount[];
+  activity: ReaderActivity[];
+}
+
+export function getDashboard(): Promise<DashboardStats> {
+  return authed<DashboardStats>("/stats/dashboard");
+}
+
 export function getPopularStats(limit = 12): Promise<PopularStats> {
   return authed<PopularStats>(`/stats/popular?limit=${limit}`);
 }
