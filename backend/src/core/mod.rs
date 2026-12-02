@@ -9,6 +9,7 @@ pub mod page;
 pub mod profile;
 pub mod project;
 pub mod source;
+pub mod stats;
 pub mod storage;
 pub mod tag;
 pub mod taskrun;

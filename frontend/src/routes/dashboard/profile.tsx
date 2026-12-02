@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { useToast } from '@/hooks/use-toast';
-import { Pencil, X, Building2, User, Check, Plus, LogOut } from 'lucide-react';
+import { Pencil, X, Building2, Plus, LogOut } from 'lucide-react';
 import { ImagePickerFromUploads } from '@/components/blog/editor/ImagePickerFromUploads';
 import { BlurhashImage } from '@/components/media/BlurhashImage';
 import { GenerateBlurhash } from '@/components/media/GenerateBlurhash';
@@ -17,11 +17,9 @@ import { useAdminDashboard } from '@/services/dashboard/dashboard';
 import { 
   getMyProfile, 
   updateProfile, 
-  getSiteSettings, 
-  updateSiteSettings,
   UserProfile, 
-  SiteSettings 
 } from '@/services/profile';
+import { McpSetup } from '@/components/settings/mcp-setup';
 import { 
   listOrganizations, 
   createOrganization, 
@@ -30,13 +28,6 @@ import {
   Organization,
   OrganizationCreateRequest
 } from '@/services/organization';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import {
   Dialog,
   DialogContent,
@@ -53,7 +44,6 @@ export const Route = createFileRoute('/dashboard/profile')({
 
 function ProfileSettings() {
   const [profile, setProfile] = useState<UserProfile | null>(null);
-  const [siteSettings, setSiteSettings] = useState<SiteSettings | null>(null);
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
@@ -65,7 +55,7 @@ function ProfileSettings() {
   const { setPageTitle } = useAdminDashboard();
 
   useEffect(() => {
-    setPageTitle("Profile");
+    setPageTitle("Settings");
   }, [setPageTitle]);
 
   useEffect(() => {
@@ -75,9 +65,8 @@ function ProfileSettings() {
   async function loadData() {
     setIsLoading(true);
     try {
-      const [profileData, settingsData, orgsData] = await Promise.all([
+      const [profileData, orgsData] = await Promise.all([
         getMyProfile(),
-        getSiteSettings(),
         listOrganizations(),
       ]);
       setProfile(profileData);
@@ -104,7 +93,6 @@ function ProfileSettings() {
           is_image: true,
         });
       }
-      setSiteSettings(settingsData);
       setOrganizations(orgsData);
     } catch (error) {
       console.error('Error loading profile data:', error);
@@ -146,33 +134,6 @@ function ProfileSettings() {
       toast({
         title: "Error",
         description: "Failed to update profile",
-        variant: "destructive",
-      });
-    }
-    setIsSaving(false);
-  }
-
-  async function handleSetPublicProfile(type: 'user' | 'organization', id?: string) {
-    setIsSaving(true);
-    try {
-      const data = {
-        public_profile_type: type,
-        ...(type === 'user' && profile ? { public_user_id: profile.id } : {}),
-        ...(type === 'organization' && id ? { public_organization_id: id } : {}),
-      };
-      
-      const updated = await updateSiteSettings(data);
-      if (updated) {
-        setSiteSettings(updated);
-        toast({
-          title: "Success",
-          description: "Public profile updated",
-        });
-      }
-    } catch (error) {
-      toast({
-        title: "Error",
-        description: "Failed to update public profile",
         variant: "destructive",
       });
     }
@@ -259,7 +220,7 @@ function ProfileSettings() {
 
   return (
     <section className="flex-1 p-0 md:p-4 space-y-8">
-      <h1 className="text-lg lg:text-2xl font-medium mb-6">Profile</h1>
+      <h1 className="text-lg lg:text-2xl font-medium mb-6">Settings</h1>
       
       {/* User Profile Card */}
       <Card>
@@ -550,91 +511,8 @@ function ProfileSettings() {
         </CardContent>
       </Card>
 
-      {/* Public Profile Settings Card */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Public Profile Settings</CardTitle>
-          <CardDescription>
-            Choose which profile to display on the public /about page
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {/* Current Status */}
-          {siteSettings?.public_user_id === profile?.id && siteSettings?.public_profile_type === 'user' ? (
-            <div className="p-4 border rounded-lg bg-green-50 dark:bg-green-950 border-green-200 dark:border-green-800">
-              <div className="flex items-center gap-2">
-                <Check className="h-4 w-4 text-green-600" />
-                <span className="text-sm text-green-700 dark:text-green-300">
-                  Your profile is currently shown on the /about page
-                </span>
-              </div>
-            </div>
-          ) : siteSettings?.public_organization_id && siteSettings?.public_profile_type === 'organization' ? (
-            <div className="p-4 border rounded-lg bg-blue-50 dark:bg-blue-950 border-blue-200 dark:border-blue-800">
-              <div className="flex items-center gap-2">
-                <Building2 className="h-4 w-4 text-blue-600" />
-                <span className="text-sm text-blue-700 dark:text-blue-300">
-                  Organization profile is shown on the /about page
-                </span>
-              </div>
-            </div>
-          ) : (
-            <div className="p-4 border rounded-lg bg-yellow-50 dark:bg-yellow-950 border-yellow-200 dark:border-yellow-800">
-              <div className="flex items-center gap-2">
-                <User className="h-4 w-4 text-yellow-600" />
-                <span className="text-sm text-yellow-700 dark:text-yellow-300">
-                  No public profile is set. The /about page will show a placeholder.
-                </span>
-              </div>
-            </div>
-          )}
+      <McpSetup />
 
-          {/* Set User Profile as Public */}
-          <div className="space-y-2">
-            <Label>User Profile</Label>
-            <div className="flex items-center gap-2">
-              <Button
-                onClick={() => handleSetPublicProfile('user')}
-                disabled={isSaving || (siteSettings?.public_user_id === profile?.id && siteSettings?.public_profile_type === 'user')}
-                variant={siteSettings?.public_user_id === profile?.id && siteSettings?.public_profile_type === 'user' ? 'secondary' : 'default'}
-              >
-                <User className="h-4 w-4 mr-2" />
-                {siteSettings?.public_user_id === profile?.id && siteSettings?.public_profile_type === 'user' 
-                  ? 'Currently Active' 
-                  : 'Set My Profile as Public'}
-              </Button>
-            </div>
-          </div>
-
-          {/* Set Organization Profile as Public */}
-          {organizations.length > 0 && (
-            <div className="space-y-2">
-              <Label>Organization Profile</Label>
-              <div className="flex items-center gap-2">
-                <Select
-                  value={siteSettings?.public_profile_type === 'organization' ? siteSettings.public_organization_id || '' : ''}
-                  onValueChange={(id) => handleSetPublicProfile('organization', id)}
-                  disabled={isSaving}
-                >
-                  <SelectTrigger className="w-[200px]">
-                    <SelectValue placeholder="Select organization" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {organizations.map(org => (
-                      <SelectItem key={org.id} value={org.id}>
-                        {org.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                {siteSettings?.public_profile_type === 'organization' && siteSettings?.public_organization_id && (
-                  <span className="text-sm text-muted-foreground">(Currently active)</span>
-                )}
-              </div>
-            </div>
-          )}
-        </CardContent>
-      </Card>
     </section>
   );
 }

@@ -7,6 +7,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Mail, Globe } from 'lucide-react';
 import { SocialLinkIcon } from '../../components/social-link-icon';
 import { getPublicProfile } from '../../services/profile';
+import { getPageBySlug } from '../../services/pages';
 import { BlurhashImage } from '../../components/media/BlurhashImage';
 
 export const Route = createFileRoute('/_publicLayout/about')({
@@ -19,15 +20,23 @@ function AboutPage() {
     queryFn: getPublicProfile,
     staleTime: 5000,
   });
+  const { data: aboutPage, isLoading: pageLoading } = useQuery({
+    queryKey: ['page-by-slug', 'about'],
+    queryFn: () => getPageBySlug('about'),
+    staleTime: 5000,
+  });
 
   const aboutPageRef = useRef<HTMLDivElement | null>(null);
 
   const socialLinks = profile?.social_links || {};
   const hasSocialLinks = Object.keys(socialLinks).length > 0;
+  const showSocial = aboutPage?.meta_data?.show_social_links !== false;
+  const aboutCopy = aboutPage?.content?.trim() ? aboutPage.content : profile?.bio;
+  const loading = isLoading || pageLoading;
 
   return (
     <div className="container w-full mx-auto py-8 space-y-8" ref={aboutPageRef}>
-      {isLoading ? (
+      {loading ? (
         <div className="space-y-8">
           <Skeleton className="h-12 w-64 mx-auto" />
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
@@ -84,13 +93,13 @@ function AboutPage() {
                 <Card className="rounded-none">
                   <CardHeader>
                     <CardTitle>
-                      {profile.type === 'organization' ? profile.name : 'About'}
+                      {aboutPage?.title || (profile.type === 'organization' ? profile.name : 'About')}
                     </CardTitle>
                   </CardHeader>
                   <CardContent>
                     <div className="prose prose-gray max-w-none dark:prose-invert">
-                      {profile.bio ? (
-                        profile.bio.split('\n').map((paragraph, index) => (
+                      {aboutCopy ? (
+                        aboutCopy.split('\n').map((paragraph, index) => (
                           paragraph.trim() && (
                             <p key={index} className="mb-4 leading-relaxed">
                               {paragraph}
@@ -110,7 +119,7 @@ function AboutPage() {
                 </Card>
 
                 {/* Contact Information */}
-                {(profile.email_public || hasSocialLinks || profile.website_url) && (
+                {showSocial && (profile.email_public || hasSocialLinks || profile.website_url) && (
                   <Card className="mt-8 rounded-none">
                     <CardHeader>
                       <CardTitle className="flex items-center gap-2">

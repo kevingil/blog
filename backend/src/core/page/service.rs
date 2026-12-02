@@ -114,6 +114,17 @@ impl PageService {
     }
 
     pub async fn delete(&self, id: Uuid) -> Result<(), AppError> {
+        let page = self.repository.find_by_id(id).await?;
+        if page
+            .meta_data
+            .as_ref()
+            .and_then(|meta| meta.get("system"))
+            .is_some_and(|value| !value.is_null())
+        {
+            return Err(AppError::InvalidInput(
+                "System pages cannot be deleted".to_owned(),
+            ));
+        }
         self.repository.delete(id).await
     }
 }

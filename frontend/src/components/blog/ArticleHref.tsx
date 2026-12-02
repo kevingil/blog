@@ -3,12 +3,13 @@ import type { ReactNode } from "react";
 
 type ArticleHrefProps = {
   slug: string;
+  id?: string;
   externalUrl?: string | null;
   className?: string;
   children: ReactNode;
 };
 
-export function ArticleHref({ slug, externalUrl, className, children }: ArticleHrefProps) {
+export function ArticleHref({ slug, id, externalUrl, className, children }: ArticleHrefProps) {
   if (externalUrl) {
     return (
       <a href={externalUrl} target="_blank" rel="noopener noreferrer" className={className}>
@@ -20,7 +21,7 @@ export function ArticleHref({ slug, externalUrl, className, children }: ArticleH
   return (
     <Link
       to="/blog/$blogSlug"
-      params={{ blogSlug: slug }}
+      params={{ blogSlug: id || slug }}
       search={{ page: undefined, tag: undefined, search: undefined }}
       className={className}
     >

@@ -12,10 +12,11 @@ import hljs from 'highlight.js';
 import { createFileRoute } from '@tanstack/react-router';
 import { ArticleData, RecommendedArticle, isPublished, getDisplayTitle, getDisplayContent, getDisplayImage, externalArticleUrl } from '@/services/types';
 import { BlurhashImage } from '@/components/media/BlurhashImage';
-import { Link } from "@tanstack/react-router"
+import { Link, useRouter } from "@tanstack/react-router"
 import { cn } from "@/lib/utils"
 import { ArticleSources, type ArticleCitation } from "@/components/blog/ArticleSources";
 import { VITE_API_BASE_URL } from "@/services/constants";
+import { recordVisit } from "@/lib/visits";
 
 export const Route = createFileRoute('/_publicLayout/blog/$blogSlug')({
   component: Page,
@@ -66,6 +67,7 @@ function RecommendedArticlesSkeleton() {
 
 export default function Page() {
   const { blogSlug } = useParams({ from: '/_publicLayout/blog/$blogSlug' });
+  const router = useRouter();
   const [articleData, setArticleData] = useState<ArticleData | null>(null);
   const searchParams = new URLSearchParams(window.location.search);
   const previewDraft = searchParams.get('previewDraft');
@@ -93,6 +95,14 @@ export default function Page() {
     };
     loadData();
   }, [blogSlug]);
+
+  useEffect(() => {
+    const id = articleData?.article.id;
+    if (!id || id === blogSlug) return;
+    const next = `/blog/${id}${window.location.search}${window.location.hash}`;
+    router.history.replace(next);
+    recordVisit(`/blog/${id}`);
+  }, [articleData, blogSlug, router]);
 
   const externalUrl = externalArticleUrl(articleData?.article);
 
@@ -323,7 +333,7 @@ function RecommendedArticles({ slug, articleData }: { slug: string, articleData:
           );
         }
         return (
-        <Link key={article.slug} to="/blog/$blogSlug" params={{ blogSlug: article.slug }} >
+        <Link key={article.id} to="/blog/$blogSlug" params={{ blogSlug: article.id }} >
           {card}
         </Link>
         );

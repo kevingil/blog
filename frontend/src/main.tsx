@@ -6,6 +6,7 @@ import './index.css'
 import { RouterProvider, createRouter } from '@tanstack/react-router'
 import { routeTree } from './routeTree.gen'
 import { trackPageView } from './lib/analytics'
+import { recordVisit } from './lib/visits'
 import { AuthProvider, useAuthContext } from './services/auth/auth'
 
 const router = createRouter({
@@ -20,7 +21,9 @@ const router = createRouter({
 })
 
 router.subscribe("onResolved", ({ toLocation }) => {
-  trackPageView(`${toLocation.pathname}${toLocation.searchStr}`);
+  const path = `${toLocation.pathname}${toLocation.searchStr}`;
+  trackPageView(path);
+  recordVisit(toLocation.pathname);
 });
 
 // Register the router instance for type safety

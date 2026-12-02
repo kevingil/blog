@@ -19,6 +19,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .merge(api::profile::router())
         .merge(api::project::router())
         .merge(api::source::router())
+        .merge(api::stats::router())
         .merge(api::storage::router())
         .merge(api::taskrun::router())
         .merge(api::worker::router())

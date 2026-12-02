@@ -67,6 +67,11 @@ export type ArticleVersionResponse = {
     created_at?: string | null;
 };
 
+export type ArticleViewCountResponse = {
+    article_id: string;
+    views: number;
+};
+
 export type AuthErrorResponse = {
     error: string;
     code: string;
@@ -638,6 +643,21 @@ export type PinResponse = {
     is_pinned: boolean;
 };
 
+export type PopularArticleResponse = {
+    id: string;
+    slug: string;
+    title: string;
+    views: number;
+    first_party: number;
+    google_analytics: number;
+};
+
+export type PopularStatsResponse = {
+    visitors: number;
+    views: number;
+    articles: Array<PopularArticleResponse>;
+};
+
 export type PopularTagsResponse = {
     tags: Array<string>;
 };
@@ -748,6 +768,16 @@ export type RecommendedArticle = {
     image?: null | ImageAsset;
 };
 
+export type RecordVisitRequest = {
+    visitor_id: string;
+    path: string;
+};
+
+export type RecordVisitResponse = {
+    visitor_id: string;
+    article_recorded: boolean;
+};
+
 export type RegisterRequest = {
     name: string;
     email: string;
@@ -811,6 +841,7 @@ export type SourceResponse = {
         [key: string]: unknown;
     } | null;
     created_at: string;
+    article_count: number;
 };
 
 export type SourceWithArticleResponse = {
@@ -1215,6 +1246,14 @@ export type SuccessResponsePinResponse = {
     };
 };
 
+export type SuccessResponsePopularStatsResponse = {
+    data: {
+        visitors: number;
+        views: number;
+        articles: Array<PopularArticleResponse>;
+    };
+};
+
 export type SuccessResponsePopularTagsResponse = {
     data: {
         tags: Array<string>;
@@ -1276,6 +1315,13 @@ export type SuccessResponsePublicSourcesResponse = {
     };
 };
 
+export type SuccessResponseRecordVisitResponse = {
+    data: {
+        visitor_id: string;
+        article_recorded: boolean;
+    };
+};
+
 export type SuccessResponseRunWorkerResponse = {
     data: {
         started: boolean;
@@ -1326,6 +1372,7 @@ export type SuccessResponseSourceResponse = {
             [key: string]: unknown;
         } | null;
         created_at: string;
+        article_count: number;
     };
 };
 
@@ -1351,6 +1398,13 @@ export type SuccessResponseSuccessFlag = {
 export type SuccessResponseSuccessFlagResponse = {
     data: {
         success: boolean;
+    };
+};
+
+export type SuccessResponseSyncStatsResponse = {
+    data: {
+        updated: number;
+        missing: Array<string>;
     };
 };
 
@@ -1422,6 +1476,13 @@ export type SuccessResponseUserProfileResponse = {
         organization_id?: string | null;
         image?: null | ImageAsset;
     };
+};
+
+export type SuccessResponseVecArticleViewCountResponse = {
+    data: Array<{
+        article_id: string;
+        views: number;
+    }>;
 };
 
 export type SuccessResponseVecCrawledContentResponse = {
@@ -1571,6 +1632,25 @@ export type SuccessResponseWorkerStatusResponse = {
         items_total: number;
         items_done: number;
     };
+};
+
+export type SyncStatRow = {
+    slug: string;
+    /**
+     * Calendar day, `YYYY-MM-DD`.
+     */
+    day: string;
+    views: number;
+};
+
+export type SyncStatsRequest = {
+    source: string;
+    rows: Array<SyncStatRow>;
+};
+
+export type SyncStatsResponse = {
+    updated: number;
+    missing: Array<string>;
 };
 
 export type TagData = {
@@ -3833,6 +3913,30 @@ export type UpsertArticleSourcesResponses = {
 
 export type UpsertArticleSourcesResponse = UpsertArticleSourcesResponses[keyof UpsertArticleSourcesResponses];
 
+export type UnlinkArticleSourceData = {
+    body?: never;
+    path: {
+        articleId: string;
+        sourceId: string;
+    };
+    query?: never;
+    url: '/sources/article/{articleId}/link/{sourceId}';
+};
+
+export type UnlinkArticleSourceErrors = {
+    401: ErrorEnvelope;
+    404: ErrorEnvelope;
+    500: ErrorEnvelope;
+};
+
+export type UnlinkArticleSourceError = UnlinkArticleSourceErrors[keyof UnlinkArticleSourceErrors];
+
+export type UnlinkArticleSourceResponses = {
+    200: SuccessResponseSuccessFlag;
+};
+
+export type UnlinkArticleSourceResponse = UnlinkArticleSourceResponses[keyof UnlinkArticleSourceResponses];
+
 export type SearchSimilarSourcesData = {
     body?: never;
     path: {
@@ -3954,6 +4058,69 @@ export type UpdateSourceResponses = {
 };
 
 export type UpdateSourceResponse = UpdateSourceResponses[keyof UpdateSourceResponses];
+
+export type GetPopularStatsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * How many articles to return
+         */
+        limit?: number;
+    };
+    url: '/stats/popular';
+};
+
+export type GetPopularStatsErrors = {
+    401: ErrorEnvelope;
+};
+
+export type GetPopularStatsError = GetPopularStatsErrors[keyof GetPopularStatsErrors];
+
+export type GetPopularStatsResponses = {
+    200: SuccessResponsePopularStatsResponse;
+};
+
+export type GetPopularStatsResponse = GetPopularStatsResponses[keyof GetPopularStatsResponses];
+
+export type SyncArticleStatsData = {
+    body: SyncStatsRequest;
+    path?: never;
+    query?: never;
+    url: '/stats/sync';
+};
+
+export type SyncArticleStatsErrors = {
+    400: ErrorEnvelope;
+    401: ErrorEnvelope;
+};
+
+export type SyncArticleStatsError = SyncArticleStatsErrors[keyof SyncArticleStatsErrors];
+
+export type SyncArticleStatsResponses = {
+    200: SuccessResponseSyncStatsResponse;
+};
+
+export type SyncArticleStatsResponse = SyncArticleStatsResponses[keyof SyncArticleStatsResponses];
+
+export type ListArticleViewsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/stats/views';
+};
+
+export type ListArticleViewsErrors = {
+    401: ErrorEnvelope;
+};
+
+export type ListArticleViewsError = ListArticleViewsErrors[keyof ListArticleViewsErrors];
+
+export type ListArticleViewsResponses = {
+    200: SuccessResponseVecArticleViewCountResponse;
+};
+
+export type ListArticleViewsResponse = ListArticleViewsResponses[keyof ListArticleViewsResponses];
 
 export type GenerateStorageBlurhashData = {
     body: GenerateBlurhashRequest;
@@ -4157,6 +4324,25 @@ export type ListTaskRunEventsResponses = {
 };
 
 export type ListTaskRunEventsResponse = ListTaskRunEventsResponses[keyof ListTaskRunEventsResponses];
+
+export type RecordVisitData = {
+    body: RecordVisitRequest;
+    path?: never;
+    query?: never;
+    url: '/echo';
+};
+
+export type RecordVisitErrors = {
+    400: ErrorEnvelope;
+};
+
+export type RecordVisitError = RecordVisitErrors[keyof RecordVisitErrors];
+
+export type RecordVisitResponses = {
+    200: SuccessResponseRecordVisitResponse;
+};
+
+export type RecordVisitResponse2 = RecordVisitResponses[keyof RecordVisitResponses];
 
 export type ConnectWebSocketData = {
     body?: never;

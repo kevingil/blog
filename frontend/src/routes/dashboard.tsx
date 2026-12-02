@@ -47,7 +47,6 @@ function DashboardLayout() {
   const location = useLocation();
   const path = location.pathname.replace(/\/$/, "") || "/";
   const isEditorRoute =
-    path === "/dashboard" ||
     path === "/dashboard/blog/new" ||
     path.startsWith("/dashboard/blog/edit/");
 

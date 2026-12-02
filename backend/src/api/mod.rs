@@ -13,6 +13,7 @@ pub mod project;
 pub mod request;
 pub mod response;
 pub mod source;
+pub mod stats;
 pub mod storage;
 pub mod tag;
 pub mod taskrun;

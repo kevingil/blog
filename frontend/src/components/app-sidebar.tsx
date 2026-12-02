@@ -106,7 +106,7 @@ const navigationData = {
       icon: IconUpload,
     },
     {
-      title: "Profile",
+      title: "Settings",
       url: "/dashboard/profile",
       icon: IconUsers,
     },
@@ -177,7 +177,7 @@ const navigationData = {
 }
 
 function isWritingPath(pathname: string) {
-  return pathname === "/dashboard" || pathname === "/dashboard/"
+  return pathname === "/dashboard/blog/new"
 }
 
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
@@ -193,7 +193,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       window.dispatchEvent(new Event("writing-session-reset"))
       return
     }
-    void navigate({ to: "/dashboard" })
+    void navigate({ to: "/dashboard/blog/new" })
   }
   
   // Fetch articles for the sidebar with infinite scrolling
