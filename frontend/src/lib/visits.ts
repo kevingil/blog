@@ -22,6 +22,23 @@ export function recordVisit(pagePath: string): void {
   void send(pagePath);
 }
 
+function referrerHost(): string {
+  try {
+    if (!document.referrer) return "";
+    const host = new URL(document.referrer).host;
+    return host === window.location.host ? "" : host;
+  } catch {
+    return "";
+  }
+}
+
+function screenClass(): "small" | "medium" | "wide" {
+  const width = window.innerWidth;
+  if (width < 720) return "small";
+  if (width < 1100) return "medium";
+  return "wide";
+}
+
 function timeZone(): string | undefined {
   try {
     return Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -39,6 +56,8 @@ async function send(pagePath: string): Promise<void> {
         visitor_id: await visitorId(),
         path: pagePath,
         zone: timeZone(),
+        referrer: referrerHost(),
+        screen: screenClass(),
       }),
       keepalive: true,
     });

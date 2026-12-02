@@ -16,6 +16,10 @@ pub struct RecordVisitRequest {
     pub path: String,
     #[serde(default)]
     pub zone: Option<String>,
+    #[serde(default)]
+    pub referrer: Option<String>,
+    #[serde(default)]
+    pub screen: Option<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -144,6 +148,78 @@ pub struct SyncStatRow {
 pub struct SyncStatsResponse {
     pub updated: i64,
     pub missing: Vec<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DashboardResponse {
+    pub summary: DashboardSummaryResponse,
+    pub hours: Vec<CountPointResponse>,
+    pub days: Vec<CountPointResponse>,
+    pub pages: Vec<PageRankResponse>,
+    pub articles: Vec<ArticleRankResponse>,
+    pub places: Vec<PlaceRankResponse>,
+    pub sources: Vec<NamedCountResponse>,
+    pub screens: Vec<NamedCountResponse>,
+    pub activity: Vec<ActivityResponse>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DashboardSummaryResponse {
+    pub active: i64,
+    pub opens_today: i64,
+    pub opens_yesterday: i64,
+    pub readers_today: i64,
+    pub readers_yesterday: i64,
+    pub new_today: i64,
+    pub new_yesterday: i64,
+    pub returning_today: i64,
+    pub views_today: i64,
+    pub views_yesterday: i64,
+    pub views_site: i64,
+    pub views_analytics: i64,
+    pub readers: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct CountPointResponse {
+    pub at: DateTime<Utc>,
+    pub opens: i64,
+    pub readers: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PageRankResponse {
+    pub label: String,
+    pub path: String,
+    pub opens: i64,
+    pub readers: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ArticleRankResponse {
+    pub id: Uuid,
+    pub slug: String,
+    pub title: String,
+    pub views: i64,
+    pub views_today: i64,
+    pub first_party: i64,
+    pub google_analytics: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PlaceRankResponse {
+    pub place: String,
+    pub latitude: f64,
+    pub longitude: f64,
+    pub opens: i64,
+    pub readers: i64,
+    pub live: bool,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct NamedCountResponse {
+    pub name: String,
+    pub opens: i64,
 }
 
 pub fn analytics_rows(rows: Vec<SyncStatRow>) -> Result<Vec<AnalyticsRow>, String> {

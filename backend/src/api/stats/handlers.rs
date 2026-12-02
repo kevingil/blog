@@ -7,7 +7,9 @@ use crate::api::response::SuccessResponse;
 
 use super::{
     dto::{
-        ArticleViewCountResponse,         ActivityResponse, PopularQuery, PopularStatsResponse, RecordVisitRequest,
+        ArticleViewCountResponse,         ActivityResponse, ArticleRankResponse, CountPointResponse, DashboardResponse,
+        DashboardSummaryResponse, NamedCountResponse, PageRankResponse, PlaceRankResponse,
+        PopularQuery, PopularStatsResponse, RecordVisitRequest,
         RecordVisitResponse, SyncStatsRequest, SyncStatsResponse, VisitorPlaceResponse,
         analytics_rows,
     },
@@ -35,7 +37,13 @@ pub async fn record_visit(
     let Json(request) = body.map_err(|_| StatsApiError::invalid_body())?;
     let article_recorded = state
         .service()
-        .record(request.visitor_id, &request.path, request.zone.as_deref())
+        .record(crate::core::stats::Visit {
+            visitor_id: request.visitor_id,
+            path: &request.path,
+            zone: request.zone.as_deref(),
+            referrer: request.referrer.as_deref(),
+            screen: request.screen.as_deref(),
+        })
         .await?;
     Ok(Json(SuccessResponse::new(RecordVisitResponse {
         visitor_id: request.visitor_id,
@@ -73,6 +81,112 @@ pub async fn popular_stats(
             .map(VisitorPlaceResponse::from)
             .collect(),
         activity: activity.into_iter().map(ActivityResponse::from).collect(),
+    })))
+}
+
+#[utoipa::path(
+    get,
+    path = "/stats/dashboard",
+    responses(
+        (status = 200, body = SuccessResponse<DashboardResponse>),
+        (status = 401, body = crate::error::ErrorEnvelope)
+    ),
+    tag = "stats",
+    operation_id = "getDashboard",
+    security(("bearer_auth" = []))
+)]
+pub async fn dashboard_stats(
+    State(state): State<StatsState>,
+    _auth: StatsAuthenticated,
+) -> ApiResult<DashboardResponse> {
+    let board = state.service().dashboard().await?;
+    let summary = board.summary;
+    Ok(Json(SuccessResponse::new(DashboardResponse {
+        summary: DashboardSummaryResponse {
+            active: summary.active,
+            opens_today: summary.opens_today,
+            opens_yesterday: summary.opens_yesterday,
+            readers_today: summary.readers_today,
+            readers_yesterday: summary.readers_yesterday,
+            new_today: summary.new_today,
+            new_yesterday: summary.new_yesterday,
+            returning_today: summary.returning_today,
+            views_today: summary.views_today,
+            views_yesterday: summary.views_yesterday,
+            views_site: summary.views_site,
+            views_analytics: summary.views_analytics,
+            readers: summary.readers,
+        },
+        hours: board
+            .hours
+            .into_iter()
+            .map(|point| CountPointResponse {
+                at: point.at,
+                opens: point.opens,
+                readers: point.readers,
+            })
+            .collect(),
+        days: board
+            .days
+            .into_iter()
+            .map(|point| CountPointResponse {
+                at: point.at,
+                opens: point.opens,
+                readers: point.readers,
+            })
+            .collect(),
+        pages: board
+            .pages
+            .into_iter()
+            .map(|row| PageRankResponse {
+                label: row.label,
+                path: row.path,
+                opens: row.opens,
+                readers: row.readers,
+            })
+            .collect(),
+        articles: board
+            .articles
+            .into_iter()
+            .map(|row| ArticleRankResponse {
+                id: row.id,
+                slug: row.slug,
+                title: row.title,
+                views: row.views,
+                views_today: row.views_today,
+                first_party: row.first_party,
+                google_analytics: row.google_analytics,
+            })
+            .collect(),
+        places: board
+            .places
+            .into_iter()
+            .map(|row| PlaceRankResponse {
+                place: row.place,
+                latitude: row.latitude,
+                longitude: row.longitude,
+                opens: row.opens,
+                readers: row.readers,
+                live: row.live,
+            })
+            .collect(),
+        sources: board
+            .sources
+            .into_iter()
+            .map(|row| NamedCountResponse {
+                name: row.name,
+                opens: row.opens,
+            })
+            .collect(),
+        screens: board
+            .screens
+            .into_iter()
+            .map(|row| NamedCountResponse {
+                name: row.name,
+                opens: row.opens,
+            })
+            .collect(),
+        activity: board.activity.into_iter().map(ActivityResponse::from).collect(),
     })))
 }
 

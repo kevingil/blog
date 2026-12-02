@@ -1,17 +1,66 @@
-use chrono::NaiveDate;
+use chrono::{NaiveDate, Utc};
 use uuid::Uuid;
 
 use crate::{
     database::repository::stats::{
-        ActivityRow, ArticleViewTotal, DieselStatsRepository, PopularArticleRow, VisitorPlaceRow,
+        ActivityRow, ArticleRank, ArticleViewTotal, BoardSummary, DayCount, DieselStatsRepository,
+        NamedCount, PageRank, PlaceRank, PopularArticleRow, TimedCount, VisitorPlaceRow,
     },
     error::AppError,
 };
 
-use super::{article_key_from_path, zone::zone_point};
+use super::{
+    article_key_from_path,
+    series::{fill_days, fill_hours, CountPoint},
+    zone::zone_point,
+};
 
 const MAX_SYNC_ROWS: usize = 2000;
 const GOOGLE_ANALYTICS: &str = "google_analytics";
+
+pub struct Dashboard {
+    pub summary: BoardSummary,
+    pub hours: Vec<CountPoint>,
+    pub days: Vec<CountPoint>,
+    pub pages: Vec<PageRank>,
+    pub articles: Vec<ArticleRank>,
+    pub places: Vec<PlaceRank>,
+    pub sources: Vec<NamedCount>,
+    pub screens: Vec<NamedCount>,
+    pub activity: Vec<ActivityRow>,
+}
+
+pub struct Visit<'a> {
+    pub visitor_id: Uuid,
+    pub path: &'a str,
+    pub zone: Option<&'a str>,
+    pub referrer: Option<&'a str>,
+    pub screen: Option<&'a str>,
+}
+
+fn clean_referrer(value: Option<&str>) -> Option<String> {
+    let value = value?.trim();
+    if value.is_empty() || value.len() > 120 {
+        return None;
+    }
+    if value
+        .chars()
+        .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | ':'))
+    {
+        Some(value.to_owned())
+    } else {
+        None
+    }
+}
+
+fn clean_screen(value: Option<&str>) -> Option<&'static str> {
+    match value.map(str::trim) {
+        Some("small") => Some("small"),
+        Some("medium") => Some("medium"),
+        Some("wide") => Some("wide"),
+        _ => None,
+    }
+}
 
 #[derive(Clone)]
 pub struct StatsService {
@@ -36,25 +85,29 @@ impl StatsService {
         Self { repository }
     }
 
-    pub async fn record(
-        &self,
-        visitor_id: Uuid,
-        path: &str,
-        zone: Option<&str>,
-    ) -> Result<bool, AppError> {
-        let path = path.trim();
+    pub async fn record(&self, visit: Visit<'_>) -> Result<bool, AppError> {
+        let path = visit.path.trim();
         if path.is_empty() || path.len() > 2048 {
             return Err(AppError::InvalidInput(
                 "path is required and must be at most 2048 characters".to_owned(),
             ));
         }
-        let place = zone.and_then(zone_point);
+        let place = visit.zone.and_then(zone_point);
+        let referrer = clean_referrer(visit.referrer);
+        let screen = clean_screen(visit.screen);
         self.repository
-            .touch_visitor(visitor_id, path, place)
+            .touch_visitor(visit.visitor_id, path, place)
             .await?;
         let key = article_key_from_path(path);
         self.repository
-            .record_event(visitor_id, path, place, key)
+            .record_event(
+                visit.visitor_id,
+                path,
+                place,
+                key,
+                referrer.as_deref(),
+                screen,
+            )
             .await?;
         let Some(key) = key else {
             return Ok(false);
@@ -91,6 +144,46 @@ impl StatsService {
             places,
             activity,
         ))
+    }
+
+    pub async fn dashboard(&self) -> Result<Dashboard, AppError> {
+        let board = self.repository.load_board().await?;
+        let now = Utc::now();
+        let hours = fill_hours(
+            now,
+            &board
+                .hours
+                .iter()
+                .map(|row: &TimedCount| (row.at, row.opens, row.readers))
+                .collect::<Vec<_>>(),
+        );
+        let today = now.date_naive();
+        let days = fill_days(
+            today,
+            &board
+                .days
+                .iter()
+                .map(|row: &DayCount| (row.day, row.opens, row.readers))
+                .collect::<Vec<_>>(),
+        )
+        .into_iter()
+        .map(|(day, opens, readers)| CountPoint {
+            at: day.and_hms_opt(0, 0, 0).unwrap_or_default().and_utc(),
+            opens,
+            readers,
+        })
+        .collect();
+        Ok(Dashboard {
+            summary: board.summary,
+            hours,
+            days,
+            pages: board.pages,
+            articles: board.articles,
+            places: board.places,
+            sources: board.sources,
+            screens: board.screens,
+            activity: board.activity,
+        })
     }
 
     pub async fn view_totals(&self) -> Result<Vec<ArticleViewTotal>, AppError> {
