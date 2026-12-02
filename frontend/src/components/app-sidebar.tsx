@@ -223,7 +223,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
           {state === "expanded" && (
             <button
               type="button"
-              onClick={startWriting}
+              onClick={() => void navigate({ to: "/dashboard" })}
               className="min-w-0 truncate font-wordmark text-[1.35rem] leading-none tracking-tight text-sidebar-foreground"
             >
               {dashboardTitle}
