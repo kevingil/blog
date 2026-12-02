@@ -114,6 +114,8 @@ diesel::table! {
         longitude -> Nullable<Float8>,
         place -> Nullable<Text>,
         title -> Nullable<Text>,
+        referrer -> Nullable<Text>,
+        screen -> Nullable<Text>,
     }
 }
 
