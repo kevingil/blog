@@ -21,7 +21,7 @@ type ApiResult<T> = Result<Json<SuccessResponse<T>>, StatsApiError>;
 
 #[utoipa::path(
     post,
-    path = "/echo",
+    path = "/metadata",
     request_body = RecordVisitRequest,
     responses(
         (status = 200, body = SuccessResponse<RecordVisitResponse>),

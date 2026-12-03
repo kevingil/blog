@@ -7341,7 +7341,7 @@
         ]
       }
     },
-    "/echo": {
+    "/metadata": {
       "post": {
         "tags": [
           "stats"
