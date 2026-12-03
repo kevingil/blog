@@ -993,7 +993,7 @@ export class Stats {
 
     public static recordVisit<ThrowOnError extends boolean = false>(options: Options<RecordVisitData, ThrowOnError>) {
         return (options.client ?? client).post<RecordVisitResponses, RecordVisitErrors, ThrowOnError>({
-            url: '/echo',
+            url: '/metadata',
             ...options,
             headers: {
                 'Content-Type': 'application/json',

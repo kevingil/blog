@@ -49,7 +49,7 @@ function timeZone(): string | undefined {
 
 async function send(pagePath: string): Promise<void> {
   try {
-    await fetch(`${VITE_API_BASE_URL}/echo`, {
+    await fetch(`${VITE_API_BASE_URL}/metadata`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
