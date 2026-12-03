@@ -8,7 +8,8 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { X, Filter } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { Plus, X, Filter } from "lucide-react";
 interface DataTableToolbarProps<TData> {
   table: Table<TData>;
   searchQuery: string;
@@ -82,6 +83,16 @@ export function DataTableToolbar<TData>({
           </Button>
         )}
       </div>
+      <Button
+        asChild
+        variant="outline"
+        className="h-9 shrink-0 rounded-xl border-border bg-transparent px-3 font-medium shadow-none hover:bg-accent/40"
+      >
+        <Link to="/dashboard/blog/new">
+          <Plus />
+          New article
+        </Link>
+      </Button>
     </div>
   );
 }

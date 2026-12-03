@@ -5,6 +5,7 @@ import {
   IconFileDescription,
   IconFileWord,
   IconFolder,
+  IconHome,
   IconLink,
   IconUsers,
   IconUpload,
@@ -16,9 +17,6 @@ import {
   Sidebar,
   SidebarContent,
   SidebarHeader,
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
   SidebarTrigger,
   useSidebar,
 } from "@/components/ui/sidebar"
@@ -26,11 +24,15 @@ import { useLocation, useNavigate } from "@tanstack/react-router"
 import { useInfiniteQuery } from "@tanstack/react-query"
 import { getArticles } from "@/services/blog"
 import { useAuth } from "@/services/auth/auth"
-import { Plus } from "lucide-react"
 
 
 const navigationData = {
   navMain: [
+    {
+      title: "Home",
+      url: "/dashboard",
+      icon: IconHome,
+    },
     {
       title: "Articles",
       url: "/dashboard/blog",
@@ -230,20 +232,6 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
             </button>
           )}
         </div>
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton
-              type="button"
-              tooltip="New"
-              isActive={isWriting}
-              onClick={startWriting}
-              className="h-9 rounded-xl border border-sidebar-border bg-transparent px-3 font-medium text-sidebar-foreground shadow-none hover:bg-sidebar-accent/40 data-[active=true]:border-transparent data-[active=true]:bg-sidebar-accent data-[active=true]:text-sidebar-accent-foreground"
-            >
-              <Plus />
-              <span>New</span>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        </SidebarMenu>
       </SidebarHeader>
       <SidebarContent>
         <NavMain items={navigationData.navMain} />
