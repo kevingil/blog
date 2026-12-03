@@ -34,6 +34,10 @@ bash .agents/start.sh
 
 `/mcp` accepts an admin bearer token from `POST /auth/mcp-tokens` (plaintext once, prefix `mcp_`) or an OAuth access token for the same resource. `search` finds articles, pages, projects, sources, and storage operations in the OpenAPI document. `execute` runs a short async JavaScript snippet whose `blog.request` calls one of those routes in-process. The demo harness, token rules, and the OpenCode config are in [docs/mcp.md](docs/mcp.md).
 
+![OpenCode transcript searching the blog API and creating a draft](docs/images/mcp-code-mode-opencode.png)
+
+OpenCode, connected to the blog MCP, searches the API and writes JavaScript in `blog_execute` to list drafts and create a new draft. The model was GPT-6 Luna, running against a local backend.
+
 ## Tests
 
 The local harness is the Compose `test` profile: a separate `blog_test` database, MinIO, and the fixture service. It does not connect to production Supabase.
