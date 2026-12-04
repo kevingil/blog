@@ -4,15 +4,16 @@ use axum::{
 };
 use uuid::Uuid;
 
-use crate::{api::response::SuccessResponse, core::stats::VisitorListRequest};
+use crate::api::response::SuccessResponse;
+use crate::core::stats::VisitorListRequest;
 
 use super::{
     dto::{
-        ActivityResponse, ArticleRankResponse, ArticleViewCountResponse, CountPointResponse,
-        DashboardResponse, DashboardSummaryResponse, NamedCountResponse, PageRankResponse,
-        PlaceRankResponse, PopularQuery, PopularStatsResponse, RecordVisitRequest,
-        RecordVisitResponse, SyncStatsRequest, SyncStatsResponse, VisitorEventResponse,
-        VisitorListQuery, VisitorListResponse, VisitorPlaceResponse, VisitorProfileResponse,
+        ArticleViewCountResponse,         ActivityResponse, ArticleRankResponse, CountPointResponse, DashboardResponse,
+        DashboardSummaryResponse, NamedCountResponse, PageRankResponse, PlaceRankResponse,
+        PopularQuery, PopularStatsResponse, RecordVisitRequest,
+        RecordVisitResponse, SyncStatsRequest, SyncStatsResponse, VisitorPlaceResponse,
+        VisitorEventResponse, VisitorListQuery, VisitorListResponse, VisitorProfileResponse,
         VisitorSummaryResponse, analytics_rows,
     },
     error::{StatsApiError, StatsAuthenticated},
@@ -78,7 +79,10 @@ pub async fn popular_stats(
         active,
         opened_today,
         articles: articles.into_iter().map(Into::into).collect(),
-        places: places.into_iter().map(VisitorPlaceResponse::from).collect(),
+        places: places
+            .into_iter()
+            .map(VisitorPlaceResponse::from)
+            .collect(),
         activity: activity.into_iter().map(ActivityResponse::from).collect(),
     })))
 }
@@ -185,11 +189,7 @@ pub async fn dashboard_stats(
                 opens: row.opens,
             })
             .collect(),
-        activity: board
-            .activity
-            .into_iter()
-            .map(ActivityResponse::from)
-            .collect(),
+        activity: board.activity.into_iter().map(ActivityResponse::from).collect(),
     })))
 }
 

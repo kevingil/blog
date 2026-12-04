@@ -12,7 +12,7 @@ use crate::{
 
 use super::{
     article_key_from_path,
-    series::{CountPoint, fill_days, fill_hours},
+    series::{fill_days, fill_hours, CountPoint},
     visitors::VisitorListRequest,
     zone::zone_point,
 };

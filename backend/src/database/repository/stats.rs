@@ -1,9 +1,7 @@
 use chrono::NaiveDate;
 use diesel::{
+    sql_types::{BigInt, Bool, Date, Double, Integer, Nullable, Text, Timestamptz, Uuid as SqlUuid},
     QueryableByName,
-    sql_types::{
-        BigInt, Bool, Date, Double, Integer, Nullable, Text, Timestamptz, Uuid as SqlUuid,
-    },
 };
 use diesel_async::RunQueryDsl;
 use uuid::Uuid;
