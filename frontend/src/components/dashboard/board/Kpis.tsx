@@ -1,9 +1,13 @@
+import { Link } from "@tanstack/react-router";
+
 import type { DashboardSummary } from "@/services/stats";
+import { cn } from "@/lib/utils";
 
 type Kpi = {
   label: string;
   value: number;
   detail: string;
+  visitors?: boolean;
 };
 
 function compared(value: number, before: number) {
@@ -17,7 +21,12 @@ export function Kpis({ summary }: { summary: DashboardSummary }) {
   const items: Kpi[] = [
     { label: "Active", value: summary.active, detail: "last 15 minutes" },
     { label: "Opens today", value: summary.opens_today, detail: compared(summary.opens_today, summary.opens_yesterday) },
-    { label: "Readers today", value: summary.readers_today, detail: compared(summary.readers_today, summary.readers_yesterday) },
+    {
+      label: "Readers today",
+      value: summary.readers_today,
+      detail: compared(summary.readers_today, summary.readers_yesterday),
+      visitors: true,
+    },
     { label: "New readers", value: summary.new_today, detail: compared(summary.new_today, summary.new_yesterday) },
     { label: "Returning", value: summary.returning_today, detail: "opened today, first seen earlier" },
     {
@@ -30,8 +39,23 @@ export function Kpis({ summary }: { summary: DashboardSummary }) {
   return (
     <dl className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
       {items.map((item) => (
-        <div key={item.label} className="min-w-0 border border-border bg-card px-3 py-2">
-          <dt className="truncate text-xs text-muted-foreground">{item.label}</dt>
+        <div
+          key={item.label}
+          className={cn(
+            "relative min-w-0 border border-border bg-card px-3 py-2",
+            item.visitors && "cursor-pointer hover:bg-muted/40",
+          )}
+        >
+          {item.visitors ? (
+            <Link
+              to="/dashboard/visitors"
+              aria-label={`${item.label}, ${item.value.toLocaleString()}. Open the visitor list.`}
+              className="absolute inset-0 z-10 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+            />
+          ) : null}
+          <dt className={cn("truncate text-xs text-muted-foreground", item.visitors && "underline decoration-dotted underline-offset-2")}>
+            {item.label}
+          </dt>
           <dd className="font-wordmark text-3xl leading-none tabular-nums">{item.value.toLocaleString()}</dd>
           <p className="mt-1 line-clamp-2 text-xs leading-snug text-muted-foreground">{item.detail}</p>
         </div>

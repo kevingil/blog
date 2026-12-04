@@ -28,6 +28,7 @@ import './dashboard/insights/sources'
 import './dashboard/tasks/index'
 import './dashboard/tasks/$taskRunId'
 import './dashboard/sources/index'
+import './dashboard/visitors'
 
 export const Route = createFileRoute('/dashboard')({
   component: DashboardLayout,

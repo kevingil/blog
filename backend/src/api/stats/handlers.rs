@@ -1,9 +1,11 @@
 use axum::{
     Json,
-    extract::{Query, State, rejection::JsonRejection},
+    extract::{Path, Query, State, rejection::JsonRejection},
 };
+use uuid::Uuid;
 
 use crate::api::response::SuccessResponse;
+use crate::core::stats::VisitorListRequest;
 
 use super::{
     dto::{
@@ -11,7 +13,8 @@ use super::{
         DashboardSummaryResponse, NamedCountResponse, PageRankResponse, PlaceRankResponse,
         PopularQuery, PopularStatsResponse, RecordVisitRequest,
         RecordVisitResponse, SyncStatsRequest, SyncStatsResponse, VisitorPlaceResponse,
-        analytics_rows,
+        VisitorEventResponse, VisitorListQuery, VisitorListResponse, VisitorProfileResponse,
+        VisitorSummaryResponse, analytics_rows,
     },
     error::{StatsApiError, StatsAuthenticated},
     state::StatsState,
@@ -187,6 +190,76 @@ pub async fn dashboard_stats(
             })
             .collect(),
         activity: board.activity.into_iter().map(ActivityResponse::from).collect(),
+    })))
+}
+
+#[utoipa::path(
+    get,
+    path = "/stats/visitors",
+    params(VisitorListQuery),
+    responses(
+        (status = 200, body = SuccessResponse<VisitorListResponse>),
+        (status = 400, body = crate::error::ErrorEnvelope),
+        (status = 401, body = crate::error::ErrorEnvelope)
+    ),
+    tag = "stats",
+    operation_id = "listVisitors",
+    security(("bearerAuth" = []))
+)]
+pub async fn list_visitors(
+    State(state): State<StatsState>,
+    _auth: StatsAuthenticated,
+    Query(query): Query<VisitorListQuery>,
+) -> ApiResult<VisitorListResponse> {
+    let request = VisitorListRequest::parse(
+        query.page,
+        query.limit,
+        query.sort.as_deref(),
+        query.order.as_deref(),
+    )?;
+    let page = state.service().visitors(request).await?;
+    Ok(Json(SuccessResponse::new(VisitorListResponse {
+        visitors: page
+            .visitors
+            .into_iter()
+            .map(VisitorSummaryResponse::from)
+            .collect(),
+        total: page.total,
+        page: page.page,
+        limit: page.limit,
+    })))
+}
+
+#[utoipa::path(
+    get,
+    path = "/stats/visitors/{visitor_id}",
+    params(("visitor_id" = String, Path, description = "Visitor id")),
+    responses(
+        (status = 200, body = SuccessResponse<VisitorProfileResponse>),
+        (status = 400, body = crate::error::ErrorEnvelope),
+        (status = 401, body = crate::error::ErrorEnvelope),
+        (status = 404, body = crate::error::ErrorEnvelope)
+    ),
+    tag = "stats",
+    operation_id = "getVisitor",
+    security(("bearerAuth" = []))
+)]
+pub async fn get_visitor(
+    State(state): State<StatsState>,
+    _auth: StatsAuthenticated,
+    Path(visitor_id): Path<String>,
+) -> ApiResult<VisitorProfileResponse> {
+    let visitor_id = Uuid::parse_str(&visitor_id).map_err(|_| {
+        crate::error::AppError::InvalidInput("visitor id must be a uuid".to_owned())
+    })?;
+    let profile = state.service().visitor(visitor_id).await?;
+    Ok(Json(SuccessResponse::new(VisitorProfileResponse {
+        visitor: VisitorSummaryResponse::from(profile.visitor),
+        events: profile
+            .events
+            .into_iter()
+            .map(VisitorEventResponse::from)
+            .collect(),
     })))
 }
 

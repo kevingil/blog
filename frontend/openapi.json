@@ -4488,6 +4488,46 @@
         ]
       }
     },
+    "/metadata": {
+      "post": {
+        "tags": [
+          "stats"
+        ],
+        "operationId": "recordVisit",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordVisitRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse_RecordVisitResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/oauth/register": {
       "post": {
         "tags": [
@@ -6587,6 +6627,41 @@
         ]
       }
     },
+    "/stats/dashboard": {
+      "get": {
+        "tags": [
+          "stats"
+        ],
+        "operationId": "getDashboard",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse_DashboardResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
     "/stats/popular": {
       "get": {
         "tags": [
@@ -6720,6 +6795,157 @@
         "security": [
           {
             "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/stats/visitors": {
+      "get": {
+        "tags": [
+          "stats"
+        ],
+        "operationId": "listVisitors",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "description": "1-based page. Defaults to 1.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, from 1 to 100. Defaults to 25.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "description": "`visits` (default), `days`, `first_seen`, or `last_seen`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "description": "`asc` or `desc`. Defaults to `desc`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse_VisitorListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/stats/visitors/{visitor_id}": {
+      "get": {
+        "tags": [
+          "stats"
+        ],
+        "operationId": "getVisitor",
+        "parameters": [
+          {
+            "name": "visitor_id",
+            "in": "path",
+            "description": "Visitor id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse_VisitorProfileResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
           }
         ]
       }
@@ -7341,46 +7567,6 @@
         ]
       }
     },
-    "/metadata": {
-      "post": {
-        "tags": [
-          "stats"
-        ],
-        "operationId": "recordVisit",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RecordVisitRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SuccessResponse_RecordVisitResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/websocket": {
       "get": {
         "tags": [
@@ -7698,6 +7884,52 @@
   },
   "components": {
     "schemas": {
+      "ActivityResponse": {
+        "type": "object",
+        "required": [
+          "seen_at",
+          "path",
+          "live"
+        ],
+        "properties": {
+          "seen_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "path": {
+            "type": "string"
+          },
+          "latitude": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "longitude": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "place": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "live": {
+            "type": "boolean"
+          }
+        }
+      },
       "AllWorkersStatusResponse": {
         "type": "object",
         "required": [
@@ -7927,6 +8159,46 @@
           }
         }
       },
+      "ArticleRankResponse": {
+        "type": "object",
+        "required": [
+          "id",
+          "slug",
+          "title",
+          "views",
+          "views_today",
+          "first_party",
+          "google_analytics"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "views": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "views_today": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "first_party": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "google_analytics": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "ArticleVersionListResponse": {
         "type": "object",
         "required": [
@@ -8106,6 +8378,28 @@
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "CountPointResponse": {
+        "type": "object",
+        "required": [
+          "at",
+          "opens",
+          "readers"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "opens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "readers": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -8350,6 +8644,145 @@
               "object",
               "null"
             ]
+          }
+        }
+      },
+      "DashboardResponse": {
+        "type": "object",
+        "required": [
+          "summary",
+          "hours",
+          "days",
+          "pages",
+          "articles",
+          "places",
+          "sources",
+          "screens",
+          "activity"
+        ],
+        "properties": {
+          "summary": {
+            "$ref": "#/components/schemas/DashboardSummaryResponse"
+          },
+          "hours": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CountPointResponse"
+            }
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CountPointResponse"
+            }
+          },
+          "pages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PageRankResponse"
+            }
+          },
+          "articles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArticleRankResponse"
+            }
+          },
+          "places": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlaceRankResponse"
+            }
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NamedCountResponse"
+            }
+          },
+          "screens": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NamedCountResponse"
+            }
+          },
+          "activity": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActivityResponse"
+            }
+          }
+        }
+      },
+      "DashboardSummaryResponse": {
+        "type": "object",
+        "required": [
+          "active",
+          "opens_today",
+          "opens_yesterday",
+          "readers_today",
+          "readers_yesterday",
+          "new_today",
+          "new_yesterday",
+          "returning_today",
+          "views_today",
+          "views_yesterday",
+          "views_site",
+          "views_analytics",
+          "readers"
+        ],
+        "properties": {
+          "active": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "opens_today": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "opens_yesterday": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "readers_today": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "readers_yesterday": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "new_today": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "new_yesterday": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "returning_today": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "views_today": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "views_yesterday": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "views_site": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "views_analytics": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "readers": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -9622,6 +10055,22 @@
           }
         }
       },
+      "NamedCountResponse": {
+        "type": "object",
+        "required": [
+          "name",
+          "opens"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "opens": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "OauthErrorBody": {
         "type": "object",
         "required": [
@@ -9993,6 +10442,31 @@
           }
         }
       },
+      "PageRankResponse": {
+        "type": "object",
+        "required": [
+          "label",
+          "path",
+          "opens",
+          "readers"
+        ],
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "opens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "readers": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "PageResponse": {
         "type": "object",
         "required": [
@@ -10147,6 +10621,41 @@
           }
         }
       },
+      "PlaceRankResponse": {
+        "type": "object",
+        "required": [
+          "place",
+          "latitude",
+          "longitude",
+          "opens",
+          "readers",
+          "live"
+        ],
+        "properties": {
+          "place": {
+            "type": "string"
+          },
+          "latitude": {
+            "type": "number",
+            "format": "double"
+          },
+          "longitude": {
+            "type": "number",
+            "format": "double"
+          },
+          "opens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "readers": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "live": {
+            "type": "boolean"
+          }
+        }
+      },
       "PopularArticleResponse": {
         "type": "object",
         "required": [
@@ -10187,7 +10696,11 @@
         "required": [
           "visitors",
           "views",
-          "articles"
+          "active",
+          "opened_today",
+          "articles",
+          "places",
+          "activity"
         ],
         "properties": {
           "visitors": {
@@ -10198,10 +10711,30 @@
             "type": "integer",
             "format": "int64"
           },
+          "active": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "opened_today": {
+            "type": "integer",
+            "format": "int64"
+          },
           "articles": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/PopularArticleResponse"
+            }
+          },
+          "places": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VisitorPlaceResponse"
+            }
+          },
+          "activity": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActivityResponse"
             }
           }
         }
@@ -10682,6 +11215,24 @@
           },
           "path": {
             "type": "string"
+          },
+          "zone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "referrer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "screen": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -11421,6 +11972,81 @@
               },
               "message": {
                 "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "SuccessResponse_DashboardResponse": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "summary",
+              "hours",
+              "days",
+              "pages",
+              "articles",
+              "places",
+              "sources",
+              "screens",
+              "activity"
+            ],
+            "properties": {
+              "summary": {
+                "$ref": "#/components/schemas/DashboardSummaryResponse"
+              },
+              "hours": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CountPointResponse"
+                }
+              },
+              "days": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CountPointResponse"
+                }
+              },
+              "pages": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PageRankResponse"
+                }
+              },
+              "articles": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ArticleRankResponse"
+                }
+              },
+              "places": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PlaceRankResponse"
+                }
+              },
+              "sources": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/NamedCountResponse"
+                }
+              },
+              "screens": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/NamedCountResponse"
+                }
+              },
+              "activity": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ActivityResponse"
+                }
               }
             }
           }
@@ -12547,7 +13173,11 @@
             "required": [
               "visitors",
               "views",
-              "articles"
+              "active",
+              "opened_today",
+              "articles",
+              "places",
+              "activity"
             ],
             "properties": {
               "visitors": {
@@ -12558,10 +13188,30 @@
                 "type": "integer",
                 "format": "int64"
               },
+              "active": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "opened_today": {
+                "type": "integer",
+                "format": "int64"
+              },
               "articles": {
                 "type": "array",
                 "items": {
                   "$ref": "#/components/schemas/PopularArticleResponse"
+                }
+              },
+              "places": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/VisitorPlaceResponse"
+                }
+              },
+              "activity": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ActivityResponse"
                 }
               }
             }
@@ -14067,6 +14717,69 @@
           }
         }
       },
+      "SuccessResponse_VisitorListResponse": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "visitors",
+              "total",
+              "page",
+              "limit"
+            ],
+            "properties": {
+              "visitors": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/VisitorSummaryResponse"
+                }
+              },
+              "total": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "page": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "limit": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          }
+        }
+      },
+      "SuccessResponse_VisitorProfileResponse": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "visitor",
+              "events"
+            ],
+            "properties": {
+              "visitor": {
+                "$ref": "#/components/schemas/VisitorSummaryResponse"
+              },
+              "events": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/VisitorEventResponse"
+                }
+              }
+            }
+          }
+        }
+      },
       "SuccessResponse_WorkerStatusResponse": {
         "type": "object",
         "required": [
@@ -14869,6 +15582,218 @@
           },
           "role": {
             "type": "string"
+          }
+        }
+      },
+      "VisitorEventResponse": {
+        "type": "object",
+        "required": [
+          "id",
+          "seen_at",
+          "path"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "seen_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "path": {
+            "type": "string"
+          },
+          "latitude": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "longitude": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "place": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "referrer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "screen": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "article_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "article_slug": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "VisitorListResponse": {
+        "type": "object",
+        "required": [
+          "visitors",
+          "total",
+          "page",
+          "limit"
+        ],
+        "properties": {
+          "visitors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VisitorSummaryResponse"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "page": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "VisitorPlaceResponse": {
+        "type": "object",
+        "required": [
+          "latitude",
+          "longitude",
+          "place",
+          "visitors",
+          "last_seen",
+          "live"
+        ],
+        "properties": {
+          "latitude": {
+            "type": "number",
+            "format": "double"
+          },
+          "longitude": {
+            "type": "number",
+            "format": "double"
+          },
+          "place": {
+            "type": "string"
+          },
+          "visitors": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "last_seen": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "live": {
+            "type": "boolean"
+          }
+        }
+      },
+      "VisitorProfileResponse": {
+        "type": "object",
+        "required": [
+          "visitor",
+          "events"
+        ],
+        "properties": {
+          "visitor": {
+            "$ref": "#/components/schemas/VisitorSummaryResponse"
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VisitorEventResponse"
+            }
+          }
+        }
+      },
+      "VisitorSummaryResponse": {
+        "type": "object",
+        "required": [
+          "id",
+          "first_seen",
+          "last_seen",
+          "visits",
+          "days"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "first_seen": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_seen": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "latitude": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "longitude": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "place": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "visits": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "days": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
