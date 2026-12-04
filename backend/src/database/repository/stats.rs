@@ -1,7 +1,9 @@
 use chrono::NaiveDate;
 use diesel::{
-    sql_types::{BigInt, Bool, Date, Double, Integer, Nullable, Text, Timestamptz, Uuid as SqlUuid},
     QueryableByName,
+    sql_types::{
+        BigInt, Bool, Date, Double, Integer, Nullable, Text, Timestamptz, Uuid as SqlUuid,
+    },
 };
 use diesel_async::RunQueryDsl;
 use uuid::Uuid;
@@ -638,6 +640,127 @@ impl DieselStatsRepository {
             })
             .collect())
     }
+
+    pub async fn list_visitors(
+        &self,
+        order_by: &'static str,
+        limit: i64,
+        offset: i64,
+    ) -> Result<(Vec<VisitorSummaryRow>, i64), AppError> {
+        let mut connection = self.connection().await?;
+        let total = diesel::sql_query("SELECT COUNT(*)::bigint AS total FROM visitor")
+            .get_result::<TotalCount>(&mut connection)
+            .await
+            .map_err(AppError::database)?
+            .total;
+        let sql = format!(
+            r#"
+            SELECT
+                v.id,
+                v.first_seen,
+                v.last_seen,
+                v.last_path,
+                v.latitude,
+                v.longitude,
+                v.place,
+                COUNT(e.id)::bigint AS visits,
+                COUNT(DISTINCT (e.seen_at AT TIME ZONE 'UTC')::date)::bigint AS days
+            FROM visitor v
+            LEFT JOIN reader_event e ON e.visitor_id = v.id
+            GROUP BY v.id
+            ORDER BY {order_by}
+            LIMIT $1 OFFSET $2
+            "#
+        );
+        let visitors = diesel::sql_query(sql)
+            .bind::<BigInt, _>(limit)
+            .bind::<BigInt, _>(offset)
+            .load::<VisitorSummaryQuery>(&mut connection)
+            .await
+            .map_err(AppError::database)?;
+        Ok((
+            visitors.into_iter().map(VisitorSummaryRow::from).collect(),
+            total,
+        ))
+    }
+
+    pub async fn visitor(&self, id: Uuid) -> Result<VisitorSummaryRow, AppError> {
+        let mut connection = self.connection().await?;
+        let row = diesel::sql_query(
+            r#"
+            SELECT
+                v.id,
+                v.first_seen,
+                v.last_seen,
+                v.last_path,
+                v.latitude,
+                v.longitude,
+                v.place,
+                COUNT(e.id)::bigint AS visits,
+                COUNT(DISTINCT (e.seen_at AT TIME ZONE 'UTC')::date)::bigint AS days
+            FROM visitor v
+            LEFT JOIN reader_event e ON e.visitor_id = v.id
+            WHERE v.id = $1
+            GROUP BY v.id
+            "#,
+        )
+        .bind::<SqlUuid, _>(id)
+        .get_result::<VisitorSummaryQuery>(&mut connection)
+        .await
+        .map_err(|error| match error {
+            diesel::result::Error::NotFound => AppError::NotFound,
+            other => AppError::database(other),
+        })?;
+        Ok(VisitorSummaryRow::from(row))
+    }
+
+    pub async fn visitor_events(&self, id: Uuid) -> Result<Vec<VisitorEventRow>, AppError> {
+        let mut connection = self.connection().await?;
+        let rows = diesel::sql_query(
+            r#"
+            SELECT
+                e.id,
+                e.seen_at,
+                e.path,
+                e.latitude,
+                e.longitude,
+                e.place,
+                e.title,
+                e.referrer,
+                e.screen,
+                article.id AS article_id,
+                article.slug AS article_slug
+            FROM reader_event e
+            LEFT JOIN LATERAL (
+                SELECT trim(both '/' from split_part(split_part(e.path, '?', 1), '#', 1)) AS trimmed
+            ) cleaned ON true
+            LEFT JOIN LATERAL (
+                SELECT
+                    split_part(cleaned.trimmed, '/', 1) AS head,
+                    split_part(cleaned.trimmed, '/', 2) AS key,
+                    split_part(cleaned.trimmed, '/', 3) AS tail
+            ) path_key ON true
+            LEFT JOIN LATERAL (
+                SELECT a.id, a.slug::text AS slug
+                FROM article a
+                WHERE path_key.head = 'blog'
+                  AND path_key.tail = ''
+                  AND path_key.key <> ''
+                  AND path_key.key <> 'new'
+                  AND (a.slug = path_key.key OR a.id::text = path_key.key)
+                LIMIT 1
+            ) article ON true
+            WHERE e.visitor_id = $1
+            ORDER BY e.seen_at DESC
+            LIMIT 200
+            "#,
+        )
+        .bind::<SqlUuid, _>(id)
+        .load::<VisitorEventQuery>(&mut connection)
+        .await
+        .map_err(AppError::database)?;
+        Ok(rows.into_iter().map(VisitorEventRow::from).collect())
+    }
 }
 
 #[derive(QueryableByName)]
@@ -833,4 +956,120 @@ struct ViewTotalRow {
     article_id: Uuid,
     #[diesel(sql_type = BigInt)]
     views: i64,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct VisitorSummaryRow {
+    pub id: Uuid,
+    pub first_seen: chrono::DateTime<chrono::Utc>,
+    pub last_seen: chrono::DateTime<chrono::Utc>,
+    pub last_path: Option<String>,
+    pub latitude: Option<f64>,
+    pub longitude: Option<f64>,
+    pub place: Option<String>,
+    pub visits: i64,
+    pub days: i64,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct VisitorEventRow {
+    pub id: i64,
+    pub seen_at: chrono::DateTime<chrono::Utc>,
+    pub path: String,
+    pub latitude: Option<f64>,
+    pub longitude: Option<f64>,
+    pub place: Option<String>,
+    pub title: Option<String>,
+    pub referrer: Option<String>,
+    pub screen: Option<String>,
+    pub article_id: Option<Uuid>,
+    pub article_slug: Option<String>,
+}
+
+#[derive(QueryableByName)]
+struct TotalCount {
+    #[diesel(sql_type = BigInt)]
+    total: i64,
+}
+
+#[derive(QueryableByName)]
+struct VisitorSummaryQuery {
+    #[diesel(sql_type = SqlUuid)]
+    id: Uuid,
+    #[diesel(sql_type = Timestamptz)]
+    first_seen: chrono::DateTime<chrono::Utc>,
+    #[diesel(sql_type = Timestamptz)]
+    last_seen: chrono::DateTime<chrono::Utc>,
+    #[diesel(sql_type = Nullable<Text>)]
+    last_path: Option<String>,
+    #[diesel(sql_type = Nullable<Double>)]
+    latitude: Option<f64>,
+    #[diesel(sql_type = Nullable<Double>)]
+    longitude: Option<f64>,
+    #[diesel(sql_type = Nullable<Text>)]
+    place: Option<String>,
+    #[diesel(sql_type = BigInt)]
+    visits: i64,
+    #[diesel(sql_type = BigInt)]
+    days: i64,
+}
+
+impl From<VisitorSummaryQuery> for VisitorSummaryRow {
+    fn from(row: VisitorSummaryQuery) -> Self {
+        Self {
+            id: row.id,
+            first_seen: row.first_seen,
+            last_seen: row.last_seen,
+            last_path: row.last_path,
+            latitude: row.latitude,
+            longitude: row.longitude,
+            place: row.place,
+            visits: row.visits,
+            days: row.days,
+        }
+    }
+}
+
+#[derive(QueryableByName)]
+struct VisitorEventQuery {
+    #[diesel(sql_type = BigInt)]
+    id: i64,
+    #[diesel(sql_type = Timestamptz)]
+    seen_at: chrono::DateTime<chrono::Utc>,
+    #[diesel(sql_type = Text)]
+    path: String,
+    #[diesel(sql_type = Nullable<Double>)]
+    latitude: Option<f64>,
+    #[diesel(sql_type = Nullable<Double>)]
+    longitude: Option<f64>,
+    #[diesel(sql_type = Nullable<Text>)]
+    place: Option<String>,
+    #[diesel(sql_type = Nullable<Text>)]
+    title: Option<String>,
+    #[diesel(sql_type = Nullable<Text>)]
+    referrer: Option<String>,
+    #[diesel(sql_type = Nullable<Text>)]
+    screen: Option<String>,
+    #[diesel(sql_type = Nullable<SqlUuid>)]
+    article_id: Option<Uuid>,
+    #[diesel(sql_type = Nullable<Text>)]
+    article_slug: Option<String>,
+}
+
+impl From<VisitorEventQuery> for VisitorEventRow {
+    fn from(row: VisitorEventQuery) -> Self {
+        Self {
+            id: row.id,
+            seen_at: row.seen_at,
+            path: row.path,
+            latitude: row.latitude,
+            longitude: row.longitude,
+            place: row.place,
+            title: row.title,
+            referrer: row.referrer,
+            screen: row.screen,
+            article_id: row.article_id,
+            article_slug: row.article_slug,
+        }
+    }
 }

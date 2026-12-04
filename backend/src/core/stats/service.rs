@@ -4,14 +4,16 @@ use uuid::Uuid;
 use crate::{
     database::repository::stats::{
         ActivityRow, ArticleRank, ArticleViewTotal, BoardSummary, DayCount, DieselStatsRepository,
-        NamedCount, PageRank, PlaceRank, PopularArticleRow, TimedCount, VisitorPlaceRow,
+        NamedCount, PageRank, PlaceRank, PopularArticleRow, TimedCount, VisitorEventRow,
+        VisitorPlaceRow, VisitorSummaryRow,
     },
     error::AppError,
 };
 
 use super::{
     article_key_from_path,
-    series::{fill_days, fill_hours, CountPoint},
+    series::{CountPoint, fill_days, fill_hours},
+    visitors::VisitorListRequest,
     zone::zone_point,
 };
 
@@ -28,6 +30,18 @@ pub struct Dashboard {
     pub sources: Vec<NamedCount>,
     pub screens: Vec<NamedCount>,
     pub activity: Vec<ActivityRow>,
+}
+
+pub struct VisitorList {
+    pub visitors: Vec<VisitorSummaryRow>,
+    pub total: i64,
+    pub page: i64,
+    pub limit: i64,
+}
+
+pub struct VisitorProfile {
+    pub visitor: VisitorSummaryRow,
+    pub events: Vec<VisitorEventRow>,
 }
 
 pub struct Visit<'a> {
@@ -188,6 +202,29 @@ impl StatsService {
 
     pub async fn view_totals(&self) -> Result<Vec<ArticleViewTotal>, AppError> {
         self.repository.view_totals().await
+    }
+
+    pub async fn visitors(&self, request: VisitorListRequest) -> Result<VisitorList, AppError> {
+        let (visitors, total) = self
+            .repository
+            .list_visitors(
+                request.sort.order_by(request.direction),
+                request.limit,
+                request.offset,
+            )
+            .await?;
+        Ok(VisitorList {
+            visitors,
+            total,
+            page: request.page,
+            limit: request.limit,
+        })
+    }
+
+    pub async fn visitor(&self, id: Uuid) -> Result<VisitorProfile, AppError> {
+        let visitor = self.repository.visitor(id).await?;
+        let events = self.repository.visitor_events(id).await?;
+        Ok(VisitorProfile { visitor, events })
     }
 
     pub async fn sync_google_analytics(
