@@ -4,6 +4,16 @@ export type ClientOptions = {
     baseUrl: `${string}://${string}` | (string & {});
 };
 
+export type ActivityResponse = {
+    seen_at: string;
+    path: string;
+    latitude?: number | null;
+    longitude?: number | null;
+    place?: string | null;
+    title?: string | null;
+    live: boolean;
+};
+
 export type AllWorkersStatusResponse = {
     workers: Array<WorkerStatusResponse>;
     is_running: boolean;
@@ -51,6 +61,16 @@ export type ArticleListResponse = {
     include_drafts: boolean;
 };
 
+export type ArticleRankResponse = {
+    id: string;
+    slug: string;
+    title: string;
+    views: number;
+    views_today: number;
+    first_party: number;
+    google_analytics: number;
+};
+
 export type ArticleVersionListResponse = {
     versions: Array<ArticleVersionResponse>;
     total: number;
@@ -95,6 +115,12 @@ export type AuthorizationServerMetadata = {
     code_challenge_methods_supported: Array<string>;
     token_endpoint_auth_methods_supported: Array<string>;
     scopes_supported: Array<string>;
+};
+
+export type CountPointResponse = {
+    at: string;
+    opens: number;
+    readers: number;
 };
 
 export type CountResponse = {
@@ -175,6 +201,34 @@ export type CreateSourceRequest = {
     meta_data?: {
         [key: string]: unknown;
     } | null;
+};
+
+export type DashboardResponse = {
+    summary: DashboardSummaryResponse;
+    hours: Array<CountPointResponse>;
+    days: Array<CountPointResponse>;
+    pages: Array<PageRankResponse>;
+    articles: Array<ArticleRankResponse>;
+    places: Array<PlaceRankResponse>;
+    sources: Array<NamedCountResponse>;
+    screens: Array<NamedCountResponse>;
+    activity: Array<ActivityResponse>;
+};
+
+export type DashboardSummaryResponse = {
+    active: number;
+    opens_today: number;
+    opens_yesterday: number;
+    readers_today: number;
+    readers_yesterday: number;
+    new_today: number;
+    new_yesterday: number;
+    returning_today: number;
+    views_today: number;
+    views_yesterday: number;
+    views_site: number;
+    views_analytics: number;
+    readers: number;
 };
 
 export type DataSourceContentResponse = {
@@ -501,6 +555,11 @@ export type MessageResponse = {
     message: string;
 };
 
+export type NamedCountResponse = {
+    name: string;
+    opens: number;
+};
+
 export type OauthErrorBody = {
     error: string;
     error_description: string;
@@ -600,6 +659,13 @@ export type PageListResponse = {
     total_pages: number;
 };
 
+export type PageRankResponse = {
+    label: string;
+    path: string;
+    opens: number;
+    readers: number;
+};
+
 export type PageResponse = {
     id: string;
     slug: string;
@@ -643,6 +709,15 @@ export type PinResponse = {
     is_pinned: boolean;
 };
 
+export type PlaceRankResponse = {
+    place: string;
+    latitude: number;
+    longitude: number;
+    opens: number;
+    readers: number;
+    live: boolean;
+};
+
 export type PopularArticleResponse = {
     id: string;
     slug: string;
@@ -655,7 +730,11 @@ export type PopularArticleResponse = {
 export type PopularStatsResponse = {
     visitors: number;
     views: number;
+    active: number;
+    opened_today: number;
     articles: Array<PopularArticleResponse>;
+    places: Array<VisitorPlaceResponse>;
+    activity: Array<ActivityResponse>;
 };
 
 export type PopularTagsResponse = {
@@ -771,6 +850,9 @@ export type RecommendedArticle = {
 export type RecordVisitRequest = {
     visitor_id: string;
     path: string;
+    zone?: string | null;
+    referrer?: string | null;
+    screen?: string | null;
 };
 
 export type RecordVisitResponse = {
@@ -962,6 +1044,20 @@ export type SuccessResponseCrawlTriggeredResponse = {
     data: {
         success: boolean;
         message: string;
+    };
+};
+
+export type SuccessResponseDashboardResponse = {
+    data: {
+        summary: DashboardSummaryResponse;
+        hours: Array<CountPointResponse>;
+        days: Array<CountPointResponse>;
+        pages: Array<PageRankResponse>;
+        articles: Array<ArticleRankResponse>;
+        places: Array<PlaceRankResponse>;
+        sources: Array<NamedCountResponse>;
+        screens: Array<NamedCountResponse>;
+        activity: Array<ActivityResponse>;
     };
 };
 
@@ -1250,7 +1346,11 @@ export type SuccessResponsePopularStatsResponse = {
     data: {
         visitors: number;
         views: number;
+        active: number;
+        opened_today: number;
         articles: Array<PopularArticleResponse>;
+        places: Array<VisitorPlaceResponse>;
+        activity: Array<ActivityResponse>;
     };
 };
 
@@ -1619,6 +1719,22 @@ export type SuccessResponseVecTrackerResponse = {
     }>;
 };
 
+export type SuccessResponseVisitorListResponse = {
+    data: {
+        visitors: Array<VisitorSummaryResponse>;
+        total: number;
+        page: number;
+        limit: number;
+    };
+};
+
+export type SuccessResponseVisitorProfileResponse = {
+    data: {
+        visitor: VisitorSummaryResponse;
+        events: Array<VisitorEventResponse>;
+    };
+};
+
 export type SuccessResponseWorkerStatusResponse = {
     data: {
         name: string;
@@ -1844,6 +1960,53 @@ export type UserResponse = {
     name: string;
     email: string;
     role: string;
+};
+
+export type VisitorEventResponse = {
+    id: number;
+    seen_at: string;
+    path: string;
+    latitude?: number | null;
+    longitude?: number | null;
+    place?: string | null;
+    title?: string | null;
+    referrer?: string | null;
+    screen?: string | null;
+    article_id?: string | null;
+    article_slug?: string | null;
+};
+
+export type VisitorListResponse = {
+    visitors: Array<VisitorSummaryResponse>;
+    total: number;
+    page: number;
+    limit: number;
+};
+
+export type VisitorPlaceResponse = {
+    latitude: number;
+    longitude: number;
+    place: string;
+    visitors: number;
+    last_seen: string;
+    live: boolean;
+};
+
+export type VisitorProfileResponse = {
+    visitor: VisitorSummaryResponse;
+    events: Array<VisitorEventResponse>;
+};
+
+export type VisitorSummaryResponse = {
+    id: string;
+    first_seen: string;
+    last_seen: string;
+    last_path?: string | null;
+    latitude?: number | null;
+    longitude?: number | null;
+    place?: string | null;
+    visits: number;
+    days: number;
 };
 
 export type WorkerStatusResponse = {
@@ -3362,6 +3525,25 @@ export type MarkInsightReadResponses = {
 
 export type MarkInsightReadResponse = MarkInsightReadResponses[keyof MarkInsightReadResponses];
 
+export type RecordVisitData = {
+    body: RecordVisitRequest;
+    path?: never;
+    query?: never;
+    url: '/metadata';
+};
+
+export type RecordVisitErrors = {
+    400: ErrorEnvelope;
+};
+
+export type RecordVisitError = RecordVisitErrors[keyof RecordVisitErrors];
+
+export type RecordVisitResponses = {
+    200: SuccessResponseRecordVisitResponse;
+};
+
+export type RecordVisitResponse2 = RecordVisitResponses[keyof RecordVisitResponses];
+
 export type OauthRegisterClientData = {
     body: OauthRegisterRequest;
     path?: never;
@@ -4059,6 +4241,25 @@ export type UpdateSourceResponses = {
 
 export type UpdateSourceResponse = UpdateSourceResponses[keyof UpdateSourceResponses];
 
+export type GetDashboardData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/stats/dashboard';
+};
+
+export type GetDashboardErrors = {
+    401: ErrorEnvelope;
+};
+
+export type GetDashboardError = GetDashboardErrors[keyof GetDashboardErrors];
+
+export type GetDashboardResponses = {
+    200: SuccessResponseDashboardResponse;
+};
+
+export type GetDashboardResponse = GetDashboardResponses[keyof GetDashboardResponses];
+
 export type GetPopularStatsData = {
     body?: never;
     path?: never;
@@ -4121,6 +4322,69 @@ export type ListArticleViewsResponses = {
 };
 
 export type ListArticleViewsResponse = ListArticleViewsResponses[keyof ListArticleViewsResponses];
+
+export type ListVisitorsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * 1-based page. Defaults to 1.
+         */
+        page?: number;
+        /**
+         * Page size, from 1 to 100. Defaults to 25.
+         */
+        limit?: number;
+        /**
+         * `visits` (default), `days`, `first_seen`, or `last_seen`.
+         */
+        sort?: string;
+        /**
+         * `asc` or `desc`. Defaults to `desc`.
+         */
+        order?: string;
+    };
+    url: '/stats/visitors';
+};
+
+export type ListVisitorsErrors = {
+    400: ErrorEnvelope;
+    401: ErrorEnvelope;
+};
+
+export type ListVisitorsError = ListVisitorsErrors[keyof ListVisitorsErrors];
+
+export type ListVisitorsResponses = {
+    200: SuccessResponseVisitorListResponse;
+};
+
+export type ListVisitorsResponse = ListVisitorsResponses[keyof ListVisitorsResponses];
+
+export type GetVisitorData = {
+    body?: never;
+    path: {
+        /**
+         * Visitor id
+         */
+        visitor_id: string;
+    };
+    query?: never;
+    url: '/stats/visitors/{visitor_id}';
+};
+
+export type GetVisitorErrors = {
+    400: ErrorEnvelope;
+    401: ErrorEnvelope;
+    404: ErrorEnvelope;
+};
+
+export type GetVisitorError = GetVisitorErrors[keyof GetVisitorErrors];
+
+export type GetVisitorResponses = {
+    200: SuccessResponseVisitorProfileResponse;
+};
+
+export type GetVisitorResponse = GetVisitorResponses[keyof GetVisitorResponses];
 
 export type GenerateStorageBlurhashData = {
     body: GenerateBlurhashRequest;
@@ -4324,25 +4588,6 @@ export type ListTaskRunEventsResponses = {
 };
 
 export type ListTaskRunEventsResponse = ListTaskRunEventsResponses[keyof ListTaskRunEventsResponses];
-
-export type RecordVisitData = {
-    body: RecordVisitRequest;
-    path?: never;
-    query?: never;
-    url: '/metadata';
-};
-
-export type RecordVisitErrors = {
-    400: ErrorEnvelope;
-};
-
-export type RecordVisitError = RecordVisitErrors[keyof RecordVisitErrors];
-
-export type RecordVisitResponses = {
-    200: SuccessResponseRecordVisitResponse;
-};
-
-export type RecordVisitResponse2 = RecordVisitResponses[keyof RecordVisitResponses];
 
 export type ConnectWebSocketData = {
     body?: never;
