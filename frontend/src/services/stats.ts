@@ -1,5 +1,8 @@
+import { Stats } from "@/client";
+
 import { VITE_API_BASE_URL } from "./constants";
 import { currentSession } from "./auth/session";
+import { generatedData } from "./generatedClient";
 
 export interface PopularArticle {
   id: string;
@@ -131,4 +134,71 @@ export function getPopularStats(limit = 12): Promise<PopularStats> {
 
 export function getArticleViewCounts(): Promise<ArticleViewCount[]> {
   return authed<ArticleViewCount[]>("/stats/views");
+}
+
+export type VisitorSort = "visits" | "days" | "first_seen" | "last_seen";
+export type VisitorOrder = "asc" | "desc";
+
+export interface VisitorSummary {
+  id: string;
+  first_seen: string;
+  last_seen: string;
+  last_path: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  place: string | null;
+  visits: number;
+  days: number;
+}
+
+export interface VisitorList {
+  visitors: VisitorSummary[];
+  total: number;
+  page: number;
+  limit: number;
+}
+
+export interface VisitorEvent {
+  id: number;
+  seen_at: string;
+  path: string;
+  latitude: number | null;
+  longitude: number | null;
+  place: string | null;
+  title: string | null;
+  referrer: string | null;
+  screen: string | null;
+  article_id: string | null;
+  article_slug: string | null;
+}
+
+export interface VisitorProfile {
+  visitor: VisitorSummary;
+  events: VisitorEvent[];
+}
+
+export function listVisitors(params: {
+  page: number;
+  limit: number;
+  sort: VisitorSort;
+  order: VisitorOrder;
+}): Promise<VisitorList> {
+  return generatedData<VisitorList>(
+    Stats.listVisitors({
+      query: {
+        page: params.page,
+        limit: params.limit,
+        sort: params.sort,
+        order: params.order,
+      },
+    }),
+  );
+}
+
+export function getVisitor(visitorId: string): Promise<VisitorProfile> {
+  return generatedData<VisitorProfile>(
+    Stats.getVisitor({
+      path: { visitor_id: visitorId },
+    }),
+  );
 }

@@ -16,6 +16,7 @@ import { Route as DashboardImport } from './routes/dashboard'
 import { Route as PublicLayoutImport } from './routes/_publicLayout'
 import { Route as DashboardIndexImport } from './routes/dashboard/index'
 import { Route as PublicLayoutIndexImport } from './routes/_publicLayout/index'
+import { Route as DashboardVisitorsImport } from './routes/dashboard/visitors'
 import { Route as DashboardUploadsImport } from './routes/dashboard/uploads'
 import { Route as DashboardSettingsImport } from './routes/dashboard/settings'
 import { Route as DashboardSecurityImport } from './routes/dashboard/security'
@@ -73,6 +74,12 @@ const PublicLayoutIndexRoute = PublicLayoutIndexImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => PublicLayoutRoute,
+} as any)
+
+const DashboardVisitorsRoute = DashboardVisitorsImport.update({
+  id: '/visitors',
+  path: '/visitors',
+  getParentRoute: () => DashboardRoute,
 } as any)
 
 const DashboardUploadsRoute = DashboardUploadsImport.update({
@@ -315,6 +322,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DashboardUploadsImport
       parentRoute: typeof DashboardImport
     }
+    '/dashboard/visitors': {
+      id: '/dashboard/visitors'
+      path: '/visitors'
+      fullPath: '/dashboard/visitors'
+      preLoaderRoute: typeof DashboardVisitorsImport
+      parentRoute: typeof DashboardImport
+    }
     '/_publicLayout/': {
       id: '/_publicLayout/'
       path: '/'
@@ -505,6 +519,7 @@ interface DashboardRouteChildren {
   DashboardSecurityRoute: typeof DashboardSecurityRoute
   DashboardSettingsRoute: typeof DashboardSettingsRoute
   DashboardUploadsRoute: typeof DashboardUploadsRoute
+  DashboardVisitorsRoute: typeof DashboardVisitorsRoute
   DashboardIndexRoute: typeof DashboardIndexRoute
   DashboardBlogNewRoute: typeof DashboardBlogNewRoute
   DashboardInsightsInsightIdRoute: typeof DashboardInsightsInsightIdRoute
@@ -529,6 +544,7 @@ const DashboardRouteChildren: DashboardRouteChildren = {
   DashboardSecurityRoute: DashboardSecurityRoute,
   DashboardSettingsRoute: DashboardSettingsRoute,
   DashboardUploadsRoute: DashboardUploadsRoute,
+  DashboardVisitorsRoute: DashboardVisitorsRoute,
   DashboardIndexRoute: DashboardIndexRoute,
   DashboardBlogNewRoute: DashboardBlogNewRoute,
   DashboardInsightsInsightIdRoute: DashboardInsightsInsightIdRoute,
@@ -563,6 +579,7 @@ export interface FileRoutesByFullPath {
   '/dashboard/security': typeof DashboardSecurityRoute
   '/dashboard/settings': typeof DashboardSettingsRoute
   '/dashboard/uploads': typeof DashboardUploadsRoute
+  '/dashboard/visitors': typeof DashboardVisitorsRoute
   '/': typeof PublicLayoutIndexRoute
   '/dashboard/': typeof DashboardIndexRoute
   '/blog/$blogSlug': typeof PublicLayoutBlogBlogSlugRoute
@@ -596,6 +613,7 @@ export interface FileRoutesByTo {
   '/dashboard/security': typeof DashboardSecurityRoute
   '/dashboard/settings': typeof DashboardSettingsRoute
   '/dashboard/uploads': typeof DashboardUploadsRoute
+  '/dashboard/visitors': typeof DashboardVisitorsRoute
   '/': typeof PublicLayoutIndexRoute
   '/dashboard': typeof DashboardIndexRoute
   '/blog/$blogSlug': typeof PublicLayoutBlogBlogSlugRoute
@@ -632,6 +650,7 @@ export interface FileRoutesById {
   '/dashboard/security': typeof DashboardSecurityRoute
   '/dashboard/settings': typeof DashboardSettingsRoute
   '/dashboard/uploads': typeof DashboardUploadsRoute
+  '/dashboard/visitors': typeof DashboardVisitorsRoute
   '/_publicLayout/': typeof PublicLayoutIndexRoute
   '/dashboard/': typeof DashboardIndexRoute
   '/_publicLayout/blog/$blogSlug': typeof PublicLayoutBlogBlogSlugRoute
@@ -669,6 +688,7 @@ export interface FileRouteTypes {
     | '/dashboard/security'
     | '/dashboard/settings'
     | '/dashboard/uploads'
+    | '/dashboard/visitors'
     | '/'
     | '/dashboard/'
     | '/blog/$blogSlug'
@@ -701,6 +721,7 @@ export interface FileRouteTypes {
     | '/dashboard/security'
     | '/dashboard/settings'
     | '/dashboard/uploads'
+    | '/dashboard/visitors'
     | '/'
     | '/dashboard'
     | '/blog/$blogSlug'
@@ -735,6 +756,7 @@ export interface FileRouteTypes {
     | '/dashboard/security'
     | '/dashboard/settings'
     | '/dashboard/uploads'
+    | '/dashboard/visitors'
     | '/_publicLayout/'
     | '/dashboard/'
     | '/_publicLayout/blog/$blogSlug'
@@ -807,6 +829,7 @@ export const routeTree = rootRoute
         "/dashboard/security",
         "/dashboard/settings",
         "/dashboard/uploads",
+        "/dashboard/visitors",
         "/dashboard/",
         "/dashboard/blog/new",
         "/dashboard/insights/$insightId",
@@ -855,6 +878,10 @@ export const routeTree = rootRoute
     },
     "/dashboard/uploads": {
       "filePath": "dashboard/uploads.tsx",
+      "parent": "/dashboard"
+    },
+    "/dashboard/visitors": {
+      "filePath": "dashboard/visitors.tsx",
       "parent": "/dashboard"
     },
     "/_publicLayout/": {
