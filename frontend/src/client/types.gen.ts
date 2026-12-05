@@ -1750,6 +1750,12 @@ export type SuccessResponseWorkerStatusResponse = {
     };
 };
 
+export type SuccessResponseWorkosAuthorizeResponse = {
+    data: {
+        authorizationUrl: string;
+    };
+};
+
 export type SyncStatRow = {
     slug: string;
     /**
@@ -2020,6 +2026,15 @@ export type WorkerStatusResponse = {
     error?: string;
     items_total: number;
     items_done: number;
+};
+
+export type WorkosAuthorizeResponse = {
+    authorizationUrl: string;
+};
+
+export type WorkosCallbackRequest = {
+    code: string;
+    state: string;
 };
 
 export type RootStatusData = {
@@ -2297,6 +2312,62 @@ export type AuthRegisterResponses = {
 };
 
 export type AuthRegisterResponse = AuthRegisterResponses[keyof AuthRegisterResponses];
+
+export type AuthWorkosAuthorizeData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * `authkit` (default), `Google`, `GitHub`, `Microsoft`, or `Apple`.
+         */
+        provider?: string;
+    };
+    url: '/auth/workos/authorize';
+};
+
+export type AuthWorkosAuthorizeErrors = {
+    400: AuthErrorResponse;
+    /**
+     * WORKOS_CLIENT_ID, WORKOS_API_KEY, WORKOS_REDIRECT_URI, and WORKOS_COOKIE_SECRET are not all set
+     */
+    503: AuthErrorResponse;
+};
+
+export type AuthWorkosAuthorizeError = AuthWorkosAuthorizeErrors[keyof AuthWorkosAuthorizeErrors];
+
+export type AuthWorkosAuthorizeResponses = {
+    200: SuccessResponseWorkosAuthorizeResponse;
+};
+
+export type AuthWorkosAuthorizeResponse = AuthWorkosAuthorizeResponses[keyof AuthWorkosAuthorizeResponses];
+
+export type AuthWorkosCallbackData = {
+    body: WorkosCallbackRequest;
+    path?: never;
+    query?: never;
+    url: '/auth/workos/callback';
+};
+
+export type AuthWorkosCallbackErrors = {
+    /**
+     * Invalid code or state, or the WorkOS email is not verified
+     */
+    400: AuthErrorResponse;
+    401: AuthErrorResponse;
+    409: AuthErrorResponse;
+    503: AuthErrorResponse;
+};
+
+export type AuthWorkosCallbackError = AuthWorkosCallbackErrors[keyof AuthWorkosCallbackErrors];
+
+export type AuthWorkosCallbackResponses = {
+    /**
+     * Bearer session for the linked or newly created account
+     */
+    200: SuccessResponseLoginResponse;
+};
+
+export type AuthWorkosCallbackResponse = AuthWorkosCallbackResponses[keyof AuthWorkosCallbackResponses];
 
 export type GetArticlesData = {
     body?: never;
