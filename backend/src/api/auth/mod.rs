@@ -4,6 +4,7 @@ pub mod oauth;
 pub mod routes;
 pub mod state;
 pub mod throttle;
+pub mod workos;
 
 pub use routes::router;
 pub use state::{
