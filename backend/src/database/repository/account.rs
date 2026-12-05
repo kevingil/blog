@@ -3,7 +3,7 @@ use chrono::Utc;
 use diesel::{
     BoolExpressionMethods, ExpressionMethods, OptionalExtension, QueryDsl, SelectableHelper,
     result::{DatabaseErrorKind, Error as DieselError},
-    sql_types::Uuid as SqlUuid,
+    sql_types::{Bool, Text, Uuid as SqlUuid},
 };
 use diesel_async::RunQueryDsl;
 use uuid::Uuid;
@@ -341,6 +341,62 @@ impl AccountRepository for DieselAccountRepository {
         .optional()
         .map_err(map_diesel_error)
         .map(|row| row.map(McpAccessToken::from))
+    }
+
+    async fn find_by_workos_user_id(
+        &self,
+        workos_user_id: &str,
+    ) -> Result<Option<Account>, AppError> {
+        let mut connection = self.connection().await?;
+        account::table
+            .filter(account::workos_user_id.eq(workos_user_id))
+            .select(AccountRow::as_select())
+            .first::<AccountRow>(&mut connection)
+            .await
+            .optional()
+            .map_err(map_diesel_error)?
+            .map(Account::try_from)
+            .transpose()
+    }
+
+    async fn find_by_email_ci(&self, email: &str) -> Result<Option<Account>, AppError> {
+        let mut connection = self.connection().await?;
+        account::table
+            .filter(
+                diesel::dsl::sql::<Bool>("LOWER(email) = LOWER(")
+                    .bind::<Text, _>(email)
+                    .sql(")"),
+            )
+            .select(AccountRow::as_select())
+            .first::<AccountRow>(&mut connection)
+            .await
+            .optional()
+            .map_err(map_diesel_error)?
+            .map(Account::try_from)
+            .transpose()
+    }
+
+    async fn link_workos_user(
+        &self,
+        id: AccountId,
+        workos_user_id: &str,
+    ) -> Result<bool, AppError> {
+        let mut connection = self.connection().await?;
+        diesel::update(
+            account::table.filter(account::id.eq(id.0)).filter(
+                account::workos_user_id
+                    .is_null()
+                    .or(account::workos_user_id.eq(workos_user_id)),
+            ),
+        )
+        .set((
+            account::workos_user_id.eq(workos_user_id),
+            account::updated_at.eq(Utc::now()),
+        ))
+        .execute(&mut connection)
+        .await
+        .map(|affected| affected > 0)
+        .map_err(map_diesel_error)
     }
 }
 

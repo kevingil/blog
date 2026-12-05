@@ -40,6 +40,7 @@ import { Route as DashboardInsightsSourcesImport } from './routes/dashboard/insi
 import { Route as DashboardInsightsInsightIdImport } from './routes/dashboard/insights/$insightId'
 import { Route as DashboardBlogNewImport } from './routes/dashboard/blog/new'
 import { Route as PublicLayoutProjectsProjectIdImport } from './routes/_publicLayout/projects/$projectId'
+import { Route as PublicLayoutLoginCallbackImport } from './routes/_publicLayout/login_.callback'
 import { Route as PublicLayoutBlogBlogSlugImport } from './routes/_publicLayout/blog/$blogSlug'
 import { Route as DashboardProjectsEditProjectIdImport } from './routes/dashboard/projects/edit.$projectId'
 import { Route as DashboardPagesEditPageIdImport } from './routes/dashboard/pages/edit.$pageId'
@@ -223,6 +224,12 @@ const PublicLayoutProjectsProjectIdRoute =
     getParentRoute: () => PublicLayoutRoute,
   } as any)
 
+const PublicLayoutLoginCallbackRoute = PublicLayoutLoginCallbackImport.update({
+  id: '/login_/callback',
+  path: '/login/callback',
+  getParentRoute: () => PublicLayoutRoute,
+} as any)
+
 const PublicLayoutBlogBlogSlugRoute = PublicLayoutBlogBlogSlugImport.update({
   id: '/blog/$blogSlug',
   path: '/blog/$blogSlug',
@@ -348,6 +355,13 @@ declare module '@tanstack/react-router' {
       path: '/blog/$blogSlug'
       fullPath: '/blog/$blogSlug'
       preLoaderRoute: typeof PublicLayoutBlogBlogSlugImport
+      parentRoute: typeof PublicLayoutImport
+    }
+    '/_publicLayout/login_/callback': {
+      id: '/_publicLayout/login_/callback'
+      path: '/login/callback'
+      fullPath: '/login/callback'
+      preLoaderRoute: typeof PublicLayoutLoginCallbackImport
       parentRoute: typeof PublicLayoutImport
     }
     '/_publicLayout/projects/$projectId': {
@@ -494,6 +508,7 @@ interface PublicLayoutRouteChildren {
   PublicLayoutSignupRoute: typeof PublicLayoutSignupRoute
   PublicLayoutIndexRoute: typeof PublicLayoutIndexRoute
   PublicLayoutBlogBlogSlugRoute: typeof PublicLayoutBlogBlogSlugRoute
+  PublicLayoutLoginCallbackRoute: typeof PublicLayoutLoginCallbackRoute
   PublicLayoutProjectsProjectIdRoute: typeof PublicLayoutProjectsProjectIdRoute
   PublicLayoutBlogIndexRoute: typeof PublicLayoutBlogIndexRoute
   PublicLayoutProjectsIndexRoute: typeof PublicLayoutProjectsIndexRoute
@@ -505,6 +520,7 @@ const PublicLayoutRouteChildren: PublicLayoutRouteChildren = {
   PublicLayoutSignupRoute: PublicLayoutSignupRoute,
   PublicLayoutIndexRoute: PublicLayoutIndexRoute,
   PublicLayoutBlogBlogSlugRoute: PublicLayoutBlogBlogSlugRoute,
+  PublicLayoutLoginCallbackRoute: PublicLayoutLoginCallbackRoute,
   PublicLayoutProjectsProjectIdRoute: PublicLayoutProjectsProjectIdRoute,
   PublicLayoutBlogIndexRoute: PublicLayoutBlogIndexRoute,
   PublicLayoutProjectsIndexRoute: PublicLayoutProjectsIndexRoute,
@@ -583,6 +599,7 @@ export interface FileRoutesByFullPath {
   '/': typeof PublicLayoutIndexRoute
   '/dashboard/': typeof DashboardIndexRoute
   '/blog/$blogSlug': typeof PublicLayoutBlogBlogSlugRoute
+  '/login/callback': typeof PublicLayoutLoginCallbackRoute
   '/projects/$projectId': typeof PublicLayoutProjectsProjectIdRoute
   '/dashboard/blog/new': typeof DashboardBlogNewRoute
   '/dashboard/insights/$insightId': typeof DashboardInsightsInsightIdRoute
@@ -617,6 +634,7 @@ export interface FileRoutesByTo {
   '/': typeof PublicLayoutIndexRoute
   '/dashboard': typeof DashboardIndexRoute
   '/blog/$blogSlug': typeof PublicLayoutBlogBlogSlugRoute
+  '/login/callback': typeof PublicLayoutLoginCallbackRoute
   '/projects/$projectId': typeof PublicLayoutProjectsProjectIdRoute
   '/dashboard/blog/new': typeof DashboardBlogNewRoute
   '/dashboard/insights/$insightId': typeof DashboardInsightsInsightIdRoute
@@ -654,6 +672,7 @@ export interface FileRoutesById {
   '/_publicLayout/': typeof PublicLayoutIndexRoute
   '/dashboard/': typeof DashboardIndexRoute
   '/_publicLayout/blog/$blogSlug': typeof PublicLayoutBlogBlogSlugRoute
+  '/_publicLayout/login_/callback': typeof PublicLayoutLoginCallbackRoute
   '/_publicLayout/projects/$projectId': typeof PublicLayoutProjectsProjectIdRoute
   '/dashboard/blog/new': typeof DashboardBlogNewRoute
   '/dashboard/insights/$insightId': typeof DashboardInsightsInsightIdRoute
@@ -692,6 +711,7 @@ export interface FileRouteTypes {
     | '/'
     | '/dashboard/'
     | '/blog/$blogSlug'
+    | '/login/callback'
     | '/projects/$projectId'
     | '/dashboard/blog/new'
     | '/dashboard/insights/$insightId'
@@ -725,6 +745,7 @@ export interface FileRouteTypes {
     | '/'
     | '/dashboard'
     | '/blog/$blogSlug'
+    | '/login/callback'
     | '/projects/$projectId'
     | '/dashboard/blog/new'
     | '/dashboard/insights/$insightId'
@@ -760,6 +781,7 @@ export interface FileRouteTypes {
     | '/_publicLayout/'
     | '/dashboard/'
     | '/_publicLayout/blog/$blogSlug'
+    | '/_publicLayout/login_/callback'
     | '/_publicLayout/projects/$projectId'
     | '/dashboard/blog/new'
     | '/dashboard/insights/$insightId'
@@ -817,6 +839,7 @@ export const routeTree = rootRoute
         "/_publicLayout/signup",
         "/_publicLayout/",
         "/_publicLayout/blog/$blogSlug",
+        "/_publicLayout/login_/callback",
         "/_publicLayout/projects/$projectId",
         "/_publicLayout/blog/",
         "/_publicLayout/projects/"
@@ -894,6 +917,10 @@ export const routeTree = rootRoute
     },
     "/_publicLayout/blog/$blogSlug": {
       "filePath": "_publicLayout/blog/$blogSlug.tsx",
+      "parent": "/_publicLayout"
+    },
+    "/_publicLayout/login_/callback": {
+      "filePath": "_publicLayout/login_.callback.tsx",
       "parent": "/_publicLayout"
     },
     "/_publicLayout/projects/$projectId": {

@@ -172,6 +172,38 @@ function requiredFormValue(formData: FormData, key: string): string {
   return value;
 }
 
+const pendingWorkosLogins = new Map<string, Promise<User>>();
+
+/** Exchanges a WorkOS code once, even if the callback page mounts twice. */
+export function completeWorkosLogin(code: string, state: string): Promise<User> {
+  const existing = pendingWorkosLogins.get(code);
+  if (existing) {
+    return existing;
+  }
+  const pending = (async () => {
+    const { user, token } = await generatedData<{ user: User; token: string }>(
+      Auth.authWorkosCallback({ body: { code, state } }),
+      { credentialCheck: true },
+    );
+    if (!adopt(token, user)) {
+      throw new Error('Sign-in returned an unusable token');
+    }
+    return user;
+  })();
+  pendingWorkosLogins.set(code, pending);
+  void pending.catch(() => {
+    pendingWorkosLogins.delete(code);
+  });
+  return pending;
+}
+
+export async function startWorkosLogin(provider: string): Promise<void> {
+  const { authorizationUrl } = await generatedData<{ authorizationUrl: string }>(
+    Auth.authWorkosAuthorize({ query: { provider } }),
+  );
+  window.location.assign(authorizationUrl);
+}
+
 export function useAuth(): AuthContext {
   const session = useAtomValue(sessionAtom);
 

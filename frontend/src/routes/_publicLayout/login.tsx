@@ -4,7 +4,8 @@ import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { Label } from '../../components/ui/label';
 import { Orbit as OrbitIcon, Loader2 } from 'lucide-react';
-import { useAuth } from '../../services/auth/auth';
+import { startWorkosLogin, useAuth } from '../../services/auth/auth';
+import { rememberNextPath, safeNextPath } from '../../services/auth/session';
 import { isApiError } from '../../services/authenticatedFetch';
 import { createFileRoute } from '@tanstack/react-router';
 
@@ -15,28 +16,16 @@ export const Route = createFileRoute('/_publicLayout/login')({
   }),
 });
 
-/** Only same-app paths, so a crafted link cannot send a fresh session elsewhere. */
-function afterLogin(redirect: string | undefined): string {
-  if (
-    redirect &&
-    redirect.startsWith('/') &&
-    !redirect.startsWith('//') &&
-    !redirect.startsWith('/\\') &&
-    !redirect.startsWith('/login')
-  ) {
-    return redirect;
-  }
-  return '/dashboard';
-}
-
 function Login() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
-  const [isLoading, setIsLoading] = useState(false);
+  const [pending, setPending] = useState<'password' | 'Google' | 'authkit' | null>(null);
+  const busy = pending !== null;
   const router = useRouter();
   const { redirect } = Route.useSearch();
   const { login, isAuthenticated } = useAuth();
+  const nextPath = safeNextPath(redirect);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -45,7 +34,7 @@ function Login() {
       setError('Invalid email or password');
       return;
     }
-    setIsLoading(true);
+    setPending('password');
 
     try {
       await login(email, password);
@@ -56,15 +45,27 @@ function Login() {
           : 'Invalid email or password',
       );
     } finally {
-      setIsLoading(false);
+      setPending(null);
     }
   };
 
   useEffect(() => {
     if (isAuthenticated) {
-      router.history.replace(afterLogin(redirect));
+      router.history.replace(nextPath);
     }
-  }, [isAuthenticated, redirect, router]);
+  }, [isAuthenticated, nextPath, router]);
+
+  const startProvider = async (provider: string) => {
+    setError('');
+    setPending(provider === 'authkit' ? 'authkit' : 'Google');
+    rememberNextPath(nextPath);
+    try {
+      await startWorkosLogin(provider);
+    } catch (err) {
+      setError(isApiError(err) ? err.message : 'Could not start sign-in');
+      setPending(null);
+    }
+  };
 
   return (
     <div className="flex flex-col justify-center py-12 px-4 sm:px-6 lg:px-8">
@@ -77,8 +78,40 @@ function Login() {
         </h2>
       </div>
 
-      <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md">
+      <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md space-y-6">
+        <div className="space-y-3">
+          <Button
+            type="button"
+            className="w-full flex justify-center items-center h-12 px-4 border border-transparent rounded-full shadow-sm text-sm font-medium text-white bg-primary hover:bg-primary/80 focus:outline-none"
+            disabled={busy}
+            onClick={() => startProvider('Google')}
+          >
+            {pending === 'Google' ? (
+              <Loader2 className="animate-spin h-4 w-4" />
+            ) : (
+              'Continue with Google'
+            )}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            className="w-full flex justify-center items-center h-12 rounded-full text-sm font-medium"
+            disabled={busy}
+            onClick={() => startProvider('authkit')}
+          >
+            {pending === 'authkit' ? (
+              <Loader2 className="animate-spin h-4 w-4" />
+            ) : (
+              'Continue with email'
+            )}
+          </Button>
+          <p className="text-center text-sm text-muted-foreground">
+            An existing account is linked when WorkOS marks that email verified.
+          </p>
+        </div>
+        {error && <div className="text-red-500 text-sm">{error}</div>}
         <form className="space-y-6" onSubmit={handleSubmit}>
+          <p className="text-sm font-medium">Or use your password</p>
           <div>
             <Label htmlFor="email" className="block text-sm font-medium">
               Email
@@ -120,17 +153,13 @@ function Login() {
             </div>
           </div>
 
-          {error && (
-            <div className="text-red-500 text-sm">{error}</div>
-          )}
-
           <div>
             <Button
               type="submit"
               className="w-full flex justify-center items-center h-12 px-4 border border-transparent rounded-full shadow-sm text-sm font-medium text-white bg-primary hover:bg-primary/80 focus:outline-none"
-              disabled={isLoading}
+              disabled={busy}
             >
-              {isLoading ? (
+              {pending === 'password' ? (
                 <>
                   <Loader2 className="animate-spin mr-2 h-4 w-4" />
                   Loading...

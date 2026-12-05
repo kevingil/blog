@@ -765,6 +765,127 @@
         ]
       }
     },
+    "/auth/workos/authorize": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "authWorkosAuthorize",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "query",
+            "description": "`authkit` (default), `Google`, `GitHub`, `Microsoft`, or `Apple`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse_WorkosAuthorizeResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "WORKOS_CLIENT_ID, WORKOS_API_KEY, WORKOS_REDIRECT_URI, and WORKOS_COOKIE_SECRET are not all set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/workos/callback": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "authWorkosCallback",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkosCallbackRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Bearer session for the linked or newly created account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse_LoginResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid code or state, or the WorkOS email is not verified",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/blog/articles": {
       "get": {
         "tags": [
@@ -14843,6 +14964,25 @@
           }
         }
       },
+      "SuccessResponse_WorkosAuthorizeResponse": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "authorizationUrl"
+            ],
+            "properties": {
+              "authorizationUrl": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
       "SyncStatRow": {
         "type": "object",
         "required": [
@@ -15849,6 +15989,36 @@
           "items_done": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "WorkosAuthorizeResponse": {
+        "type": "object",
+        "required": [
+          "authorizationUrl"
+        ],
+        "properties": {
+          "authorizationUrl": {
+            "type": "string"
+          }
+        }
+      },
+      "WorkosCallbackRequest": {
+        "type": "object",
+        "required": [
+          "code",
+          "state"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "maxLength": 512,
+            "minLength": 1
+          },
+          "state": {
+            "type": "string",
+            "maxLength": 180,
+            "minLength": 1
           }
         }
       }

@@ -21,6 +21,7 @@ use super::{
     Account, AccountId, AccountUpdate, AuthorizationCode, IssuedMcpAccessToken, LoginInput,
     LoginResult, McpAccessToken, NewAuthorizationCode, NewMcpAccessToken, NewOauthClient,
     OauthClient, OauthTokenRotation, PasswordUpdate, RegistrationInput, UserData,
+    workos::WorkosIdentity,
 };
 
 /// Distinguishes an MCP access token from a JWT, which always contains `.`.
@@ -143,6 +144,30 @@ pub trait AccountRepository: Send + Sync {
     ) -> Result<Option<McpAccessToken>, AppError> {
         Ok(None)
     }
+
+    async fn find_by_workos_user_id(
+        &self,
+        _workos_user_id: &str,
+    ) -> Result<Option<Account>, AppError> {
+        Ok(None)
+    }
+
+    /// Case-insensitive email lookup used when linking a WorkOS login.
+    /// Password login keeps the exact `find_by_email` match.
+    async fn find_by_email_ci(&self, email: &str) -> Result<Option<Account>, AppError> {
+        self.find_by_email(email).await
+    }
+
+    /// Stores the WorkOS user id when the account has none, or the same id.
+    /// Returns false when the account is missing or already linked to a
+    /// different WorkOS user. A duplicate id is a conflict.
+    async fn link_workos_user(
+        &self,
+        _id: AccountId,
+        _workos_user_id: &str,
+    ) -> Result<bool, AppError> {
+        Err(AppError::internal("workos account links are not available"))
+    }
 }
 
 #[derive(Clone)]
@@ -259,6 +284,74 @@ impl AuthService {
 
     pub async fn login(&self, input: LoginInput) -> Result<LoginResult, AppError> {
         let account = self.authenticate_credentials(input).await?;
+        self.issue_session(account)
+    }
+
+    /// Signs in the WorkOS user. An existing account is linked only when
+    /// `email_verified` is true. An unverified email is rejected whether or
+    /// not an account already uses it, so a provider that has not proved
+    /// ownership cannot take over or reserve that address. A WorkOS user id
+    /// that is already stored signs in without looking at the email again.
+    pub async fn login_with_workos(
+        &self,
+        identity: WorkosIdentity,
+    ) -> Result<LoginResult, AppError> {
+        let user_id = identity.user_id.trim();
+        if !valid_workos_user_id(user_id) {
+            return Err(AppError::InvalidInput(
+                "WorkOS user id is invalid".to_owned(),
+            ));
+        }
+        let email = identity.email.trim();
+        if email.len() > 255 || !email_address::EmailAddress::is_valid(email) {
+            return Err(AppError::InvalidInput("WorkOS email is invalid".to_owned()));
+        }
+
+        if let Some(account) = self.accounts.find_by_workos_user_id(user_id).await? {
+            return self.issue_session(account);
+        }
+
+        if let Some(account) = self.accounts.find_by_email_ci(email).await? {
+            if !identity.email_verified {
+                return Err(unverified_email());
+            }
+            if !self.accounts.link_workos_user(account.id, user_id).await? {
+                return Err(AppError::Conflict(
+                    "account is linked to another WorkOS user".to_owned(),
+                ));
+            }
+            return self.issue_session(account);
+        }
+
+        if !identity.email_verified {
+            return Err(unverified_email());
+        }
+
+        let existing_accounts = self.accounts.count().await?;
+        let account = Account {
+            id: AccountId(Uuid::new_v4()),
+            name: workos_display_name(&identity, email),
+            email: email.to_lowercase(),
+            password_hash: format!("!workos:{}", Uuid::new_v4()),
+            role: registration_role(existing_accounts).to_owned(),
+            created_at: None,
+            updated_at: None,
+            bio: None,
+            profile_image: None,
+            email_public: None,
+            social_links: None,
+            meta_description: None,
+            organization_id: None,
+        };
+        self.accounts.create(&account).await?;
+        if !self.accounts.link_workos_user(account.id, user_id).await? {
+            return Err(AppError::Conflict(
+                "account is linked to another WorkOS user".to_owned(),
+            ));
+        }
+        if existing_accounts == 0 {
+            self.accounts.assign_public_author(account.id).await?;
+        }
         self.issue_session(account)
     }
 
@@ -552,6 +645,39 @@ impl AuthService {
             );
         }
     }
+}
+
+fn unverified_email() -> AppError {
+    AppError::InvalidInput("Email is not verified".to_owned())
+}
+
+fn valid_workos_user_id(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 255
+        && value.chars().all(|character| character.is_ascii_graphic())
+}
+
+fn workos_display_name(identity: &WorkosIdentity, email: &str) -> String {
+    let combined = [
+        identity.first_name.as_deref(),
+        identity.last_name.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    .map(str::trim)
+    .filter(|part| !part.is_empty())
+    .collect::<Vec<_>>()
+    .join(" ");
+    let source = if combined.is_empty() {
+        email.split('@').next().unwrap_or("Reader")
+    } else {
+        combined.as_str()
+    };
+    let mut name = source.chars().take(100).collect::<String>();
+    if name.chars().count() < 2 {
+        name = "Reader".to_owned();
+    }
+    name
 }
 
 fn session_version(password_hash: &str) -> String {
