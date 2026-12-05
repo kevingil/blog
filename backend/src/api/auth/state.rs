@@ -12,7 +12,9 @@ use axum::{
 };
 
 use crate::{
-    core::auth::{Account, AccountId, AuthService, oauth::resource_metadata_header},
+    core::auth::{
+        Account, AccountId, AuthService, WorkosAuthenticator, oauth::resource_metadata_header,
+    },
     error::AppError,
 };
 
@@ -27,6 +29,7 @@ pub struct AuthState {
     service: Arc<AuthService>,
     login_throttle: Arc<LoginThrottle>,
     public_base_url: String,
+    workos: Option<Arc<dyn WorkosAuthenticator>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,7 +86,17 @@ impl AuthState {
             service,
             login_throttle: Arc::new(LoginThrottle::default()),
             public_base_url: crate::core::auth::oauth::trim_trailing_slash(&public_base_url.into()),
+            workos: None,
         }
+    }
+
+    pub fn with_workos(mut self, workos: Arc<dyn WorkosAuthenticator>) -> Self {
+        self.workos = Some(workos);
+        self
+    }
+
+    pub fn workos(&self) -> Option<&Arc<dyn WorkosAuthenticator>> {
+        self.workos.as_ref()
     }
 
     pub fn public_base_url(&self) -> &str {
