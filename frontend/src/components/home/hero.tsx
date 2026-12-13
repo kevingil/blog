@@ -267,17 +267,17 @@ export const HeroSection = () => {
 
       gsap.set(name, { opacity: 1 })
       tl = gsap.timeline({ onComplete: finish })
-      // The original hero's letter reveal: tumble in from a blur and settle with a bounce.
+      // A softened version of the original hero's letter reveal.
       tl.fromTo(
         chars,
         {
           opacity: 0,
-          y: 20,
-          rotationZ: () => gsap.utils.random(-45, 45),
-          rotationX: -90,
+          y: 10,
+          rotationZ: () => gsap.utils.random(-12, 12),
+          rotationX: -35,
           transformOrigin: '50% 50% -50px',
-          filter: 'blur(10px)',
-          scale: 0.3,
+          filter: 'blur(6px)',
+          scale: 0.75,
         },
         {
           opacity: 1,
@@ -286,12 +286,12 @@ export const HeroSection = () => {
           rotationX: 0,
           filter: 'blur(0px)',
           scale: 1,
-          duration: 1.2,
-          ease: 'elastic.out(1, 0.5)',
-          stagger: { amount: 0.5, from: 'start' },
+          duration: 1.6,
+          ease: 'elastic.out(1, 0.8)',
+          stagger: { amount: 0.8, from: 'start' },
         },
       )
-        .addLabel('merge', '+=0.8')
+        .addLabel('merge', '-=0.4')
         .to(extras, { width: 0, opacity: 0, duration: 0.8, ease: 'power3.inOut' }, 'merge')
         .to(name, { x: dx, y: dy, scale, duration: 1, ease: 'power3.inOut' }, 'merge+=0.05')
     }
@@ -310,8 +310,8 @@ export const HeroSection = () => {
       <div className="relative h-[26rem]">
         <p className="px-2 pt-10 text-xs tracking-tight text-muted-foreground sm:px-0 lg:pl-[24%] lg:pt-[10rem]">
           <TokenStreamText
-            text="Hi, I'm a Software Engineer in San Francisco"
-            delay={playIntro ? 2.6 : 0.3}
+            text="Hi, I'm Kevin, a software engineer in San Francisco."
+            delay={playIntro ? 3.3 : 0.3}
           />
         </p>
       </div>
