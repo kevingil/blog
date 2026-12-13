@@ -189,10 +189,10 @@ export const HeroSection = () => {
       <div aria-hidden className="h-[26rem]" />
       {playing && (
         <div className="pointer-events-none fixed inset-x-0 top-0 z-[60]" aria-hidden>
-          <div className="mx-auto max-w-7xl px-4 pt-28 sm:px-6 sm:pt-32">
+          <div className="mx-auto max-w-7xl px-4 pt-2 sm:px-6">
             <h1
               ref={nameRef}
-              className="w-fit origin-top-left whitespace-nowrap font-gloria text-5xl leading-tight text-foreground opacity-0 sm:text-7xl"
+              className="w-fit origin-top-left whitespace-nowrap font-gloria text-4xl leading-tight text-foreground opacity-0 sm:text-5xl"
             >
               {NAME_PARTS.map((part, i) =>
                 part.keep ? (
@@ -210,7 +210,7 @@ export const HeroSection = () => {
                 ),
               )}
             </h1>
-            <p ref={taglineRef} className="mt-3 text-base tracking-tight text-muted-foreground opacity-0 sm:text-lg">
+            <p ref={taglineRef} className="mt-1 text-sm tracking-tight text-muted-foreground opacity-0 sm:text-base">
               Software Engineer based in San Francisco
             </p>
           </div>
