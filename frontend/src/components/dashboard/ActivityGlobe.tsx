@@ -1,4 +1,7 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Earth, Minus, Plus } from "lucide-react";
+
+import { cn } from "@/lib/utils";
 import * as THREE from "three";
 
 export type GlobeMark = {
@@ -14,7 +17,6 @@ export type GlobeHop = {
 };
 
 const SIGNAL = 0xf6f1e6;
-const OCEAN = 0x10161e;
 const FOV = 30;
 /** How much empty sky surrounds the whole globe. */
 const FIT_MARGIN = 1.18;
@@ -22,6 +24,96 @@ const FIT_MARGIN = 1.18;
 const CLOSEST = 1.32;
 const SATELLITE_SMALL = "/globe/earth-satellite-2k.jpg";
 const SATELLITE_LARGE = "/globe/earth-satellite-8k.jpg";
+const FALLBACK_MAP = "/globe/earth-dark.jpg";
+
+type EarthUniforms = {
+  map: { value: THREE.Texture | null };
+  hasMap: { value: number };
+  sun: { value: THREE.Vector3 };
+};
+
+/** Where the sun is overhead right now, close enough for a day/night line. */
+function subsolarPoint(now: Date) {
+  const start = Date.UTC(now.getUTCFullYear(), 0, 0);
+  const day = (now.getTime() - start) / 86_400_000;
+  const latitude = -23.44 * Math.cos(((2 * Math.PI) / 365) * (day + 10));
+  const hours = now.getUTCHours() + now.getUTCMinutes() / 60;
+  const longitude = ((((12 - hours) * 15 + 540) % 360) - 180);
+  return { latitude, longitude };
+}
+
+/**
+ * The satellite image, graded to the dashboard: near-black seas, cool grey
+ * land, a faint 15-degree graticule, and the night side dimmed along the
+ * live terminator.
+ */
+function earthMaterial() {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      map: { value: null },
+      hasMap: { value: 0 },
+      sun: { value: new THREE.Vector3(1, 0, 0) },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      varying vec3 vNormal;
+      varying vec3 vViewNormal;
+      void main() {
+        vUv = uv;
+        vNormal = normalize(normal);
+        vViewNormal = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform sampler2D map;
+      uniform float hasMap;
+      uniform vec3 sun;
+      varying vec2 vUv;
+      varying vec3 vNormal;
+      varying vec3 vViewNormal;
+
+      float gridLine(float value, float step) {
+        float cell = abs(fract(value / step - 0.5) - 0.5) * step;
+        float width = fwidth(value) * 0.9;
+        return 1.0 - smoothstep(0.0, width, cell);
+      }
+
+      void main() {
+        vec3 source = hasMap > 0.5 ? texture2D(map, vUv).rgb : vec3(0.0);
+        float lum = dot(source, vec3(0.299, 0.587, 0.114));
+        // Seas are blue-dominant in Blue Marble; land is warmer, ice is bright.
+        float land = max(smoothstep(-0.03, 0.05, source.r - source.b), smoothstep(0.5, 0.75, lum));
+        float depth = clamp(source.b * 2.2, 0.0, 1.0);
+        vec3 sea = mix(vec3(0.02, 0.03, 0.045), vec3(0.05, 0.085, 0.12), depth);
+        vec3 ground = mix(vec3(0.34, 0.38, 0.43), vec3(0.86, 0.88, 0.9), smoothstep(0.08, 0.7, lum));
+        vec3 color = mix(sea, ground, land);
+        // Keep a trace of the real colour so terrain still reads.
+        color = mix(color, source, 0.08);
+
+        // Graticule every 15 degrees, a little brighter on the equator.
+        float lon = vUv.x * 360.0;
+        float lat = vUv.y * 180.0;
+        float grid = max(gridLine(lon, 15.0), gridLine(lat, 15.0));
+        float equator = 1.0 - smoothstep(0.0, fwidth(lat) * 1.2, abs(lat - 90.0));
+        color += vec3(0.55, 0.68, 0.85) * (grid * 0.07 + equator * 0.12);
+
+        // Day and night along the live terminator, with a thin warm edge.
+        float sunlit = dot(normalize(vNormal), normalize(sun));
+        float day = smoothstep(-0.12, 0.18, sunlit);
+        color *= mix(0.42, 1.0, day);
+        color += vec3(0.96, 0.82, 0.6) * (1.0 - smoothstep(0.0, 0.07, abs(sunlit))) * 0.05;
+
+        // Cool rim toward the limb.
+        float rim = pow(1.0 - max(dot(normalize(vViewNormal), vec3(0.0, 0.0, 1.0)), 0.0), 2.6);
+        color += vec3(0.42, 0.6, 0.9) * rim * 0.18;
+
+        gl_FragColor = vec4(color, 1.0);
+        #include <colorspace_fragment>
+      }
+    `,
+  });
+}
 
 /** A thin blue rim, brightest at the edge, like the real atmosphere from orbit. */
 function atmosphere() {
@@ -56,37 +148,6 @@ function latLng(lat: number, lng: number, radius: number) {
     radius * Math.cos(phi),
     radius * Math.sin(phi) * Math.sin(theta),
   );
-}
-
-function tintEarth(image: HTMLImageElement) {
-  const canvas = document.createElement("canvas");
-  canvas.width = image.width;
-  canvas.height = image.height;
-  const context = canvas.getContext("2d");
-  if (!context) return new THREE.CanvasTexture(canvas);
-  context.drawImage(image, 0, 0);
-  const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
-  const data = pixels.data;
-  for (let index = 0; index < data.length; index += 4) {
-    const shade = data[index];
-    if (shade > 78) {
-      data[index] = 246;
-      data[index + 1] = 241;
-      data[index + 2] = 230;
-    } else if (shade < 18) {
-      data[index] = 154;
-      data[index + 1] = 175;
-      data[index + 2] = 198;
-    } else {
-      data[index] = 16;
-      data[index + 1] = 22;
-      data[index + 2] = 30;
-    }
-  }
-  context.putImageData(pixels, 0, 0);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
 }
 
 function hopCurve(from: GlobeHop["from"], to: GlobeHop["to"]) {
@@ -131,45 +192,42 @@ export function ActivityGlobe({
     world.rotation.y = 0.35;
     scene.add(world);
 
-    const surface = new THREE.MeshPhongMaterial({
-      color: OCEAN,
-      shininess: 6,
-      specular: new THREE.Color(0x1b2633),
-    });
+    const surface = earthMaterial();
+    const uniforms = surface.uniforms as EarthUniforms;
     world.add(new THREE.Mesh(new THREE.SphereGeometry(1, 128, 128), surface));
     world.add(atmosphere());
 
-    // NASA Blue Marble imagery, served from our own origin. A small copy
-    // paints first; the sharp one follows on screens that can use it. If the
-    // imagery is missing, fall back to the tinted outline map.
+    // NASA Blue Marble imagery, served from our own origin and graded in the
+    // shader to the dashboard's palette. A small copy paints first; the sharp
+    // one follows on screens that can use it. If the imagery is missing, the
+    // old outline map stands in.
     const anisotropy = renderer.capabilities.getMaxAnisotropy();
+    let disposed = false;
     const adopt = (texture: THREE.Texture) => {
+      if (disposed) return texture.dispose();
       texture.colorSpace = THREE.SRGBColorSpace;
       texture.anisotropy = anisotropy;
-      surface.map?.dispose();
-      surface.map = texture;
-      surface.color.set(0xffffff);
-      surface.needsUpdate = true;
+      uniforms.map.value?.dispose();
+      uniforms.map.value = texture;
+      uniforms.hasMap.value = 1;
     };
-    let disposed = false;
     const loader = new THREE.TextureLoader();
     loader.load(
       SATELLITE_SMALL,
       (texture) => {
-        if (disposed) return texture.dispose();
         adopt(texture);
-        if (window.innerWidth < 720) return;
-        loader.load(SATELLITE_LARGE, (sharp) => (disposed ? sharp.dispose() : adopt(sharp)));
+        if (window.innerWidth >= 720) loader.load(SATELLITE_LARGE, adopt);
       },
       undefined,
-      () => {
-        const earth = new Image();
-        earth.onload = () => {
-          if (!disposed) adopt(tintEarth(earth));
-        };
-        earth.src = "/globe/earth-dark.jpg";
-      },
+      () => loader.load(FALLBACK_MAP, adopt),
     );
+
+    const placeSun = () => {
+      const { latitude, longitude } = subsolarPoint(new Date());
+      uniforms.sun.value.copy(latLng(latitude, longitude, 1).normalize());
+    };
+    placeSun();
+    const sunTimer = window.setInterval(placeSun, 60_000);
 
     const lights = new THREE.Group();
     const arcs = new THREE.Group();
@@ -185,11 +243,6 @@ export function ActivityGlobe({
     spark.visible = false;
     world.add(spark);
     sparkRef.current = spark;
-
-    scene.add(new THREE.AmbientLight(0xdfe7f2, 1.35));
-    const sun = new THREE.DirectionalLight(0xfff8ee, 1.6);
-    sun.position.set(-3, 2, 4);
-    scene.add(sun);
 
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     let frame = 0;
@@ -319,8 +372,10 @@ export function ActivityGlobe({
       mount.removeEventListener("wheel", onWheel);
       mount.removeEventListener("dblclick", onDoubleClick);
       disposed = true;
+      window.clearInterval(sunTimer);
       zoomRef.current = null;
-      surface.map?.dispose();
+      uniforms.map.value?.dispose();
+      surface.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === mount) mount.removeChild(renderer.domElement);
     };
@@ -389,28 +444,56 @@ export function ActivityGlobe({
         aria-label={label}
         className="absolute inset-0 cursor-grab touch-none active:cursor-grabbing"
       />
-      <div className="absolute bottom-3 right-3 z-10 flex border border-border/60 bg-[#070b10]/75 text-sm backdrop-blur-sm">
+      <Hud />
+      <div className="absolute bottom-3 right-3 z-10 flex flex-col border border-border/60 bg-[#070b10]/75 backdrop-blur-sm">
         {[
-          { step: 0.25, label: "+", name: "Zoom in" },
-          { step: -0.25, label: "\u2212", name: "Zoom out" },
-          { step: 0, label: "Whole globe", name: "Show the whole globe" },
-        ].map((button, index) => (
+          { step: 0.25, Icon: Plus, name: "Zoom in" },
+          { step: -0.25, Icon: Minus, name: "Zoom out" },
+          { step: 0, Icon: Earth, name: "Show the whole globe" },
+        ].map(({ step, Icon, name }, index) => (
           <button
-            key={button.name}
+            key={name}
             type="button"
-            aria-label={button.name}
-            title={button.name}
-            onClick={() => zoomRef.current?.(button.step)}
-            className={
-              (index > 0 ? "border-l border-border/60 " : "") +
-              (button.step === 0 ? "px-2.5 text-xs " : "w-8 ") +
-              "h-8 text-muted-foreground hover:bg-white/5 hover:text-foreground"
-            }
+            aria-label={name}
+            title={name}
+            onClick={() => zoomRef.current?.(step)}
+            className={cn(
+              "grid size-8 place-items-center text-muted-foreground hover:bg-white/5 hover:text-foreground",
+              index > 0 && "border-t border-border/60",
+            )}
           >
-            {button.label}
+            <Icon className="size-3.5" strokeWidth={1.75} />
           </button>
         ))}
       </div>
     </>
+  );
+}
+
+function utcClock(now: Date) {
+  return now.toISOString().slice(11, 19);
+}
+
+/** Operations-room framing: corner brackets, a live tag and a UTC clock. */
+function Hud() {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const corner = "absolute size-3 border-[#f6f1e6]/35";
+  return (
+    <div aria-hidden className="pointer-events-none absolute inset-3 z-[5] font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
+      <span className={cn(corner, "left-0 top-0 border-l border-t")} />
+      <span className={cn(corner, "right-0 top-0 border-r border-t")} />
+      <span className={cn(corner, "bottom-0 left-0 border-b border-l")} />
+      <span className={cn(corner, "bottom-0 right-0 border-b border-r")} />
+      <div className="absolute left-5 top-1.5 flex items-center gap-2">
+        <span className="size-1.5 animate-pulse rounded-full bg-[#f6f1e6]" />
+        Live
+      </div>
+      <div className="absolute right-5 top-1.5 tabular-nums">{utcClock(now)} UTC</div>
+      <div className="absolute bottom-1.5 left-5">Day / night: live</div>
+    </div>
   );
 }
