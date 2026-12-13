@@ -1,6 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { gsap } from 'gsap'
 import { atom, useSetAtom } from 'jotai'
+import { TextPlugin } from 'gsap/TextPlugin'
+
+gsap.registerPlugin(TextPlugin)
 
 /** True while the home intro is playing; the navbar hides its logo until the name lands there. */
 export const heroIntroActiveAtom = atom(false)
@@ -82,6 +85,187 @@ function FloatingParticles() {
   return <div ref={containerRef} className="fixed inset-0 pointer-events-none z-0" />
 }
 
+// Sequential animation component that applies typewriter then glitch
+function SequentialAnimatedText({ 
+  text, 
+  className = "",
+  delay = 0
+}: { 
+  text: string
+  className?: string
+  delay?: number
+}) {
+  const textRef = useRef<HTMLSpanElement>(null)
+  const containerRef = useRef<HTMLDivElement>(null)
+  const isAnimationComplete = useRef(false)
+
+  useEffect(() => {
+    const element = textRef.current
+    const container = containerRef.current
+    if (!element || !container) return
+
+    // Check for reduced motion preference
+    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    
+    if (prefersReducedMotion) {
+      gsap.set(element, { opacity: 1 })
+      element.textContent = text
+      return
+    }
+
+    // Create master timeline for sequential animations
+    const tl = gsap.timeline({ delay })
+
+    // Phase 1: Typewriter animation
+    const cursor = document.createElement('span')
+    cursor.textContent = '|'
+    cursor.style.animation = 'blink 1s infinite'
+    
+    element.innerHTML = ''
+    element.appendChild(cursor)
+
+    tl.to({}, { duration: 0.5 }) // Initial pause
+      .to(element, {
+        text: {
+          value: text,
+          delimiter: ""
+        },
+        duration: text.length * 0.01, // Same speed as before
+        ease: "none",
+        onUpdate: () => {
+          // Add natural typing variations
+          if (Math.random() < 0.1) {
+            tl.pause()
+            setTimeout(() => tl.resume(), Math.random() * 100 + 50)
+          }
+        }
+      })
+      .to(cursor, {
+        opacity: 0,
+        duration: 0.3,
+        delay: 0.5 // Shorter delay before glitch
+      })
+      // Phase 2: Glitch animation
+      .call(() => {
+        // Remove cursor and set up for glitch
+        cursor.remove()
+        element.textContent = text
+      })
+      .to(element, {
+        duration: 0.1,
+        repeat: 8,
+        yoyo: true,
+        ease: "power2.inOut",
+        textShadow: "2px 0 #ff0000, -2px 0 #00ff00",
+        filter: "blur(1px)",
+        onUpdate: function() {
+          if (Math.random() < 0.5) {
+            const glitchChars = "!@#$%^&*(){}[]|\\:;<>?/~`"
+            let glitchText = ""
+            for (let i = 0; i < text.length; i++) {
+              glitchText += Math.random() < 0.1 
+                ? glitchChars[Math.floor(Math.random() * glitchChars.length)]
+                : text[i]
+            }
+            element.textContent = glitchText
+          }
+        }
+      })
+      .to(element, {
+        textShadow: "none",
+        filter: "blur(0px)",
+        duration: 0.2,
+        onComplete: () => {
+          element.textContent = text
+          isAnimationComplete.current = true
+          
+          // Add hover glitch functionality after animation completes
+          const addGlitchHover = () => {
+            if (!isAnimationComplete.current) return
+            
+            const originalText = text
+            let glitchTimeline: gsap.core.Timeline | null = null
+            
+            const startGlitch = () => {
+              if (glitchTimeline) glitchTimeline.kill()
+              
+              glitchTimeline = gsap.timeline()
+              glitchTimeline.to(element, {
+                duration: 0.05,
+                repeat: 12,
+                yoyo: true,
+                ease: "power2.inOut",
+                textShadow: "2px 0 #ff0000, -2px 0 #00ff00",
+                filter: "blur(1px)",
+                onUpdate: function() {
+                  if (Math.random() < 0.7) {
+                    const glitchChars = "!@#$%^&*(){}[]|\\:;<>?/~`"
+                    let glitchText = ""
+                    for (let i = 0; i < originalText.length; i++) {
+                      glitchText += Math.random() < 0.15 
+                        ? glitchChars[Math.floor(Math.random() * glitchChars.length)]
+                        : originalText[i]
+                    }
+                    element.textContent = glitchText
+                  }
+                }
+              })
+              .to(element, {
+                textShadow: "none",
+                filter: "blur(0px)",
+                duration: 0.1,
+                onComplete: () => {
+                  element.textContent = originalText
+                }
+              })
+            }
+            
+            const stopGlitch = () => {
+              if (glitchTimeline) {
+                glitchTimeline.kill()
+                gsap.set(element, {
+                  textShadow: "none",
+                  filter: "blur(0px)"
+                })
+                element.textContent = originalText
+              }
+            }
+            
+            element.addEventListener('mouseenter', startGlitch)
+            element.addEventListener('mouseleave', stopGlitch)
+            
+            // Store cleanup function
+            ;(element as any)._glitchCleanup = () => {
+              element.removeEventListener('mouseenter', startGlitch)
+              element.removeEventListener('mouseleave', stopGlitch)
+              if (glitchTimeline) glitchTimeline.kill()
+            }
+          }
+          
+          addGlitchHover()
+        }
+      })
+
+    // Cleanup function
+    return () => {
+      tl.kill()
+      if (element) {
+        // Clean up glitch hover if it exists
+        if ((element as any)._glitchCleanup) {
+          (element as any)._glitchCleanup()
+        }
+        gsap.set(element, { clearProps: "all" })
+      }
+    }
+  }, [text, delay])
+
+  return (
+    <div ref={containerRef} className="inline-block">
+      <span ref={textRef} className={`${className} cursor-pointer`} />
+    </div>
+  )
+}
+
 function shouldPlayIntro() {
   if (typeof window === 'undefined') return false
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false
@@ -93,29 +277,27 @@ function shouldPlayIntro() {
 }
 
 /**
- * Home intro: "Kevin Gil" animates in with the tagline, then shrinks and
- * collapses into the KG logo in the navbar while the tagline slides away.
+ * Home intro: "Kevin Gil" animates in at the logo's spot, then collapses into
+ * the KG logo. The tagline types in beside the galaxy and glitches.
  * Plays once per browser session and never with reduced motion.
  */
 export const HeroSection = () => {
   const setIntroActive = useSetAtom(heroIntroActiveAtom)
-  const [playing, setPlaying] = useState(false)
+  const [playIntro] = useState(shouldPlayIntro)
+  const [playing, setPlaying] = useState(playIntro)
   const nameRef = useRef<HTMLHeadingElement>(null)
-  const taglineRef = useRef<HTMLParagraphElement>(null)
 
-  // Decide before paint so the navbar logo never flashes in first.
+  // Hide the navbar logo before paint so it never flashes in first.
   useLayoutEffect(() => {
-    if (!shouldPlayIntro()) return
-    setPlaying(true)
+    if (!playIntro) return
     setIntroActive(true)
     return () => setIntroActive(false)
-  }, [setIntroActive])
+  }, [playIntro, setIntroActive])
 
   useEffect(() => {
     if (!playing) return
     const name = nameRef.current
-    const tagline = taglineRef.current
-    if (!name || !tagline) return
+    if (!name) return
 
     let cancelled = false
     let tl: gsap.core.Timeline | null = null
@@ -168,9 +350,7 @@ export const HeroSection = () => {
         ease: 'power3.out',
         stagger: 0.05,
       })
-        .fromTo(tagline, { opacity: 0, y: 12 }, { opacity: 1, y: 0, duration: 0.6, ease: 'power2.out' }, '-=0.4')
-        .addLabel('merge', '+=1.1')
-        .to(tagline, { opacity: 0, y: -16, filter: 'blur(4px)', duration: 0.5, ease: 'power2.in' }, 'merge')
+        .addLabel('merge', '+=0.8')
         .to(extras, { width: 0, opacity: 0, duration: 0.8, ease: 'power3.inOut' }, 'merge')
         .to(name, { x: dx, y: dy, scale, duration: 1, ease: 'power3.inOut' }, 'merge+=0.05')
     }
@@ -185,14 +365,21 @@ export const HeroSection = () => {
   return (
     <>
       <FloatingParticles />
-      {/* Keeps room above the articles for the galaxy. */}
-      <div aria-hidden className="h-[26rem]" />
+      {/* Keeps room above the articles for the galaxy; the tagline sits left of it. */}
+      <div className="relative h-[26rem]">
+        <p className="px-2 pt-10 text-sm tracking-tight text-muted-foreground sm:px-0 lg:pt-[16rem]">
+          <SequentialAnimatedText
+            text="Software Engineer based in San Francisco"
+            delay={playIntro ? 2 : 0.3}
+          />
+        </p>
+      </div>
       {playing && (
         <div className="pointer-events-none fixed inset-x-0 top-0 z-[60]" aria-hidden>
           <div className="mx-auto max-w-7xl px-4 pt-2 sm:px-6">
             <h1
               ref={nameRef}
-              className="w-fit origin-top-left whitespace-nowrap font-gloria text-4xl leading-tight text-foreground opacity-0 sm:text-5xl"
+              className="w-fit origin-top-left whitespace-nowrap font-gloria text-3xl leading-tight text-foreground opacity-0 sm:text-4xl"
             >
               {NAME_PARTS.map((part, i) =>
                 part.keep ? (
@@ -210,13 +397,10 @@ export const HeroSection = () => {
                 ),
               )}
             </h1>
-            <p ref={taglineRef} className="mt-1 text-sm tracking-tight text-muted-foreground opacity-0 sm:text-base">
-              Software Engineer based in San Francisco
-            </p>
           </div>
         </div>
       )}
-      <h1 className="sr-only">Kevin Gil, Software Engineer based in San Francisco</h1>
+      <h1 className="sr-only">Kevin Gil</h1>
     </>
   )
 }
