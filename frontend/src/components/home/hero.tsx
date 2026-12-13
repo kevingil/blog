@@ -6,7 +6,9 @@ import { atom, useSetAtom } from 'jotai'
 /** True while the home intro is playing; the navbar hides its logo until the name lands there. */
 export const heroIntroActiveAtom = atom(false)
 
-const PLAYED_KEY = 'kg-intro-played'
+// Set once the intro has played, so moving between pages doesn't replay it.
+// A full page load (including a reload) starts fresh and plays it again.
+let introPlayed = false
 const LOGO_SELECTOR = '#site-logo > span'
 
 // "Kevin Gil": K and G stay and become the logo; the rest collapses away.
@@ -193,18 +195,14 @@ function TokenStreamText({ text, className = '', delay = 0 }: { text: string; cl
 
 function shouldPlayIntro() {
   if (typeof window === 'undefined') return false
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false
-  try {
-    return sessionStorage.getItem(PLAYED_KEY) !== '1'
-  } catch {
-    return true
-  }
+  if (introPlayed) return false
+  return !window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
 /**
  * Home intro: "Kevin Gil" animates in at the logo's spot, then collapses into
  * the KG logo. The tagline streams in beside the galaxy like model output.
- * Plays once per browser session and never with reduced motion.
+ * Plays once per page load and never with reduced motion.
  */
 export const HeroSection = () => {
   const setIntroActive = useSetAtom(heroIntroActiveAtom)
@@ -228,11 +226,7 @@ export const HeroSection = () => {
     let tl: gsap.core.Timeline | null = null
 
     const finish = () => {
-      try {
-        sessionStorage.setItem(PLAYED_KEY, '1')
-      } catch {
-        // Private mode: the intro just plays again next time.
-      }
+      introPlayed = true
       setIntroActive(false)
       setPlaying(false)
     }
@@ -246,7 +240,14 @@ export const HeroSection = () => {
       }
       if (cancelled) return
 
-      const logo = document.querySelector<HTMLElement>(LOGO_SELECTOR)
+      // The navbar fills in its logo text after mount; give it a few frames.
+      let logo: HTMLElement | null = null
+      for (let i = 0; i < 30 && !cancelled; i++) {
+        logo = document.querySelector<HTMLElement>(LOGO_SELECTOR)
+        if (logo?.textContent) break
+        await new Promise((resolve) => requestAnimationFrame(resolve))
+      }
+      if (cancelled) return
       const chars = Array.from(name.querySelectorAll<HTMLElement>('[data-char]'))
       const extras = Array.from(name.querySelectorAll<HTMLElement>('[data-collapse]'))
       if (!logo) {
