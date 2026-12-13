@@ -367,7 +367,7 @@ export const HeroSection = () => {
       <FloatingParticles />
       {/* Keeps room above the articles for the galaxy; the tagline sits left of it. */}
       <div className="relative h-[26rem]">
-        <p className="px-2 pt-10 text-sm tracking-tight text-muted-foreground sm:px-0 lg:pt-[16rem]">
+        <p className="px-2 pt-10 text-sm tracking-tight text-muted-foreground sm:px-0 lg:pl-[24%] lg:pt-[10rem]">
           <SequentialAnimatedText
             text="Software Engineer based in San Francisco"
             delay={playIntro ? 2 : 0.3}
@@ -376,10 +376,10 @@ export const HeroSection = () => {
       </div>
       {playing && (
         <div className="pointer-events-none fixed inset-x-0 top-0 z-[60]" aria-hidden>
-          <div className="mx-auto max-w-7xl px-4 pt-2 sm:px-6">
+          <div className="mx-auto max-w-7xl px-4 py-3 sm:px-6">
             <h1
               ref={nameRef}
-              className="w-fit origin-top-left whitespace-nowrap font-gloria text-3xl leading-tight text-foreground opacity-0 sm:text-4xl"
+              className="w-fit origin-top-left whitespace-nowrap font-gloria text-2xl font-bold text-foreground opacity-0"
             >
               {NAME_PARTS.map((part, i) =>
                 part.keep ? (
