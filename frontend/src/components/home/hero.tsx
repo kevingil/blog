@@ -254,16 +254,20 @@ export const HeroSection = () => {
         return
       }
 
-      // Measure where "KG" will sit once the extra letters are gone (FLIP).
-      const widths = extras.map((el) => el.getBoundingClientRect().width)
-      gsap.set(extras, { width: 0 })
-      const collapsed = name.getBoundingClientRect()
-      gsap.set(extras, { width: (i: number) => widths[i] })
-      const target = logo.getBoundingClientRect()
-      const scale =
-        parseFloat(getComputedStyle(logo).fontSize) / parseFloat(getComputedStyle(name).fontSize)
-      const dx = target.left - collapsed.left
-      const dy = target.top + target.height / 2 - (collapsed.top + (collapsed.height * scale) / 2)
+      // Line the name's first glyph up with the logo's first glyph so the
+      // collapse only removes letters and nothing shifts. Text ranges give the
+      // glyphs' content boxes, which match exactly for the same font and size.
+      const glyphRect = (el: Element) => {
+        const node = Array.from(el.childNodes).find((child) => child.nodeType === Node.TEXT_NODE && child.textContent)
+        if (!node) return el.getBoundingClientRect()
+        const range = document.createRange()
+        range.setStart(node, 0)
+        range.setEnd(node, 1)
+        return range.getBoundingClientRect()
+      }
+      const from = glyphRect(chars[0])
+      const to = glyphRect(logo)
+      gsap.set(name, { x: to.left - from.left, y: to.top - from.top })
 
       gsap.set(name, { opacity: 1 })
       tl = gsap.timeline({ onComplete: finish })
@@ -272,26 +276,20 @@ export const HeroSection = () => {
         chars,
         {
           opacity: 0,
-          y: 3,
           rotationZ: () => gsap.utils.random(-10, 10),
-          rotationX: -15,
-          transformOrigin: '50% 50% -50px',
           filter: 'blur(6px)',
         },
         {
           opacity: 1,
-          y: 0,
           rotationZ: 0,
-          rotationX: 0,
           filter: 'blur(0px)',
-          duration: 1.6,
-          ease: 'elastic.out(1, 0.8)',
-          stagger: { amount: 0.8, from: 'start' },
+          duration: 1.1,
+          ease: 'power2.out',
+          stagger: { amount: 0.6, from: 'start' },
         },
       )
-        .addLabel('merge', '-=0.4')
+        .addLabel('merge', '+=0.3')
         .to(extras, { width: 0, opacity: 0, duration: 0.8, ease: 'power3.inOut' }, 'merge')
-        .to(name, { x: dx, y: dy, scale, duration: 1, ease: 'power3.inOut' }, 'merge+=0.05')
     }
 
     run()
@@ -309,7 +307,7 @@ export const HeroSection = () => {
         <p className="px-2 pt-10 text-xs tracking-tight text-muted-foreground sm:px-0 lg:pl-[24%] lg:pt-[10rem]">
           <TokenStreamText
             text="Hi, I'm Kevin, a software engineer in San Francisco."
-            delay={playIntro ? 3.3 : 0.3}
+            delay={playIntro ? 2.8 : 0.3}
           />
         </p>
       </div>
