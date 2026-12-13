@@ -276,19 +276,24 @@ export const HeroSection = () => {
         chars,
         {
           opacity: 0,
+          y: 3,
           rotationZ: () => gsap.utils.random(-10, 10),
+          rotationX: -15,
+          transformOrigin: '50% 50% -50px',
           filter: 'blur(6px)',
         },
         {
           opacity: 1,
+          y: 0,
           rotationZ: 0,
+          rotationX: 0,
           filter: 'blur(0px)',
-          duration: 1.1,
-          ease: 'power2.out',
+          duration: 1.3,
+          ease: 'elastic.out(1, 0.8)',
           stagger: { amount: 0.6, from: 'start' },
         },
       )
-        .addLabel('merge', '+=0.3')
+        .addLabel('merge', '-=0.2')
         .to(extras, { width: 0, opacity: 0, duration: 0.8, ease: 'power3.inOut' }, 'merge')
     }
 
