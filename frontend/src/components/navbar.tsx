@@ -18,6 +18,7 @@ import { useAtomValue } from 'jotai';
 import { isAuthenticatedAtom } from '@/services/auth/auth';
 import { cn } from "@/lib/utils";
 import { UserMenu } from './user-menu';
+import { heroIntroActiveAtom } from './home/hero';
 
 function GlitchText({
   text,
@@ -122,7 +123,6 @@ interface RouteProps {
 
 const routeList: RouteProps[] = [
   { href: "/blog", label: "Blog" },
-  { href: "/projects", label: "Projects" },
   { href: "/about", label: "About" },
 ];
 
@@ -131,6 +131,7 @@ export const Navbar = () => {
   const [scrollY, setScrollY] = useState(0);
   const [mounted, setMounted] = useState(false);
   const isAuthenticated = useAtomValue(isAuthenticatedAtom);
+  const introActive = useAtomValue(heroIntroActiveAtom);
 
   useEffect(() => {
     const timer = setTimeout(() => setMounted(true), 100);
@@ -169,8 +170,12 @@ export const Navbar = () => {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between">
         {/* Logo */}
         <Link
+          id="site-logo"
           to="/"
-          className="flex items-center px-2 py-1.5 -mx-2 rounded-lg hover:bg-accent transition-colors"
+          className={cn(
+            "flex items-center px-2 py-1.5 -mx-2 rounded-lg hover:bg-accent transition-colors",
+            introActive && "opacity-0",
+          )}
         >
           <GlitchText
             text="KG"
