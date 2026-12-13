@@ -177,6 +177,36 @@ impl DieselStatsRepository {
         .map_err(AppError::database)
     }
 
+    /// Marks a browser as belonging to a signed-in account. Its visits stay
+    /// stored but leave every count.
+    pub async fn mark_staff(&self, id: Uuid) -> Result<(), AppError> {
+        let mut connection = self.connection().await?;
+        diesel::sql_query(
+            r#"
+            INSERT INTO visitor (id, first_seen, last_seen, staff)
+            VALUES ($1, NOW(), NOW(), true)
+            ON CONFLICT (id) DO UPDATE SET staff = true
+            "#,
+        )
+        .bind::<SqlUuid, _>(id)
+        .execute(&mut connection)
+        .await
+        .map(|_| ())
+        .map_err(AppError::database)
+    }
+
+    pub async fn is_staff(&self, id: Uuid) -> Result<bool, AppError> {
+        let mut connection = self.connection().await?;
+        let row = diesel::sql_query(
+            "SELECT EXISTS (SELECT 1 FROM visitor WHERE id = $1 AND staff) AS staff",
+        )
+        .bind::<SqlUuid, _>(id)
+        .get_result::<StaffRow>(&mut connection)
+        .await
+        .map_err(AppError::database)?;
+        Ok(row.staff)
+    }
+
     pub async fn places(&self) -> Result<Vec<VisitorPlaceRow>, AppError> {
         let mut connection = self.connection().await?;
         let rows = diesel::sql_query(
@@ -188,7 +218,7 @@ impl DieselStatsRepository {
                 COUNT(*)::bigint AS visitors,
                 MAX(last_seen) AS last_seen,
                 BOOL_OR(last_seen > NOW() - INTERVAL '15 minutes') AS live
-            FROM visitor
+            FROM counted_visitor
             WHERE latitude IS NOT NULL AND longitude IS NOT NULL AND place IS NOT NULL
             GROUP BY latitude, longitude, place
             ORDER BY MAX(last_seen) DESC
@@ -260,7 +290,7 @@ impl DieselStatsRepository {
             SELECT
                 COUNT(DISTINCT visitor_id) FILTER (WHERE seen_at > NOW() - INTERVAL '15 minutes')::bigint AS active,
                 COUNT(*) FILTER (WHERE seen_at >= date_trunc('day', NOW()))::bigint AS opened_today
-            FROM reader_event
+            FROM counted_event
             "#,
         )
         .get_result::<ActivityCount>(&mut connection)
@@ -270,7 +300,7 @@ impl DieselStatsRepository {
             r#"
             SELECT seen_at, path, latitude, longitude, place, title,
                    (seen_at > NOW() - INTERVAL '15 minutes') AS live
-            FROM reader_event
+            FROM counted_event
             ORDER BY seen_at DESC
             LIMIT 40
             "#,
@@ -300,19 +330,19 @@ impl DieselStatsRepository {
         let summary = diesel::sql_query(
             r#"
             SELECT
-                (SELECT COUNT(DISTINCT visitor_id) FROM reader_event WHERE seen_at > NOW() - INTERVAL '15 minutes')::bigint AS active,
-                (SELECT COUNT(*) FROM reader_event WHERE seen_at >= date_trunc('day', NOW()))::bigint AS opens_today,
-                (SELECT COUNT(*) FROM reader_event WHERE seen_at >= date_trunc('day', NOW()) - INTERVAL '1 day' AND seen_at < date_trunc('day', NOW()))::bigint AS opens_yesterday,
-                (SELECT COUNT(DISTINCT visitor_id) FROM reader_event WHERE seen_at >= date_trunc('day', NOW()))::bigint AS readers_today,
-                (SELECT COUNT(DISTINCT visitor_id) FROM reader_event WHERE seen_at >= date_trunc('day', NOW()) - INTERVAL '1 day' AND seen_at < date_trunc('day', NOW()))::bigint AS readers_yesterday,
-                (SELECT COUNT(*) FROM visitor WHERE first_seen >= date_trunc('day', NOW()))::bigint AS new_today,
-                (SELECT COUNT(*) FROM visitor WHERE first_seen >= date_trunc('day', NOW()) - INTERVAL '1 day' AND first_seen < date_trunc('day', NOW()))::bigint AS new_yesterday,
-                (SELECT COUNT(DISTINCT e.visitor_id) FROM reader_event e JOIN visitor v ON v.id = e.visitor_id WHERE e.seen_at >= date_trunc('day', NOW()) AND v.first_seen < date_trunc('day', NOW()))::bigint AS returning_today,
+                (SELECT COUNT(DISTINCT visitor_id) FROM counted_event WHERE seen_at > NOW() - INTERVAL '15 minutes')::bigint AS active,
+                (SELECT COUNT(*) FROM counted_event WHERE seen_at >= date_trunc('day', NOW()))::bigint AS opens_today,
+                (SELECT COUNT(*) FROM counted_event WHERE seen_at >= date_trunc('day', NOW()) - INTERVAL '1 day' AND seen_at < date_trunc('day', NOW()))::bigint AS opens_yesterday,
+                (SELECT COUNT(DISTINCT visitor_id) FROM counted_event WHERE seen_at >= date_trunc('day', NOW()))::bigint AS readers_today,
+                (SELECT COUNT(DISTINCT visitor_id) FROM counted_event WHERE seen_at >= date_trunc('day', NOW()) - INTERVAL '1 day' AND seen_at < date_trunc('day', NOW()))::bigint AS readers_yesterday,
+                (SELECT COUNT(*) FROM counted_visitor WHERE first_seen >= date_trunc('day', NOW()))::bigint AS new_today,
+                (SELECT COUNT(*) FROM counted_visitor WHERE first_seen >= date_trunc('day', NOW()) - INTERVAL '1 day' AND first_seen < date_trunc('day', NOW()))::bigint AS new_yesterday,
+                (SELECT COUNT(DISTINCT e.visitor_id) FROM counted_event e JOIN counted_visitor v ON v.id = e.visitor_id WHERE e.seen_at >= date_trunc('day', NOW()) AND v.first_seen < date_trunc('day', NOW()))::bigint AS returning_today,
                 (SELECT COALESCE(SUM(views), 0) FROM article_view_day WHERE day = CURRENT_DATE)::bigint AS views_today,
                 (SELECT COALESCE(SUM(views), 0) FROM article_view_day WHERE day = CURRENT_DATE - 1)::bigint AS views_yesterday,
                 (SELECT COALESCE(SUM(views), 0) FROM article_view_day WHERE day = CURRENT_DATE AND source = 'first_party')::bigint AS views_site,
                 (SELECT COALESCE(SUM(views), 0) FROM article_view_day WHERE day = CURRENT_DATE AND source = 'google_analytics')::bigint AS views_analytics,
-                (SELECT COUNT(*) FROM visitor)::bigint AS readers
+                (SELECT COUNT(*) FROM counted_visitor)::bigint AS readers
             "#,
         )
         .get_result::<SummaryQuery>(&mut connection)
@@ -323,7 +353,7 @@ impl DieselStatsRepository {
             SELECT date_trunc('hour', seen_at) AS at,
                    COUNT(*)::bigint AS opens,
                    COUNT(DISTINCT visitor_id)::bigint AS readers
-            FROM reader_event
+            FROM counted_event
             WHERE seen_at >= NOW() - INTERVAL '24 hours'
             GROUP BY 1
             ORDER BY 1
@@ -337,7 +367,7 @@ impl DieselStatsRepository {
             SELECT (seen_at AT TIME ZONE 'UTC')::date AS day,
                    COUNT(*)::bigint AS opens,
                    COUNT(DISTINCT visitor_id)::bigint AS readers
-            FROM reader_event
+            FROM counted_event
             WHERE seen_at >= NOW() - INTERVAL '14 days'
             GROUP BY 1
             ORDER BY 1
@@ -352,7 +382,7 @@ impl DieselStatsRepository {
                    path,
                    COUNT(*)::bigint AS opens,
                    COUNT(DISTINCT visitor_id)::bigint AS readers
-            FROM reader_event
+            FROM counted_event
             WHERE seen_at >= date_trunc('day', NOW())
             GROUP BY 1, 2
             ORDER BY opens DESC, readers DESC
@@ -390,7 +420,7 @@ impl DieselStatsRepository {
                    COUNT(*)::bigint AS opens,
                    COUNT(DISTINCT visitor_id)::bigint AS readers,
                    BOOL_OR(seen_at > NOW() - INTERVAL '15 minutes') AS live
-            FROM reader_event
+            FROM counted_event
             WHERE place IS NOT NULL AND latitude IS NOT NULL AND longitude IS NOT NULL
               AND seen_at >= NOW() - INTERVAL '14 days'
             GROUP BY place
@@ -406,7 +436,7 @@ impl DieselStatsRepository {
             r#"
             SELECT COALESCE(NULLIF(referrer, ''), 'Direct') AS name,
                    COUNT(*)::bigint AS opens
-            FROM reader_event
+            FROM counted_event
             WHERE seen_at >= date_trunc('day', NOW())
             GROUP BY 1
             ORDER BY opens DESC
@@ -419,7 +449,7 @@ impl DieselStatsRepository {
             r#"
             SELECT COALESCE(NULLIF(screen, ''), 'Unknown') AS name,
                    COUNT(*)::bigint AS opens
-            FROM reader_event
+            FROM counted_event
             WHERE seen_at >= date_trunc('day', NOW())
             GROUP BY 1
             ORDER BY opens DESC
@@ -431,7 +461,7 @@ impl DieselStatsRepository {
             r#"
             SELECT seen_at, path, latitude, longitude, place, title,
                    (seen_at > NOW() - INTERVAL '15 minutes') AS live
-            FROM reader_event
+            FROM counted_event
             ORDER BY seen_at DESC
             LIMIT 12
             "#,
@@ -573,7 +603,7 @@ impl DieselStatsRepository {
         let row = diesel::sql_query(
             r#"
             SELECT
-                (SELECT COUNT(*)::bigint FROM visitor) AS visitors,
+                (SELECT COUNT(*)::bigint FROM counted_visitor) AS visitors,
                 (SELECT COALESCE(SUM(views), 0)::bigint FROM article_view_day) AS views
             "#,
         )
@@ -646,7 +676,7 @@ impl DieselStatsRepository {
         offset: i64,
     ) -> Result<(Vec<VisitorSummaryRow>, i64), AppError> {
         let mut connection = self.connection().await?;
-        let total = diesel::sql_query("SELECT COUNT(*)::bigint AS total FROM visitor")
+        let total = diesel::sql_query("SELECT COUNT(*)::bigint AS total FROM counted_visitor")
             .get_result::<TotalCount>(&mut connection)
             .await
             .map_err(AppError::database)?
@@ -663,8 +693,8 @@ impl DieselStatsRepository {
                 v.place,
                 COUNT(e.id)::bigint AS visits,
                 COUNT(DISTINCT (e.seen_at AT TIME ZONE 'UTC')::date)::bigint AS days
-            FROM visitor v
-            LEFT JOIN reader_event e ON e.visitor_id = v.id
+            FROM counted_visitor v
+            LEFT JOIN counted_event e ON e.visitor_id = v.id
             GROUP BY v.id
             ORDER BY {order_by}
             LIMIT $1 OFFSET $2
@@ -1070,4 +1100,10 @@ impl From<VisitorEventQuery> for VisitorEventRow {
             article_slug: row.article_slug,
         }
     }
+}
+
+#[derive(QueryableByName)]
+struct StaffRow {
+    #[diesel(sql_type = Bool)]
+    staff: bool,
 }

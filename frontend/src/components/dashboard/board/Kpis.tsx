@@ -10,14 +10,14 @@ type Kpi = {
   visitors?: boolean;
 };
 
-function compared(value: number, before: number) {
+export function compared(value: number, before: number) {
   const delta = value - before;
   if (delta === 0) return "same as yesterday";
   const sign = delta > 0 ? "+" : "";
   return `${sign}${delta} vs yesterday`;
 }
 
-export function Kpis({ summary }: { summary: DashboardSummary }) {
+export function Kpis({ summary, className }: { summary: DashboardSummary; className?: string }) {
   const items: Kpi[] = [
     { label: "Active", value: summary.active, detail: "last 15 minutes" },
     { label: "Opens today", value: summary.opens_today, detail: compared(summary.opens_today, summary.opens_yesterday) },
@@ -37,7 +37,7 @@ export function Kpis({ summary }: { summary: DashboardSummary }) {
   ];
 
   return (
-    <dl className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
+    <dl className={cn("grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6", className)}>
       {items.map((item) => (
         <div
           key={item.label}
@@ -49,6 +49,7 @@ export function Kpis({ summary }: { summary: DashboardSummary }) {
           {item.visitors ? (
             <Link
               to="/dashboard/visitors"
+              search={{ sort: "visits", order: "desc", page: 1 }}
               aria-label={`${item.label}, ${item.value.toLocaleString()}. Open the visitor list.`}
               className="absolute inset-0 z-10 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
             />
