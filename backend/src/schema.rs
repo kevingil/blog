@@ -24,6 +24,8 @@ diesel::table! {
         meta_description -> Nullable<Text>,
         organization_id -> Nullable<Uuid>,
         profile_upload_file_id -> Nullable<Uuid>,
+        #[max_length = 255]
+        workos_user_id -> Nullable<Varchar>,
     }
 }
 

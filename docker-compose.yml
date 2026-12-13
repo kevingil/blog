@@ -15,6 +15,11 @@ x-test-db-environment: &test-db-environment
 x-api-environment: &api-environment
   DATABASE_URL: postgres://blog:blog@db:5432/blog
   AUTH_SECRET: local-test-secret-that-is-not-used-in-production
+  WORKOS_CLIENT_ID: client_local_placeholder
+  WORKOS_API_KEY: sk_test_local_placeholder
+  WORKOS_REDIRECT_URI: http://localhost:3000/login/callback
+  WORKOS_COOKIE_SECRET: local-workos-cookie-secret
+  WORKOS_API_BASE: https://api.workos.com
   PORT: "8080"
   HOST: 0.0.0.0
   ALLOWED_ORIGINS: http://localhost:3000

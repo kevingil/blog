@@ -2,13 +2,35 @@ use std::collections::BTreeMap;
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::core::auth::{
     AccountUpdate, IssuedMcpAccessToken, LoginInput, LoginResult, McpAccessToken, PasswordUpdate,
     RegistrationInput, UserData,
 };
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct WorkosAuthorizeQuery {
+    /// `authkit` (default), `Google`, `GitHub`, `Microsoft`, or `Apple`.
+    pub provider: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkosAuthorizeResponse {
+    pub authorization_url: String,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkosCallbackRequest {
+    #[schema(min_length = 1, max_length = 512)]
+    pub code: String,
+    #[schema(min_length = 1, max_length = 180)]
+    pub state: String,
+}
 
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -104,6 +126,21 @@ pub struct ValidationIssue {
 
 pub trait Validate {
     fn validate(&self) -> Vec<ValidationIssue>;
+}
+
+impl Validate for WorkosCallbackRequest {
+    fn validate(&self) -> Vec<ValidationIssue> {
+        let mut issues = Vec::new();
+        validate_length(&mut issues, "Code", &self.code, 1, Some(512));
+        validate_length(&mut issues, "State", &self.state, 1, Some(180));
+        if self.code.chars().any(char::is_control) {
+            issues.push(ValidationIssue {
+                field: "Code",
+                message: "Code must not contain control characters".to_owned(),
+            });
+        }
+        issues
+    }
 }
 
 impl Validate for LoginRequest {

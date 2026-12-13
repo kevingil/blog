@@ -16,6 +16,7 @@ use super::{
         oauth_protected_resource, oauth_protected_resource_mcp, oauth_register, oauth_token,
     },
     state::AuthState,
+    workos::{__path_workos_authorize, __path_workos_callback, workos_authorize, workos_callback},
 };
 
 pub fn router<S>() -> OpenApiRouter<S>
@@ -25,6 +26,8 @@ where
 {
     OpenApiRouter::new()
         .routes(routes!(login))
+        .routes(routes!(workos_authorize))
+        .routes(routes!(workos_callback))
         .routes(routes!(refresh))
         .routes(routes!(register))
         .routes(routes!(logout))

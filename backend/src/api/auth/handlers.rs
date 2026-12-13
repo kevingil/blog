@@ -70,7 +70,7 @@ impl AuthApiError {
         }
     }
 
-    fn validation(issues: Vec<ValidationIssue>) -> Self {
+    pub(super) fn validation(issues: Vec<ValidationIssue>) -> Self {
         let first_error = match issues.first() {
             Some(issue) => format!("{}: {}", issue.field, issue.message),
             None => "validation failed".to_owned(),
@@ -91,13 +91,26 @@ impl AuthApiError {
         }
     }
 
-    fn unauthorized(message: &'static str) -> Self {
+    pub(super) fn unauthorized(message: &'static str) -> Self {
         Self {
             status: StatusCode::UNAUTHORIZED,
             cause: message.to_owned(),
             body: AuthErrorResponse {
                 error: message.to_owned(),
                 code: "UNAUTHORIZED",
+                details: None,
+            },
+            retry_after: None,
+        }
+    }
+
+    pub(super) fn not_configured() -> Self {
+        Self {
+            status: StatusCode::SERVICE_UNAVAILABLE,
+            cause: "WorkOS login is not configured".to_owned(),
+            body: AuthErrorResponse {
+                error: "WorkOS login is not configured".to_owned(),
+                code: "WORKOS_NOT_CONFIGURED",
                 details: None,
             },
             retry_after: None,
@@ -392,7 +405,7 @@ pub async fn delete_account(
     })))
 }
 
-async fn parse_json_and_validate<T>(request: Request) -> AuthResult<T>
+pub(super) async fn parse_json_and_validate<T>(request: Request) -> AuthResult<T>
 where
     T: DeserializeOwned + Validate,
 {

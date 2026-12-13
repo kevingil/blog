@@ -3,6 +3,31 @@ import type { User } from '../types';
 
 const TOKEN_KEY = 'token';
 const USER_KEY = 'user';
+const NEXT_PATH_KEY = 'workos-redirect';
+
+/** Only same-app paths, so a crafted link cannot send a fresh session elsewhere. */
+export function safeNextPath(redirect: string | undefined): string {
+  if (
+    redirect &&
+    redirect.startsWith('/') &&
+    !redirect.startsWith('//') &&
+    !redirect.startsWith('/\\') &&
+    !redirect.startsWith('/login')
+  ) {
+    return redirect;
+  }
+  return '/dashboard';
+}
+
+export function rememberNextPath(path: string) {
+  sessionStorage.setItem(NEXT_PATH_KEY, path);
+}
+
+export function takeNextPath(): string {
+  const stored = sessionStorage.getItem(NEXT_PATH_KEY) ?? undefined;
+  sessionStorage.removeItem(NEXT_PATH_KEY);
+  return safeNextPath(stored);
+}
 
 export interface Session {
   token: string;

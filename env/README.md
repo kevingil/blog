@@ -65,3 +65,8 @@ measurement ID (`G-…`) only in the production frontend build. The backend's
 `PUBLIC_API_URL` and `PUBLIC_APP_URL` configure MCP OAuth callback and return
 origins. Model endpoints in `local.env` point at the fixture service. Unset
 model endpoints use the real OpenAI, Groq, and Exa APIs.
+
+WorkOS AuthKit reads `WORKOS_CLIENT_ID`, `WORKOS_API_KEY`,
+`WORKOS_REDIRECT_URI`, and `WORKOS_COOKIE_SECRET`. Leave all four unset to
+keep password login as the only configured sign-in, or set all four together.
+`WORKOS_API_BASE` is optional and defaults to `https://api.workos.com`.

@@ -21,7 +21,12 @@ Production settings:
 | Setting | Value |
 | --- | --- |
 | `DATABASE_URL` | Existing Supabase direct or session-pooled URL with TLS; not a transaction pooler (migrations hold a session advisory lock) |
-| `AUTH_SECRET` | Existing signing secret |
+| `AUTH_SECRET` | Existing signing secret. Still signs the bearer session issued after WorkOS login |
+| `WORKOS_CLIENT_ID` | WorkOS AuthKit client id |
+| `WORKOS_API_KEY` | WorkOS API key. Sent only as the code-exchange client secret |
+| `WORKOS_REDIRECT_URI` | Frontend callback, for example `https://kevingil.com/login/callback` |
+| `WORKOS_COOKIE_SECRET` | HMAC secret for the OAuth `state` value. At least 16 characters. This is not the bearer session |
+| `WORKOS_API_BASE` | Optional WorkOS API origin. Defaults to `https://api.workos.com` |
 | `PUBLIC_API_URL`, `VITE_API_BASE_URL` | Public HTTPS API origin, without a trailing slash |
 | `PUBLIC_APP_URL`, `ALLOWED_ORIGINS` | Public HTTPS frontend origin (`ALLOWED_ORIGINS` also accepts comma-separated origins) |
 | `VITE_WS_URL` | Public API origin using `wss://`, followed by `/websocket` |

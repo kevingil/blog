@@ -58,11 +58,10 @@ use crate::{
         crawled_content::DieselCrawledContentRepository, data_source::DieselDataSourceRepository,
         image::DieselImageRepository, insight::DieselInsightRepository,
         insight_topic::DieselInsightTopicRepository, organization::DieselOrganizationRepository,
-        page::DieselPageRepository,
-        project::DieselProjectRepository, site_settings::DieselSiteSettingsRepository,
-        source::DieselSourceRepository, tag::DieselTagRepository,
-        task_run::DieselTaskRunRepository, upload::DieselUploadRepository,
-        user_insight_status::DieselUserInsightStatusRepository,
+        page::DieselPageRepository, project::DieselProjectRepository,
+        site_settings::DieselSiteSettingsRepository, source::DieselSourceRepository,
+        tag::DieselTagRepository, task_run::DieselTaskRunRepository,
+        upload::DieselUploadRepository, user_insight_status::DieselUserInsightStatusRepository,
     },
     integrations::{
         exa::ExaClient,
@@ -70,6 +69,7 @@ use crate::{
         github::GithubClient,
         openai::OpenAiClient,
         s3::S3ObjectStore,
+        workos::WorkosHttpClient,
     },
     runtime::{
         AgentQueueWorker, INSIGHT_INSTRUCTIONS, ImageQueueWorker, RuntimeAgentQueue,
@@ -103,13 +103,16 @@ pub async fn build(config: Config) -> anyhow::Result<Application> {
     drop(connection);
     let cancellation = CancellationToken::new();
     let accounts = Arc::new(DieselAccountRepository::new(pool.clone()));
-    let auth = AuthState::with_public_base_url(
+    let mut auth = AuthState::with_public_base_url(
         Arc::new(AuthService::new(
             accounts.clone(),
             config.jwt_secret.expose_secret(),
         )?),
         config.public_api_url.clone(),
     );
+    if let Some(settings) = config.workos.clone() {
+        auth = auth.with_workos(Arc::new(WorkosHttpClient::new(settings)?));
+    }
     let articles = Arc::new(DieselArticleRepository::new(pool.clone()));
     let tags = Arc::new(DieselTagRepository::new(pool.clone()));
     let openai = Arc::new(OpenAiClient::with_base_url(
