@@ -126,10 +126,32 @@ export async function signOut(): Promise<void> {
   }
 }
 
-export async function updateAccount(formData: FormData): Promise<void> {
-  const name = requiredFormValue(formData, 'name');
-  const email = requiredFormValue(formData, 'email');
-  await generatedData<{ message: string }>(Auth.authUpdateAccount({ body: { name, email } }));
+export interface AccountDetails {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+  /** Linked accounts change their sign-in email in WorkOS, not here. */
+  workosLinked: boolean;
+}
+
+export async function getAccount(): Promise<AccountDetails> {
+  return generatedData<AccountDetails>(Auth.authGetAccount());
+}
+
+/**
+ * Changes the sign-in email. The server asks for the current password, so a
+ * wrong one rejects the change without ending the session.
+ */
+export async function updateSignInEmail(
+  name: string,
+  email: string,
+  currentPassword: string,
+): Promise<void> {
+  await generatedData<{ message: string }>(
+    Auth.authUpdateAccount({ body: { name, email, currentPassword } }),
+    { credentialCheck: true },
+  );
   const session = currentSession();
   if (session) {
     saveSession(session.token, { ...session.user, name, email });

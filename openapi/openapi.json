@@ -89,10 +89,54 @@
       }
     },
     "/auth/account": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "authGetAccount",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse_AccountResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
       "put": {
         "tags": [
           "auth"
         ],
+        "description": "Changing the email needs `currentPassword`. An account linked to WorkOS cannot change its email here (400); it changes in WorkOS and syncs on the next sign-in.",
         "operationId": "authUpdateAccount",
         "requestBody": {
           "content": {
@@ -8005,6 +8049,35 @@
   },
   "components": {
     "schemas": {
+      "AccountResponse": {
+        "type": "object",
+        "description": "The signed-in account and how it signs in.",
+        "required": [
+          "id",
+          "name",
+          "email",
+          "role",
+          "workosLinked"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "workosLinked": {
+            "type": "boolean",
+            "description": "True when the account is linked to a WorkOS user. Its email then\nchanges in WorkOS and syncs on the next sign-in."
+          }
+        }
+      },
       "ActivityResponse": {
         "type": "object",
         "required": [
@@ -11714,6 +11787,43 @@
           }
         }
       },
+      "SuccessResponse_AccountResponse": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "The signed-in account and how it signs in.",
+            "required": [
+              "id",
+              "name",
+              "email",
+              "role",
+              "workosLinked"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "email": {
+                "type": "string"
+              },
+              "role": {
+                "type": "string"
+              },
+              "workosLinked": {
+                "type": "boolean",
+                "description": "True when the account is linked to a WorkOS user. Its email then\nchanges in WorkOS and syncs on the next sign-in."
+              }
+            }
+          }
+        }
+      },
       "SuccessResponse_AllWorkersStatusResponse": {
         "type": "object",
         "required": [
@@ -15394,6 +15504,14 @@
           "email": {
             "type": "string",
             "format": "email"
+          },
+          "currentPassword": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Required to change the sign-in email of an account that signs in with\na password. Not used for a name-only change.\nPassword UTF-8 encoding must not exceed 72 bytes.",
+            "maxLength": 72
           }
         }
       },

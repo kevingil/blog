@@ -87,6 +87,16 @@ impl AccountRepository for MockAccountRepository {
             .cloned())
     }
 
+    async fn find_by_email_ci(&self, email: &str) -> Result<Option<Account>, AppError> {
+        let email = email.to_lowercase();
+        Ok(self
+            .state()
+            .accounts
+            .iter()
+            .find(|account| account.email.to_lowercase() == email)
+            .cloned())
+    }
+
     async fn create(&self, account: &Account) -> Result<(), AppError> {
         let mut state = self.state();
         state.created.push(account.clone());
@@ -613,6 +623,7 @@ async fn identity_update_is_scoped_and_handles_email_conflicts() -> TestResult {
         AccountUpdate {
             name: "New Name".to_owned(),
             email: "new@example.com".to_owned(),
+            current_password: Some("password123".to_owned()),
         },
     )
     .await?;
@@ -637,12 +648,66 @@ async fn identity_update_is_scoped_and_handles_email_conflicts() -> TestResult {
             account_id,
             AccountUpdate {
                 name: "New Name".to_owned(),
-                email: "taken@example.com".to_owned(),
+                email: "Taken@Example.com".to_owned(),
+                current_password: Some("password123".to_owned()),
             }
         )
         .await,
         Err(AppError::Conflict(_))
     ));
+    Ok(())
+}
+
+#[tokio::test]
+async fn email_change_needs_the_current_password() -> TestResult {
+    let account = test_account("old@example.com", "password123").await?;
+    let account_id = account.id;
+    let repository = Arc::new(MockAccountRepository::with_accounts(vec![account]));
+    let auth = service(repository.clone())?;
+
+    assert!(matches!(
+        auth.update_account(
+            account_id,
+            AccountUpdate {
+                name: "Test User".to_owned(),
+                email: "new@example.com".to_owned(),
+                current_password: None,
+            }
+        )
+        .await,
+        Err(AppError::InvalidInput(_))
+    ));
+    assert!(matches!(
+        auth.update_account(
+            account_id,
+            AccountUpdate {
+                name: "Test User".to_owned(),
+                email: "new@example.com".to_owned(),
+                current_password: Some("wrong-password".to_owned()),
+            }
+        )
+        .await,
+        Err(AppError::Unauthorized)
+    ));
+    assert!(repository.state().identity_updates.is_empty());
+
+    auth.update_account(
+        account_id,
+        AccountUpdate {
+            name: "Renamed".to_owned(),
+            email: "old@example.com".to_owned(),
+            current_password: None,
+        },
+    )
+    .await?;
+    let updated = repository
+        .state()
+        .accounts
+        .first()
+        .cloned()
+        .ok_or_else(|| io::Error::other("updated account missing"))?;
+    assert_eq!(updated.name, "Renamed");
+    assert_eq!(updated.email, "old@example.com");
     Ok(())
 }
 
@@ -723,8 +788,11 @@ async fn auth_http_supports_json_and_frontend_multipart_fields() -> TestResult {
     let token = required_string(&body, "/data/token")?.to_owned();
     let bearer = format!("Bearer {token}");
 
-    let (content_type, body) =
-        multipart(&[("name", "Updated User"), ("email", "updated@example.com")]);
+    let (content_type, body) = multipart(&[
+        ("name", "Updated User"),
+        ("email", "updated@example.com"),
+        ("currentPassword", "correctpassword"),
+    ]);
     let (status, response) = call(
         router.clone(),
         Method::PUT,

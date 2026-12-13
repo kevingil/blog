@@ -4,6 +4,21 @@ export type ClientOptions = {
     baseUrl: `${string}://${string}` | (string & {});
 };
 
+/**
+ * The signed-in account and how it signs in.
+ */
+export type AccountResponse = {
+    id: string;
+    name: string;
+    email: string;
+    role: string;
+    /**
+     * True when the account is linked to a WorkOS user. Its email then
+     * changes in WorkOS and syncs on the next sign-in.
+     */
+    workosLinked: boolean;
+};
+
 export type ActivityResponse = {
     seen_at: string;
     path: string;
@@ -959,6 +974,23 @@ export type SuccessFlagResponse = {
     success: boolean;
 };
 
+export type SuccessResponseAccountResponse = {
+    /**
+     * The signed-in account and how it signs in.
+     */
+    data: {
+        id: string;
+        name: string;
+        email: string;
+        role: string;
+        /**
+         * True when the account is linked to a WorkOS user. Its email then
+         * changes in WorkOS and syncs on the next sign-in.
+         */
+        workosLinked: boolean;
+    };
+};
+
 export type SuccessResponseAllWorkersStatusResponse = {
     data: {
         workers: Array<WorkerStatusResponse>;
@@ -1870,6 +1902,12 @@ export type TrackerUpdateRequest = {
 export type UpdateAccountRequest = {
     name: string;
     email: string;
+    /**
+     * Required to change the sign-in email of an account that signs in with
+     * a password. Not used for a name-only change.
+     * Password UTF-8 encoding must not exceed 72 bytes.
+     */
+    currentPassword?: string | null;
 };
 
 export type UpdateArticle = {
@@ -2110,6 +2148,26 @@ export type AuthDeleteAccountResponses = {
 };
 
 export type AuthDeleteAccountResponse = AuthDeleteAccountResponses[keyof AuthDeleteAccountResponses];
+
+export type AuthGetAccountData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/auth/account';
+};
+
+export type AuthGetAccountErrors = {
+    401: AuthErrorResponse;
+    500: AuthErrorResponse;
+};
+
+export type AuthGetAccountError = AuthGetAccountErrors[keyof AuthGetAccountErrors];
+
+export type AuthGetAccountResponses = {
+    200: SuccessResponseAccountResponse;
+};
+
+export type AuthGetAccountResponse = AuthGetAccountResponses[keyof AuthGetAccountResponses];
 
 export type AuthUpdateAccountData = {
     body: UpdateAccountRequest;

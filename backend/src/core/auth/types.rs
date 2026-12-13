@@ -53,6 +53,9 @@ pub struct RegistrationInput {
 pub struct AccountUpdate {
     pub name: String,
     pub email: String,
+    /// Required when the sign-in email changes on an account that still signs
+    /// in with a password. Ignored for a name-only change.
+    pub current_password: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
