@@ -272,12 +272,11 @@ export const HeroSection = () => {
         chars,
         {
           opacity: 0,
-          y: 10,
-          rotationZ: () => gsap.utils.random(-12, 12),
-          rotationX: -35,
+          y: 3,
+          rotationZ: () => gsap.utils.random(-10, 10),
+          rotationX: -15,
           transformOrigin: '50% 50% -50px',
           filter: 'blur(6px)',
-          scale: 0.75,
         },
         {
           opacity: 1,
@@ -285,7 +284,6 @@ export const HeroSection = () => {
           rotationZ: 0,
           rotationX: 0,
           filter: 'blur(0px)',
-          scale: 1,
           duration: 1.6,
           ease: 'elastic.out(1, 0.8)',
           stagger: { amount: 0.8, from: 'start' },
