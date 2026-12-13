@@ -267,14 +267,30 @@ export const HeroSection = () => {
 
       gsap.set(name, { opacity: 1 })
       tl = gsap.timeline({ onComplete: finish })
-      tl.from(chars, {
-        opacity: 0,
-        y: 28,
-        filter: 'blur(8px)',
-        duration: 0.8,
-        ease: 'power3.out',
-        stagger: 0.05,
-      })
+      // The original hero's letter reveal: tumble in from a blur and settle with a bounce.
+      tl.fromTo(
+        chars,
+        {
+          opacity: 0,
+          y: 20,
+          rotationZ: () => gsap.utils.random(-45, 45),
+          rotationX: -90,
+          transformOrigin: '50% 50% -50px',
+          filter: 'blur(10px)',
+          scale: 0.3,
+        },
+        {
+          opacity: 1,
+          y: 0,
+          rotationZ: 0,
+          rotationX: 0,
+          filter: 'blur(0px)',
+          scale: 1,
+          duration: 1.2,
+          ease: 'elastic.out(1, 0.5)',
+          stagger: { amount: 0.5, from: 'start' },
+        },
+      )
         .addLabel('merge', '+=0.8')
         .to(extras, { width: 0, opacity: 0, duration: 0.8, ease: 'power3.inOut' }, 'merge')
         .to(name, { x: dx, y: dy, scale, duration: 1, ease: 'power3.inOut' }, 'merge+=0.05')
@@ -295,7 +311,7 @@ export const HeroSection = () => {
         <p className="px-2 pt-10 text-xs tracking-tight text-muted-foreground sm:px-0 lg:pl-[24%] lg:pt-[10rem]">
           <TokenStreamText
             text="Hi, I'm a Software Engineer in San Francisco"
-            delay={playIntro ? 2 : 0.3}
+            delay={playIntro ? 2.6 : 0.3}
           />
         </p>
       </div>
