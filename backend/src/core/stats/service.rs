@@ -106,6 +106,9 @@ impl StatsService {
                 "path is required and must be at most 2048 characters".to_owned(),
             ));
         }
+        if self.repository.is_staff(visit.visitor_id).await? {
+            return Ok(false);
+        }
         let place = visit.zone.and_then(zone_point);
         let referrer = clean_referrer(visit.referrer);
         let screen = clean_screen(visit.screen);
@@ -127,6 +130,12 @@ impl StatsService {
             return Ok(false);
         };
         self.repository.increment_article(key).await
+    }
+
+    /// A browser that carries a signed-in session is the author's or another
+    /// account holder's, so none of its visits count.
+    pub async fn mark_staff(&self, visitor_id: Uuid) -> Result<(), AppError> {
+        self.repository.mark_staff(visitor_id).await
     }
 
     pub async fn popular(

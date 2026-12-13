@@ -1,7 +1,20 @@
 import { VITE_API_BASE_URL } from "@/services/constants";
+import { currentSession } from "@/services/auth/session";
 import { isUuid, visitorId } from "./sealed-id";
 
+const STAFF_KEY = "staff_browser";
+
 let lastRecordedPath: string | undefined;
+let staffMarked = false;
+
+/** True once this browser has carried a signed-in session. */
+export function isStaffBrowser(): boolean {
+  try {
+    return currentSession() !== null || localStorage.getItem(STAFF_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
 
 export function articleKey(pagePath: string): string | undefined {
   const path = pagePath.split(/[?#]/, 1)[0] ?? pagePath;
@@ -17,6 +30,21 @@ export function shouldRecord(pagePath: string): boolean {
 }
 
 export function recordVisit(pagePath: string): void {
+  const session = currentSession();
+  if (session) {
+    // Signed-in visits are never counted. Tell the API once so it drops this
+    // browser from every count, past and future.
+    if (!staffMarked) {
+      staffMarked = true;
+      try {
+        localStorage.setItem(STAFF_KEY, "1");
+      } catch {
+        // Private mode can refuse storage; the API still knows.
+      }
+      void send(pagePath, session.token);
+    }
+    return;
+  }
   if (!shouldRecord(pagePath) || pagePath === lastRecordedPath) return;
   lastRecordedPath = pagePath;
   void send(pagePath);
@@ -47,11 +75,13 @@ function timeZone(): string | undefined {
   }
 }
 
-async function send(pagePath: string): Promise<void> {
+async function send(pagePath: string, token?: string): Promise<void> {
   try {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (token) headers.Authorization = `Bearer ${token}`;
     await fetch(`${VITE_API_BASE_URL}/metadata`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify({
         visitor_id: await visitorId(),
         path: pagePath,

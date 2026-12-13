@@ -1,9 +1,11 @@
 use axum::{
     Json,
     extract::{Path, Query, State, rejection::JsonRejection},
+    http::HeaderMap,
 };
 use uuid::Uuid;
 
+use crate::api::auth::AuthState;
 use crate::api::response::SuccessResponse;
 use crate::core::stats::VisitorListRequest;
 
@@ -35,9 +37,20 @@ type ApiResult<T> = Result<Json<SuccessResponse<T>>, StatsApiError>;
 )]
 pub async fn record_visit(
     State(state): State<StatsState>,
+    State(auth): State<AuthState>,
+    headers: HeaderMap,
     body: Result<Json<RecordVisitRequest>, JsonRejection>,
 ) -> ApiResult<RecordVisitResponse> {
     let Json(request) = body.map_err(|_| StatsApiError::invalid_body())?;
+    // A signed-in browser marks itself and is never counted, even after it
+    // signs out. A bad or expired token is just an anonymous visit.
+    if matches!(auth.optional_account(&headers).await, Ok(Some(_))) {
+        state.service().mark_staff(request.visitor_id).await?;
+        return Ok(Json(SuccessResponse::new(RecordVisitResponse {
+            visitor_id: request.visitor_id,
+            article_recorded: false,
+        })));
+    }
     let article_recorded = state
         .service()
         .record(crate::core::stats::Visit {

@@ -17,7 +17,16 @@ function compared(value: number, before: number) {
   return `${sign}${delta} vs yesterday`;
 }
 
-export function Kpis({ summary }: { summary: DashboardSummary }) {
+export function Kpis({
+  summary,
+  overlay = false,
+  className,
+}: {
+  summary: DashboardSummary;
+  /** Sits on top of the map: smaller tiles on a translucent backing. */
+  overlay?: boolean;
+  className?: string;
+}) {
   const items: Kpi[] = [
     { label: "Active", value: summary.active, detail: "last 15 minutes" },
     { label: "Opens today", value: summary.opens_today, detail: compared(summary.opens_today, summary.opens_yesterday) },
@@ -32,18 +41,27 @@ export function Kpis({ summary }: { summary: DashboardSummary }) {
     {
       label: "Article views",
       value: summary.views_today,
-      detail: `${compared(summary.views_today, summary.views_yesterday)}. ${summary.views_site} on site, ${summary.views_analytics} from analytics`,
+      detail: overlay
+        ? compared(summary.views_today, summary.views_yesterday)
+        : `${compared(summary.views_today, summary.views_yesterday)}. ${summary.views_site} on site, ${summary.views_analytics} from analytics`,
     },
   ];
 
   return (
-    <dl className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
+    <dl
+      className={cn(
+        overlay ? "grid grid-cols-3 gap-px border border-border/60 bg-border/60" : "grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6",
+        className,
+      )}
+    >
       {items.map((item) => (
         <div
           key={item.label}
+          title={overlay ? item.detail : undefined}
           className={cn(
-            "relative min-w-0 border border-border bg-card px-3 py-2",
-            item.visitors && "cursor-pointer hover:bg-muted/40",
+            "relative min-w-0",
+            overlay ? "bg-[#070b10]/80 px-2.5 py-1.5 backdrop-blur-sm" : "border border-border bg-card px-3 py-2",
+            item.visitors && (overlay ? "cursor-pointer hover:bg-[#121a24]/90" : "cursor-pointer hover:bg-muted/40"),
           )}
         >
           {item.visitors ? (
@@ -56,8 +74,17 @@ export function Kpis({ summary }: { summary: DashboardSummary }) {
           <dt className={cn("truncate text-xs text-muted-foreground", item.visitors && "underline decoration-dotted underline-offset-2")}>
             {item.label}
           </dt>
-          <dd className="font-wordmark text-3xl leading-none tabular-nums">{item.value.toLocaleString()}</dd>
-          <p className="mt-1 line-clamp-2 text-xs leading-snug text-muted-foreground">{item.detail}</p>
+          <dd className={cn("font-wordmark leading-none tabular-nums", overlay ? "text-2xl" : "text-3xl")}>
+            {item.value.toLocaleString()}
+          </dd>
+          <p
+            className={cn(
+              "mt-1 text-muted-foreground",
+              overlay ? "truncate text-[11px] leading-tight" : "line-clamp-2 text-xs leading-snug",
+            )}
+          >
+            {item.detail}
+          </p>
         </div>
       ))}
     </dl>

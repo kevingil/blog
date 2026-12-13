@@ -6,7 +6,7 @@ import './index.css'
 import { RouterProvider, createRouter } from '@tanstack/react-router'
 import { routeTree } from './routeTree.gen'
 import { trackPageView } from './lib/analytics'
-import { recordVisit } from './lib/visits'
+import { isStaffBrowser, recordVisit } from './lib/visits'
 import { AuthProvider, useAuthContext } from './services/auth/auth'
 
 const router = createRouter({
@@ -22,7 +22,7 @@ const router = createRouter({
 
 router.subscribe("onResolved", ({ toLocation }) => {
   const path = `${toLocation.pathname}${toLocation.searchStr}`;
-  trackPageView(path);
+  if (!isStaffBrowser()) trackPageView(path);
   recordVisit(toLocation.pathname);
 });
 
