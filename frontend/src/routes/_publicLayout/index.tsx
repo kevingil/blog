@@ -34,7 +34,7 @@ function SectionHeader({ label, seeAllHref, seeAllLabel = "See all" }: { label: 
       <h2 className="text-xs font-semibold uppercase tracking-widest text-muted-foreground whitespace-nowrap">{label}</h2>
       <div className="flex-1 h-px bg-gradient-to-r from-border to-transparent" />
       {seeAllHref && (
-        <Link to={seeAllHref} className="group flex items-center gap-1.5 text-xs font-medium text-primary hover:text-primary/80 transition-colors whitespace-nowrap">
+        <Link to={seeAllHref} className="group flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors whitespace-nowrap">
           {seeAllLabel}
           <svg className="w-3 h-3 transition-transform group-hover:translate-x-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 8l4 4m0 0l-4 4m4-4H3" />
@@ -65,60 +65,18 @@ function articleMeta(article: ArticleListItem) {
   };
 }
 
-const glassCard = "bg-card/90 dark:bg-card/80 backdrop-blur-md border border-border hover:border-primary/30 hover:shadow-[0_0_20px_-5px_rgba(249,115,22,0.18)] transition-all duration-500";
-
-function Cover({
-  image,
-  className,
-}: {
-  image: ReturnType<typeof articleMeta>["image"];
-  className?: string;
-}) {
+function Cover({ image }: { image: ReturnType<typeof articleMeta>["image"] }) {
   if (image?.url) {
     return (
       <BlurhashImage
         src={image.url}
         blurhash={image.blurhash}
-        className={cn("h-full w-full", className)}
-        imgClassName="h-full w-full object-cover object-center transition-transform duration-500 group-hover:scale-105"
+        className="h-full w-full"
+        imgClassName="h-full w-full object-cover object-center opacity-80 grayscale-[30%] transition duration-300 group-hover:opacity-100 group-hover:grayscale-0"
       />
     );
   }
-  return (
-    <div className="flex h-full w-full items-center justify-center bg-muted/40">
-      <svg className="h-4 w-4 text-muted-foreground/50" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14" />
-      </svg>
-    </div>
-  );
-}
-
-function ArticleMetaLine({
-  author,
-  externalUrl,
-  dateStr,
-}: {
-  author?: string;
-  externalUrl?: string | null;
-  dateStr: string;
-}) {
-  return (
-    <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground">
-      {author && <span className="truncate">{author}</span>}
-      {externalUrl && (
-        <>
-          {author && <span aria-hidden>·</span>}
-          <ExternalDomain url={externalUrl} className="max-w-[10rem]" iconClassName="size-2.5" />
-        </>
-      )}
-      {dateStr && (
-        <>
-          {(author || externalUrl) && <span aria-hidden>·</span>}
-          <span className="shrink-0">{dateStr}</span>
-        </>
-      )}
-    </div>
-  );
+  return <div className="h-full w-full bg-muted/30" />;
 }
 
 function ArticlesSection() {
@@ -128,10 +86,9 @@ function ArticlesSection() {
   });
 
   const articles = data?.articles ?? [];
-  const [lead, ...rest] = articles;
 
   return (
-    <section className="mt-28 px-2 sm:px-0">
+    <section className="px-2 sm:px-0">
       <SectionHeader label="Articles" seeAllHref="/blog" />
 
       {isLoading ? (
@@ -139,50 +96,22 @@ function ArticlesSection() {
       ) : articles.length === 0 ? (
         <div className="text-center py-16 text-muted-foreground text-sm">No articles yet.</div>
       ) : (
-        <div className="flex flex-col gap-2">
-          {lead && <LeadArticle article={lead} />}
-          {rest.length > 0 && (
-            <div className="overflow-hidden border border-border bg-card/80 backdrop-blur-sm">
-              {rest.map((article, index) => (
-                <ArticleRow key={article.article.id} article={article} bordered={index < rest.length - 1} />
-              ))}
-            </div>
-          )}
+        <div className="border-t border-border/50">
+          {articles.map((article) => (
+            <ArticleRow key={article.article.id} article={article} />
+          ))}
         </div>
       )}
     </section>
   );
 }
 
-function LeadArticle({ article }: { article: ArticleListItem }) {
-  const { title, image, dateStr, plain, slug, id, author, externalUrl } = articleMeta(article);
-  return (
-    <ArticleHref
-      slug={slug}
-      id={id}
-      externalUrl={externalUrl}
-      className={cn(glassCard, "group flex items-center gap-4 p-3")}
-    >
-      <div className="relative h-20 w-32 shrink-0 overflow-hidden bg-muted/40 sm:h-24 sm:w-40">
-        <Cover image={image} />
-      </div>
-      <div className="min-w-0 flex-1">
-        <h3 className="text-lg font-semibold tracking-tight text-foreground line-clamp-2 transition-colors group-hover:text-primary">
-          {title}
-        </h3>
-        {plain && <p className="mt-1 text-sm text-muted-foreground line-clamp-2">{plain}</p>}
-        <ArticleMetaLine author={author} externalUrl={externalUrl} dateStr={dateStr} />
-      </div>
-    </ArticleHref>
-  );
-}
-
 function ArticleTags({ tags }: { tags: string[] }) {
   if (tags.length === 0) return null;
   return (
-    <div className="mt-auto flex max-w-[9rem] flex-wrap justify-end gap-1 pt-1">
+    <div className="flex flex-wrap gap-1.5">
       {tags.slice(0, 3).map((tag) => (
-        <span key={tag} className="rounded-sm bg-primary/15 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-primary">
+        <span key={tag} className="text-[10px] uppercase tracking-wide text-muted-foreground/70">
           {tag}
         </span>
       ))}
@@ -190,49 +119,36 @@ function ArticleTags({ tags }: { tags: string[] }) {
   );
 }
 
-function ArticleRow({ article, bordered }: { article: ArticleListItem; bordered: boolean }) {
-  const { title, image, dateStr, plain, slug, id, author, externalUrl, tags } = articleMeta(article);
+function ArticleRow({ article }: { article: ArticleListItem }) {
+  const { title, image, dateStr, plain, slug, id, externalUrl, tags } = articleMeta(article);
   return (
     <ArticleHref
       slug={slug}
       id={id}
       externalUrl={externalUrl}
-      className={cn(
-        "group flex items-start gap-3 px-3 py-2.5 hover:bg-accent transition-colors",
-        bordered && "border-b border-border",
-      )}
+      className="group flex items-center gap-4 border-b border-border/50 px-2 py-3 transition-colors hover:bg-foreground/[0.03]"
     >
-      <div className="relative mt-0.5 h-10 w-14 shrink-0 overflow-hidden bg-muted/40">
+      <div className="relative h-10 w-14 shrink-0 overflow-hidden rounded-sm bg-muted/30">
         <Cover image={image} />
       </div>
       <div className="min-w-0 flex-1">
-        <h3 className="truncate text-sm text-foreground/90 transition-colors group-hover:text-primary">
+        <h3 className="truncate text-sm font-medium text-foreground/85 transition-colors group-hover:text-foreground">
           {title}
         </h3>
-        {plain && <p className="truncate text-xs text-muted-foreground">{plain}</p>}
-        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-muted-foreground sm:hidden">
-          {author && <span className="truncate">{author}</span>}
-          {externalUrl && <ExternalDomain url={externalUrl} className="max-w-[10rem]" iconClassName="size-2.5" />}
-          {dateStr && <span className="shrink-0">{dateStr}</span>}
-        </div>
-        {(author || externalUrl) && (
-          <div className="mt-0.5 hidden items-center gap-x-2 text-[11px] text-muted-foreground sm:flex">
-            {author && <span className="truncate">{author}</span>}
-            {externalUrl && (
-              <>
-                {author && <span aria-hidden>·</span>}
-                <ExternalDomain url={externalUrl} className="max-w-[10rem]" iconClassName="size-2.5" />
-              </>
-            )}
-          </div>
-        )}
-        <div className="mt-1 flex justify-end sm:hidden">
+        {plain && <p className="truncate text-xs text-muted-foreground/80">{plain}</p>}
+        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-muted-foreground/70 sm:hidden">
+          {dateStr && <span>{dateStr}</span>}
+          {externalUrl && <ExternalDomain url={externalUrl} className="max-w-[10rem] text-muted-foreground/70" iconClassName="size-2.5" />}
           <ArticleTags tags={tags} />
         </div>
       </div>
-      <div className="hidden min-h-full shrink-0 flex-col items-end self-stretch sm:flex">
-        {dateStr && <span className="text-[11px] text-muted-foreground">{dateStr}</span>}
-        <ArticleTags tags={tags} />
+      <div className="hidden w-40 shrink-0 flex-col items-end gap-1 text-right sm:flex">
+        <span className="text-[11px] tabular-nums text-muted-foreground/70">{dateStr}</span>
+        {externalUrl ? (
+          <ExternalDomain url={externalUrl} className="max-w-[10rem] text-[11px] text-muted-foreground/70" iconClassName="size-2.5" />
+        ) : (
+          <ArticleTags tags={tags} />
+        )}
       </div>
     </ArticleHref>
   );
@@ -276,26 +192,16 @@ function ConnectSection() {
 
 function ArticlesSkeleton() {
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex animate-pulse items-center gap-4 border border-border bg-card p-3">
-        <div className="h-24 w-40 shrink-0 bg-muted/60" />
-        <div className="flex-1 space-y-2">
-          <div className="h-4 w-1/2 rounded bg-muted/60" />
-          <div className="h-3 w-full rounded bg-muted/40" />
-          <div className="h-3 w-1/3 rounded bg-muted/40" />
-        </div>
-      </div>
-      <div className="overflow-hidden border border-border bg-card">
-        {Array.from({ length: 6 }).map((_, index) => (
-          <div key={index} className="flex animate-pulse items-center gap-3 border-b border-border px-3 py-2.5 last:border-b-0">
-            <div className="h-10 w-14 shrink-0 bg-muted/60" />
-            <div className="flex-1 space-y-1.5">
-              <div className="h-3.5 w-2/3 rounded bg-muted/60" />
-              <div className="h-3 w-full rounded bg-muted/40" />
-            </div>
+    <div className="border-t border-border/50">
+      {Array.from({ length: 7 }).map((_, index) => (
+        <div key={index} className="flex animate-pulse items-center gap-4 border-b border-border/50 px-2 py-3">
+          <div className="h-10 w-14 shrink-0 rounded-sm bg-muted/40" />
+          <div className="flex-1 space-y-1.5">
+            <div className="h-3.5 w-2/3 rounded bg-muted/50" />
+            <div className="h-3 w-full rounded bg-muted/30" />
           </div>
-        ))}
-      </div>
+        </div>
+      ))}
     </div>
   );
 }

@@ -502,9 +502,9 @@ export const HeroSection = () => {
       <section 
         ref={sectionRef}
         id="hero" 
-        className="container py-32 pb-48 mx-auto relative z-10"
+        className="w-full pt-10 pb-72 relative z-10"
       >
-        <div className="flex flex-col gap-4 px-4 ml-0 sm:ml-4 md:ml-8 lg:ml-16 xl:ml-24">
+        <div className="flex flex-col gap-3 px-2 sm:px-0">
           <h1 className="text-2xl sm:text-2xl tracking-tight font-bold text-foreground" role="banner">
             <AdvancedAnimatedText 
               text="Hi, I'm Kevin 👋" 

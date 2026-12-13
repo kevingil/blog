@@ -134,9 +134,9 @@ export interface GalaxyLayout {
 
 /** Responsive placement, chosen by viewport width only so the hero never jumps vertically. */
 const LAYOUTS: ReadonlyArray<{ maxWidth: number; layout: GalaxyLayout }> = [
-  { maxWidth: 640, layout: { zoom: 0.6, offsetX: 40, offsetY: 350 } },
-  { maxWidth: 1024, layout: { zoom: 0.8, offsetX: 100, offsetY: 345 } },
-  { maxWidth: Infinity, layout: { zoom: 1.0, offsetX: 175, offsetY: 340 } },
+  { maxWidth: 640, layout: { zoom: 0.6, offsetX: 0, offsetY: 350 } },
+  { maxWidth: 1024, layout: { zoom: 0.8, offsetX: 0, offsetY: 345 } },
+  { maxWidth: Infinity, layout: { zoom: 1.0, offsetX: 0, offsetY: 340 } },
 ];
 
 export function layoutForWidth(width: number): GalaxyLayout {
