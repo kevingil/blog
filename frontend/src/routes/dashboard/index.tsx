@@ -109,7 +109,10 @@ function ActivityPage() {
 
       {/* Now: the map, with today's pulse on the left and the live feed on the right. */}
       <div className="relative h-[260px] shrink-0 overflow-hidden border border-border bg-[#070b10] md:h-[340px] lg:h-[420px]">
-        <ActivityGlobe marks={marks} hops={hops} />
+        {/* The globe centres in the space the side panels leave open. */}
+        <div className="absolute inset-y-0 left-0 right-0 lg:left-[20.5rem] 2xl:right-[18.5rem]">
+          <ActivityGlobe marks={marks} hops={hops} />
+        </div>
         {summary ? (
           <Pulse
             summary={summary}
