@@ -18,8 +18,7 @@ use crate::{
             dto::{
                 AccountResponse, AuthErrorResponse, CreateMcpTokenRequest, DeleteAccountRequest,
                 LoginRequest, LoginResponse, McpTokenCreatedResponse, McpTokenResponse,
-                MessageResponse, PasswordUpdateResponse, RegisterRequest, UpdateAccountRequest,
-                UpdatePasswordRequest, Validate, ValidationIssue,
+                MessageResponse, RegisterRequest, UpdateAccountRequest, Validate, ValidationIssue,
             },
             state::{AuthState, bearer_token},
         },
@@ -242,7 +241,8 @@ pub async fn refresh(
     headers: HeaderMap,
 ) -> AuthResult<Json<SuccessResponse<LoginResponse>>> {
     let account = authenticated_account(&headers, &state).await?;
-    let result = state.service().issue_session(account)?;
+    let auth_time = session_auth_time(&headers, &state);
+    let result = state.service().renew_session(account, auth_time)?;
     Ok(Json(SuccessResponse::new(result.into())))
 }
 
@@ -359,51 +359,11 @@ pub async fn update_account(
 }
 
 #[utoipa::path(
-    put,
-    path = "/auth/password",
-    operation_id = "authUpdatePassword",
-    tag = "auth",
-    description = "Requires a JWT session. An MCP access token cannot change the password.",
-    security(("bearerAuth" = [])),
-    request_body(
-        content(
-            (UpdatePasswordRequest = "application/json"),
-            (UpdatePasswordRequest = "multipart/form-data")
-        )
-    ),
-    responses(
-        (status = 200, body = SuccessResponse<PasswordUpdateResponse>),
-        (status = 400, body = AuthErrorResponse),
-        (status = 401, body = AuthErrorResponse),
-        (status = 404, body = AuthErrorResponse),
-        (status = 500, body = AuthErrorResponse)
-    )
-)]
-pub async fn update_password(
-    State(state): State<AuthState>,
-    request: Request,
-) -> AuthResult<Json<SuccessResponse<PasswordUpdateResponse>>> {
-    let account = session_account(request.headers(), &state).await?;
-    let body: UpdatePasswordRequest = parse_and_validate(
-        request,
-        &["currentPassword", "newPassword", "confirmPassword"],
-    )
-    .await?;
-    let token = state
-        .service()
-        .update_password(account.id, body.into())
-        .await?;
-    Ok(Json(SuccessResponse::new(PasswordUpdateResponse {
-        message: "Password updated successfully",
-        token,
-    })))
-}
-
-#[utoipa::path(
     delete,
     path = "/auth/account",
     operation_id = "authDeleteAccount",
     tag = "auth",
+    description = "Requires a JWT session from a sign-in in the last ten minutes (403 otherwise; refreshing the token does not count) and the account email typed as `confirmEmail`. An MCP access token cannot delete the account.",
     security(("bearerAuth" = [])),
     request_body(
         content(
@@ -415,6 +375,8 @@ pub async fn update_password(
         (status = 200, body = SuccessResponse<MessageResponse>),
         (status = 400, body = AuthErrorResponse),
         (status = 401, body = AuthErrorResponse),
+        (status = 403, body = AuthErrorResponse,
+            description = "The last sign-in was more than ten minutes ago"),
         (status = 404, body = AuthErrorResponse),
         (status = 500, body = AuthErrorResponse)
     )
@@ -423,11 +385,12 @@ pub async fn delete_account(
     State(state): State<AuthState>,
     request: Request,
 ) -> AuthResult<Json<SuccessResponse<MessageResponse>>> {
-    let account = authenticated_account(request.headers(), &state).await?;
-    let body: DeleteAccountRequest = parse_and_validate(request, &["password"]).await?;
+    let account = session_account(request.headers(), &state).await?;
+    let auth_time = session_auth_time(request.headers(), &state);
+    let body: DeleteAccountRequest = parse_and_validate(request, &["confirmEmail"]).await?;
     state
         .service()
-        .delete_account(account.id, &body.password)
+        .delete_account(account.id, &body.confirm_email, auth_time)
         .await?;
     Ok(Json(SuccessResponse::new(MessageResponse {
         message: "Account deleted successfully",
@@ -612,6 +575,17 @@ enum CredentialKind {
     Bearer,
     /// JWT session only. MCP access tokens are rejected.
     Session,
+}
+
+/// The sign-in time carried by a JWT session. None for an MCP access token
+/// or a token issued before the claim existed.
+fn session_auth_time(headers: &HeaderMap, state: &AuthState) -> Option<usize> {
+    let token = bearer_token(headers)?;
+    state
+        .service()
+        .validate_token(token)
+        .ok()
+        .and_then(|data| data.claims.auth_time)
 }
 
 async fn authenticated_account(headers: &HeaderMap, state: &AuthState) -> AuthResult<Account> {

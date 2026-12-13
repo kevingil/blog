@@ -14,7 +14,7 @@ use blog_backend::{
     api::auth::{AuthState, routes},
     core::auth::{
         Account, AccountId, AccountRepository, AccountUpdate, AuthService, LoginInput,
-        PasswordUpdate, RegistrationInput,
+        RegistrationInput,
     },
     error::AppError,
 };
@@ -458,34 +458,67 @@ async fn issued_tokens_last_thirty_days() -> TestResult {
     Ok(())
 }
 
+fn now_seconds() -> usize {
+    usize::try_from(Utc::now().timestamp()).unwrap_or_default()
+}
+
 #[tokio::test]
-async fn tokens_stop_working_after_a_password_change_or_account_deletion() -> TestResult {
+async fn tokens_stop_working_after_account_deletion() -> TestResult {
     let account = test_account("test@example.com", "oldpassword").await?;
     let account_id = account.id;
     let repository = Arc::new(MockAccountRepository::with_accounts(vec![account.clone()]));
     let auth = service(repository)?;
-    let before_change = auth.issue_token(&account)?;
+    let token = auth.issue_token(&account)?;
+    assert_eq!(auth.authenticate(&token).await?.id, account_id);
 
-    let after_change = auth
-        .update_password(
-            account_id,
-            PasswordUpdate {
-                current_password: "oldpassword".to_owned(),
-                new_password: "newpassword".to_owned(),
-            },
-        )
+    auth.delete_account(account_id, "Test@Example.com", Some(now_seconds()))
         .await?;
     assert!(matches!(
-        auth.authenticate(&before_change).await,
+        auth.authenticate(&token).await,
         Err(AppError::Unauthorized)
     ));
-    assert_eq!(auth.authenticate(&after_change).await?.id, account_id);
+    Ok(())
+}
 
-    auth.delete_account(account_id, "newpassword").await?;
+#[tokio::test]
+async fn account_deletion_needs_a_recent_sign_in_and_the_typed_email() -> TestResult {
+    let account = test_account("test@example.com", "password123").await?;
+    let account_id = account.id;
+    let repository = Arc::new(MockAccountRepository::with_accounts(vec![account]));
+    let auth = service(repository.clone())?;
+
+    for auth_time in [None, Some(now_seconds() - 11 * 60)] {
+        assert!(matches!(
+            auth.delete_account(account_id, "test@example.com", auth_time)
+                .await,
+            Err(AppError::Forbidden)
+        ));
+    }
     assert!(matches!(
-        auth.authenticate(&after_change).await,
-        Err(AppError::Unauthorized)
+        auth.delete_account(account_id, "other@example.com", Some(now_seconds()))
+            .await,
+        Err(AppError::InvalidInput(_))
     ));
+    assert!(repository.state().deleted.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn refreshing_a_token_keeps_its_original_sign_in_time() -> TestResult {
+    let account = test_account("test@example.com", "password123").await?;
+    let repository = Arc::new(MockAccountRepository::with_accounts(vec![account.clone()]));
+    let auth = service(repository)?;
+    let signed_in_at = now_seconds() - 3_600;
+    let renewed = auth.renew_session(account.clone(), Some(signed_in_at))?;
+    let claims = auth.validate_token(&renewed.token)?.claims;
+    assert_eq!(claims.auth_time, Some(signed_in_at));
+    let fresh = auth.issue_session(account)?;
+    let claims = auth.validate_token(&fresh.token)?.claims;
+    assert!(
+        claims
+            .auth_time
+            .is_some_and(|value| value + 5 >= now_seconds())
+    );
     Ok(())
 }
 
@@ -526,8 +559,7 @@ async fn registration_creates_a_user_and_rejects_conflicts() -> TestResult {
     let auth = service(repository.clone())?;
     let input = RegistrationInput {
         name: "New User".to_owned(),
-        email: "newuser@example.com".to_owned(),
-        password: "securepassword".to_owned(),
+        email: "NewUser@Example.com".to_owned(),
     };
     auth.register(input.clone(), None).await?;
     let created = repository
@@ -540,7 +572,7 @@ async fn registration_creates_a_user_and_rejects_conflicts() -> TestResult {
     assert_eq!(created.email, "newuser@example.com");
     assert_eq!(created.role, "admin");
     assert_eq!(repository.state().public_authors, vec![created.id]);
-    assert!(created.password_hash.starts_with("$2b$10$"));
+    assert!(created.password_hash.starts_with("!workos:"));
     assert!(matches!(
         auth.register(input, Some(&created)).await,
         Err(AppError::Conflict(_))
@@ -561,7 +593,6 @@ async fn registration_after_the_first_account_needs_an_admin_and_creates_members
     let input = RegistrationInput {
         name: "Second User".to_owned(),
         email: "second@example.com".to_owned(),
-        password: "securepassword".to_owned(),
     };
 
     for requested_by in [None, Some(&member)] {
@@ -712,41 +743,21 @@ async fn email_change_needs_the_current_password() -> TestResult {
 }
 
 #[tokio::test]
-async fn conditional_password_update_and_delete_fail_closed_on_races() -> TestResult {
+async fn account_deletion_fails_closed_on_races() -> TestResult {
     let account = test_account("test@example.com", "oldpassword").await?;
     let account_id = account.id;
     let repository = Arc::new(MockAccountRepository::with_accounts(vec![account]));
     let auth = service(repository.clone())?;
 
-    repository.state().conditional_password_update_fails = true;
-    assert!(matches!(
-        auth.update_password(
-            account_id,
-            PasswordUpdate {
-                current_password: "oldpassword".to_owned(),
-                new_password: "newpassword".to_owned(),
-            }
-        )
-        .await,
-        Err(AppError::Unauthorized)
-    ));
-    repository.state().conditional_password_update_fails = false;
-    auth.update_password(
-        account_id,
-        PasswordUpdate {
-            current_password: "oldpassword".to_owned(),
-            new_password: "newpassword".to_owned(),
-        },
-    )
-    .await?;
-
     repository.state().conditional_delete_fails = true;
     assert!(matches!(
-        auth.delete_account(account_id, "newpassword").await,
+        auth.delete_account(account_id, "test@example.com", Some(now_seconds()))
+            .await,
         Err(AppError::Unauthorized)
     ));
     repository.state().conditional_delete_fails = false;
-    auth.delete_account(account_id, "newpassword").await?;
+    auth.delete_account(account_id, "test@example.com", Some(now_seconds()))
+        .await?;
     assert_eq!(repository.state().deleted, vec![account_id]);
     Ok(())
 }
@@ -808,43 +819,14 @@ async fn auth_http_supports_json_and_frontend_multipart_fields() -> TestResult {
         json!({"data": {"message": "Account updated successfully"}})
     );
 
-    let (content_type, body) = multipart(&[
-        ("currentPassword", "correctpassword"),
-        ("newPassword", "newpassword"),
-        ("confirmPassword", "newpassword"),
-    ]);
-    let (status, response) = call(
-        router.clone(),
-        Method::PUT,
-        "/auth/password",
-        &content_type,
-        body,
-        Some(&bearer),
-    )
-    .await?;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(response["data"]["message"], "Password updated successfully");
-    let replacement = format!("Bearer {}", required_string(&response, "/data/token")?);
-
-    let (status, response) = call_json(
-        router.clone(),
-        Method::POST,
-        "/auth/refresh",
-        json!({}),
-        Some(&bearer),
-    )
-    .await?;
-    assert_eq!(status, StatusCode::UNAUTHORIZED);
-    assert_eq!(response["error"], "Invalid or expired token");
-
-    let (content_type, body) = multipart(&[("password", "newpassword")]);
+    let (content_type, body) = multipart(&[("confirmEmail", "updated@example.com")]);
     let (status, response) = call(
         router,
         Method::DELETE,
         "/auth/account",
         &content_type,
         body,
-        Some(&replacement),
+        Some(&bearer),
     )
     .await?;
     assert_eq!(status, StatusCode::OK);
@@ -1047,7 +1029,7 @@ async fn auth_http_validation_uses_stronger_registration_rules() -> TestResult {
         router,
         Method::POST,
         "/auth/register",
-        json!({"name": "N", "email": "new@example.com", "password": "short"}),
+        json!({"name": "N", "email": "not-an-email"}),
         None,
     )
     .await?;
@@ -1057,8 +1039,8 @@ async fn auth_http_validation_uses_stronger_registration_rules() -> TestResult {
         "Name must be at least 2 characters"
     );
     assert_eq!(
-        body["details"]["Password"],
-        "Password must be at least 8 characters"
+        body["details"]["Email"],
+        "Email must be a valid email address"
     );
     Ok(())
 }
@@ -1077,8 +1059,14 @@ fn auth_openapi_enumerates_operations_content_types_security_and_errors() -> Tes
         "authLogout"
     );
     assert!(document["paths"]["/auth/logout"]["post"]["security"].is_null());
+    assert!(document["paths"]["/auth/password"].is_null());
+    assert!(
+        document["components"]["schemas"]["RegisterRequest"]["properties"]
+            .get("password")
+            .is_none()
+    );
     assert_eq!(
-        document["paths"]["/auth/password"]["put"]["security"][0]["bearerAuth"],
+        document["paths"]["/oauth/authorize/decision"]["post"]["security"][0]["bearerAuth"],
         json!([])
     );
     assert_eq!(
@@ -1177,14 +1165,9 @@ fn auth_openapi_enumerates_operations_content_types_security_and_errors() -> Tes
             &["200", "400", "401", "404", "409", "500"][..],
         ),
         (
-            "/auth/password",
-            "put",
-            &["200", "400", "401", "404", "500"][..],
-        ),
-        (
             "/auth/account",
             "delete",
-            &["200", "400", "401", "404", "500"][..],
+            &["200", "400", "401", "403", "404", "500"][..],
         ),
         (
             "/auth/mcp-tokens",

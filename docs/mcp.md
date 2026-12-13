@@ -1,6 +1,6 @@
 # MCP
 
-`/mcp` is a streamable HTTP MCP server. It replaced the in-app copilot. An admin holding a JWT session creates a token at `POST /auth/mcp-tokens`. The plaintext is returned once and starts with `mcp_`. OAuth access tokens for this resource use the same prefix. An MCP token cannot mint or revoke tokens, and it cannot change the password.
+`/mcp` is a streamable HTTP MCP server. It replaced the in-app copilot. An admin holding a JWT session creates a token at `POST /auth/mcp-tokens`. The plaintext is returned once and starts with `mcp_`. OAuth access tokens for this resource use the same prefix. An MCP token cannot mint or revoke tokens, approve OAuth requests, or delete the account. OAuth clients start at `/oauth/authorize`, which sends the browser to the frontend's `/oauth/consent` page; a signed-in admin approves there with their WorkOS session, and the page posts to `/oauth/authorize/decision`.
 
 Two tools are exposed:
 
@@ -13,7 +13,7 @@ Auth, insights, workers, task runs, and `/agent` are excluded.
 
 ## Demo harness
 
-[`scripts/mcp-demo.sh`](../scripts/mcp-demo.sh) starts the same test-profile Postgres and MinIO services, migrates a separate `blog_mcp_demo` database with the local `migrate` binary, and runs `blog-backend` against the local fixture process. The first account, `mcp-demo@example.com` / `McpDemoPass123!`, is the admin. The script mints an `mcp_` token and writes a project-scoped [OpenCode](https://opencode.ai) config in its own workspace. It does not edit `~/.config/opencode`. That config registers `http://127.0.0.1:8080/mcp` as a remote MCP server (`oauth: false`, `Authorization: Bearer {env:BLOG_MCP_TOKEN}`, `codemode: false`, `protocol: "legacy"`). `codemode: false` puts the server's `search` and `execute` tools on the model's tool list as `blog_search` and `blog_execute`.
+[`scripts/mcp-demo.sh`](../scripts/mcp-demo.sh) starts the same test-profile Postgres and MinIO services, migrates a separate `blog_mcp_demo` database with the local `migrate` binary, and runs `blog-backend` against the local fixture process. The script seeds `mcp-demo@example.com` / `McpDemoPass123!` as the admin through the local seed binary, since registration no longer sets a password. The script mints an `mcp_` token and writes a project-scoped [OpenCode](https://opencode.ai) config in its own workspace. It does not edit `~/.config/opencode`. That config registers `http://127.0.0.1:8080/mcp` as a remote MCP server (`oauth: false`, `Authorization: Bearer {env:BLOG_MCP_TOKEN}`, `codemode: false`, `protocol: "legacy"`). `codemode: false` puts the server's `search` and `execute` tools on the model's tool list as `blog_search` and `blog_execute`.
 
 The script installs OpenCode CLI 2.4.2 (`@opencode/cli`) when that version is not already on `PATH` or in its cache, starts a private `opencode serve` in that workspace, and runs `opencode run --format json` against it on [`scripts/mcp-demo-prompt.txt`](../scripts/mcp-demo-prompt.txt). That prompt states the outcomes and does not include paths or code: search the API, write two drafts on a theme, list them, revise one, edit the page `mcp-demo-desk`, upsert `https://example.test/mcp-demo-harbor` twice, attach two sources, list storage, and try to read the current user. The script then reads those rows back through the REST API and exits non-zero if any check fails.
 

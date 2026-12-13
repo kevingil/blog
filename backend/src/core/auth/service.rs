@@ -20,8 +20,7 @@ use crate::{
 use super::{
     Account, AccountId, AccountUpdate, AuthorizationCode, IssuedMcpAccessToken, LoginInput,
     LoginResult, McpAccessToken, NewAuthorizationCode, NewMcpAccessToken, NewOauthClient,
-    OauthClient, OauthTokenRotation, PasswordUpdate, RegistrationInput, UserData,
-    workos::WorkosIdentity,
+    OauthClient, OauthTokenRotation, RegistrationInput, UserData, workos::WorkosIdentity,
 };
 
 /// Distinguishes an MCP access token from a JWT, which always contains `.`.
@@ -37,6 +36,12 @@ const BCRYPT_COST: u32 = 10;
 const BCRYPT_MAX_PASSWORD_BYTES: usize = 72;
 const BCRYPT_PARALLELISM: usize = 4;
 const TOKEN_LIFETIME: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+/// How recent a sign-in must be to delete the account.
+const RECENT_SIGN_IN_SECONDS: i64 = 10 * 60;
+/// Prefix of the value stored in `password_hash` once an account signs in
+/// only through WorkOS. It is not a bcrypt hash, so no password matches it.
+/// The random suffix still changes the session version when it is written.
+const WORKOS_ONLY_PREFIX: &str = "!workos:";
 /// Verified when no account matches the email, so a miss costs the same bcrypt
 /// work as a wrong password and timing does not reveal which emails exist.
 const UNKNOWN_ACCOUNT_HASH: &str = "$2b$10$jtQO49smyDNuKhbtFroZ5.x/dqeeUoR4iqDX4MEKn8azE7cs5LWrm";
@@ -46,9 +51,14 @@ pub struct Claims {
     pub sub: String,
     pub exp: usize,
     pub iat: usize,
-    /// Digest of the password hash the token was issued against. Changing the
-    /// password changes it, which signs out every earlier session.
+    /// Digest of the credential stamp (`password_hash`) the token was issued
+    /// against. Rewriting the stamp signs out every earlier session.
     pub sv: String,
+    /// When the person last signed in (Unix seconds). A refreshed token keeps
+    /// the original value, so refreshing does not count as a fresh sign-in.
+    /// Tokens issued before this claim existed have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth_time: Option<usize>,
 }
 
 #[async_trait]
@@ -278,10 +288,20 @@ impl AuthService {
             return Err(AppError::Unauthorized);
         };
 
+        if is_workos_only(&account.password_hash) {
+            self.verify_password(&input.password, UNKNOWN_ACCOUNT_HASH)
+                .await?;
+            return Err(AppError::Unauthorized);
+        }
         if !self
             .verify_password(&input.password, &account.password_hash)
             .await?
         {
+            return Err(AppError::Unauthorized);
+        }
+        // An account linked before its password was cleared still signs in
+        // only through WorkOS. Checked after bcrypt so timing stays the same.
+        if self.accounts.workos_user_id(account.id).await?.is_some() {
             return Err(AppError::Unauthorized);
         }
         Ok(account)
@@ -314,6 +334,7 @@ impl AuthService {
 
         if let Some(account) = self.accounts.find_by_workos_user_id(user_id).await? {
             let account = self.sync_workos_email(account, &identity, email).await;
+            let account = self.clear_password(account).await?;
             return self.issue_session(account);
         }
 
@@ -326,6 +347,7 @@ impl AuthService {
                     "account is linked to another WorkOS user".to_owned(),
                 ));
             }
+            let account = self.clear_password(account).await?;
             return self.issue_session(account);
         }
 
@@ -338,7 +360,7 @@ impl AuthService {
             id: AccountId(Uuid::new_v4()),
             name: workos_display_name(&identity, email),
             email: email.to_lowercase(),
-            password_hash: format!("!workos:{}", Uuid::new_v4()),
+            password_hash: workos_only_stamp(),
             role: registration_role(existing_accounts).to_owned(),
             created_at: None,
             updated_at: None,
@@ -361,8 +383,10 @@ impl AuthService {
         self.issue_session(account)
     }
 
-    /// Anyone may register while the database has no accounts; that first
-    /// account becomes the admin. After that only an admin can add accounts.
+    /// Adds an account that signs in only through WorkOS. It links on the
+    /// first WorkOS sign-in whose verified email matches. Anyone may do this
+    /// while the database has no accounts; that first account becomes the
+    /// admin. After that only an admin can add accounts.
     pub async fn register(
         &self,
         input: RegistrationInput,
@@ -374,15 +398,16 @@ impl AuthService {
             return Err(AppError::Forbidden);
         }
 
-        if self.accounts.find_by_email(&input.email).await?.is_some() {
+        let email = input.email.trim().to_lowercase();
+        if self.accounts.find_by_email_ci(&email).await?.is_some() {
             return Err(AppError::Conflict("resource already exists".to_owned()));
         }
 
         let account = Account {
             id: AccountId(Uuid::new_v4()),
             name: input.name,
-            email: input.email,
-            password_hash: self.hash_password(&input.password).await?,
+            email,
+            password_hash: workos_only_stamp(),
             role: registration_role(existing_accounts).to_owned(),
             created_at: None,
             updated_at: None,
@@ -503,42 +528,55 @@ impl AuthService {
         }
     }
 
-    /// Changes the password and returns a token for the new password. Tokens
-    /// issued before the change stop working.
-    pub async fn update_password(
-        &self,
-        id: AccountId,
-        update: PasswordUpdate,
-    ) -> Result<String, AppError> {
-        let account = self.get_account(id).await?;
-        if !self
-            .verify_password(&update.current_password, &account.password_hash)
-            .await?
-        {
-            return Err(AppError::Unauthorized);
+    /// Replaces a stored password with a WorkOS-only stamp, so the database
+    /// no longer holds a password for this account. The stamp changes the
+    /// session version, which signs out sessions issued before the link.
+    async fn clear_password(&self, account: Account) -> Result<Account, AppError> {
+        if is_workos_only(&account.password_hash) {
+            return Ok(account);
         }
-
-        let new_password_hash = self.hash_password(&update.new_password).await?;
-        if !self
+        let stamp = workos_only_stamp();
+        if self
             .accounts
-            .update_password_if_current(id, &account.password_hash, &new_password_hash)
+            .update_password_if_current(account.id, &account.password_hash, &stamp)
             .await?
         {
-            return Err(AppError::Unauthorized);
+            return Ok(Account {
+                password_hash: stamp,
+                ..account
+            });
         }
-        self.issue_token(&Account {
-            password_hash: new_password_hash,
-            ..account
-        })
+        // Another request changed the stamp first. Use what is stored now.
+        let current = self.get_account(account.id).await?;
+        if is_workos_only(&current.password_hash) {
+            Ok(current)
+        } else {
+            Err(AppError::Conflict(
+                "account changed during sign-in; try again".to_owned(),
+            ))
+        }
     }
 
-    pub async fn delete_account(&self, id: AccountId, password: &str) -> Result<(), AppError> {
+    /// Deletes the account. The caller must have signed in within the last
+    /// ten minutes (`auth_time` from the session token) and type the
+    /// account's email, so a stale or stolen session cannot delete it alone.
+    pub async fn delete_account(
+        &self,
+        id: AccountId,
+        confirm_email: &str,
+        auth_time: Option<usize>,
+    ) -> Result<(), AppError> {
         let account = self.get_account(id).await?;
-        if !self
-            .verify_password(password, &account.password_hash)
-            .await?
-        {
-            return Err(AppError::Unauthorized);
+        let signed_in_at = auth_time
+            .and_then(|value| i64::try_from(value).ok())
+            .unwrap_or(0);
+        if Utc::now().timestamp().saturating_sub(signed_in_at) > RECENT_SIGN_IN_SECONDS {
+            return Err(AppError::Forbidden);
+        }
+        if !confirm_email.trim().eq_ignore_ascii_case(&account.email) {
+            return Err(AppError::InvalidInput(
+                "Type your account email to confirm".to_owned(),
+            ));
         }
 
         if self
@@ -552,9 +590,20 @@ impl AuthService {
         }
     }
 
+    /// A session for a sign-in that just happened.
     pub fn issue_session(&self, account: Account) -> Result<LoginResult, AppError> {
+        let now = usize::try_from(Utc::now().timestamp()).map_err(AppError::internal)?;
+        self.renew_session(account, Some(now))
+    }
+
+    /// A new token that keeps the sign-in time of the token it replaces.
+    pub fn renew_session(
+        &self,
+        account: Account,
+        auth_time: Option<usize>,
+    ) -> Result<LoginResult, AppError> {
         Ok(LoginResult {
-            token: self.issue_token(&account)?,
+            token: self.issue_token_with_auth_time(&account, auth_time)?,
             user: UserData {
                 id: account.id.0.to_string(),
                 name: account.name,
@@ -565,6 +614,15 @@ impl AuthService {
     }
 
     pub fn issue_token(&self, account: &Account) -> Result<String, AppError> {
+        let now = usize::try_from(Utc::now().timestamp()).map_err(AppError::internal)?;
+        self.issue_token_with_auth_time(account, Some(now))
+    }
+
+    fn issue_token_with_auth_time(
+        &self,
+        account: &Account,
+        auth_time: Option<usize>,
+    ) -> Result<String, AppError> {
         let now = Utc::now().timestamp();
         let lifetime = i64::try_from(TOKEN_LIFETIME.as_secs()).map_err(AppError::internal)?;
         let expires_at = now
@@ -575,6 +633,7 @@ impl AuthService {
             exp: usize::try_from(expires_at).map_err(AppError::internal)?,
             iat: usize::try_from(now).map_err(AppError::internal)?,
             sv: session_version(&account.password_hash),
+            auth_time,
         };
 
         encode(
@@ -722,6 +781,14 @@ impl AuthService {
             );
         }
     }
+}
+
+fn workos_only_stamp() -> String {
+    format!("{WORKOS_ONLY_PREFIX}{}", Uuid::new_v4())
+}
+
+fn is_workos_only(password_hash: &str) -> bool {
+    password_hash.starts_with(WORKOS_ONLY_PREFIX)
 }
 
 fn unverified_email() -> AppError {

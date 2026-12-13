@@ -217,6 +217,31 @@ fn append_query(uri: &str, pairs: &[(&str, &str)]) -> String {
     out
 }
 
+/// The frontend page where a signed-in admin approves or denies the request.
+/// It carries only the OAuth request parameters.
+pub fn consent_page_url(public_app_url: &str, request: &AuthorizationRequest) -> String {
+    let mut pairs = vec![
+        ("response_type", request.response_type.as_str()),
+        ("client_id", request.client_id.as_str()),
+        ("redirect_uri", request.redirect_uri.as_str()),
+        ("code_challenge", request.code_challenge.as_str()),
+        (
+            "code_challenge_method",
+            request.code_challenge_method.as_str(),
+        ),
+    ];
+    if let Some(state) = request.state.as_deref() {
+        pairs.push(("state", state));
+    }
+    if let Some(scope) = request.scope.as_deref() {
+        pairs.push(("scope", scope));
+    }
+    append_query(
+        &format!("{}/oauth/consent", trim_trailing_slash(public_app_url)),
+        &pairs,
+    )
+}
+
 pub fn authorization_error_redirect(
     redirect_uri: &str,
     error: &str,

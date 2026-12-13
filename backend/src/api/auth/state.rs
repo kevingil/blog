@@ -29,6 +29,7 @@ pub struct AuthState {
     service: Arc<AuthService>,
     login_throttle: Arc<LoginThrottle>,
     public_base_url: String,
+    public_app_url: String,
     workos: Option<Arc<dyn WorkosAuthenticator>>,
 }
 
@@ -86,8 +87,19 @@ impl AuthState {
             service,
             login_throttle: Arc::new(LoginThrottle::default()),
             public_base_url: crate::core::auth::oauth::trim_trailing_slash(&public_base_url.into()),
+            public_app_url: "http://localhost:3000".to_owned(),
             workos: None,
         }
+    }
+
+    /// The frontend origin that hosts the MCP consent page.
+    pub fn with_public_app_url(mut self, public_app_url: impl Into<String>) -> Self {
+        self.public_app_url = crate::core::auth::oauth::trim_trailing_slash(&public_app_url.into());
+        self
+    }
+
+    pub fn public_app_url(&self) -> &str {
+        &self.public_app_url
     }
 
     pub fn with_workos(mut self, workos: Arc<dyn WorkosAuthenticator>) -> Self {

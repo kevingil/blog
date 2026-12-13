@@ -8,6 +8,6 @@ pub use service::{AccountRepository, AuthService, Claims, mcp_token_hash};
 pub use types::{
     Account, AccountId, AccountUpdate, AuthorizationCode, IssuedMcpAccessToken, LoginInput,
     LoginResult, McpAccessToken, NewAuthorizationCode, NewMcpAccessToken, NewOauthClient,
-    OauthClient, OauthTokenRotation, PasswordUpdate, RegistrationInput, UserData,
+    OauthClient, OauthTokenRotation, RegistrationInput, UserData,
 };
 pub use workos::{WorkosAuthenticator, WorkosIdentity};

@@ -225,6 +225,7 @@
         "tags": [
           "auth"
         ],
+        "description": "Requires a JWT session from a sign-in in the last ten minutes (403 otherwise; refreshing the token does not count) and the account email typed as `confirmEmail`. An MCP access token cannot delete the account.",
         "operationId": "authDeleteAccount",
         "requestBody": {
           "content": {
@@ -264,6 +265,16 @@
           },
           "401": {
             "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The last sign-in was more than ten minutes ago",
             "content": {
               "application/json": {
                 "schema": {
@@ -570,87 +581,6 @@
             }
           },
           "403": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AuthErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AuthErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AuthErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ]
-      }
-    },
-    "/auth/password": {
-      "put": {
-        "tags": [
-          "auth"
-        ],
-        "description": "Requires a JWT session. An MCP access token cannot change the password.",
-        "operationId": "authUpdatePassword",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdatePasswordRequest"
-              }
-            },
-            "multipart/form-data": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdatePasswordRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SuccessResponse_PasswordUpdateResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AuthErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
             "description": "",
             "content": {
               "application/json": {
@@ -4686,6 +4616,113 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/oauth/authorize/decision": {
+      "post": {
+        "tags": [
+          "oauth"
+        ],
+        "description": "Approves or denies an authorization request. Requires an admin JWT session; an MCP access token cannot approve. Returns the client redirect URI to send the browser to.",
+        "operationId": "oauthAuthorizeDecision",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OauthAuthorizeDecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OauthAuthorizeDecisionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OauthErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OauthErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The account is not an admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OauthErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/oauth/authorize/preview": {
+      "post": {
+        "tags": [
+          "oauth"
+        ],
+        "description": "Checks an authorization request for the consent page. Returns the client's name, or a redirect when the request must go straight back to the client.",
+        "operationId": "oauthAuthorizePreview",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OauthAuthorizeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OauthAuthorizePreviewResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OauthErrorBody"
                 }
               }
             }
@@ -9296,13 +9333,13 @@
       "DeleteAccountRequest": {
         "type": "object",
         "required": [
-          "password"
+          "confirmEmail"
         ],
         "properties": {
-          "password": {
+          "confirmEmail": {
             "type": "string",
-            "description": "Password UTF-8 encoding must not exceed 72 bytes.",
-            "maxLength": 72,
+            "description": "The account's email, typed to confirm the deletion.",
+            "maxLength": 255,
             "minLength": 1
           }
         }
@@ -10265,6 +10302,82 @@
           }
         }
       },
+      "OauthAuthorizeDecisionRequest": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/OauthAuthorizeRequest"
+          },
+          {
+            "type": "object",
+            "required": [
+              "decision"
+            ],
+            "properties": {
+              "decision": {
+                "type": "string",
+                "description": "`approve` or `deny`."
+              }
+            }
+          }
+        ]
+      },
+      "OauthAuthorizeDecisionResponse": {
+        "type": "object",
+        "required": [
+          "redirectTo"
+        ],
+        "properties": {
+          "redirectTo": {
+            "type": "string"
+          }
+        }
+      },
+      "OauthAuthorizePreviewResponse": {
+        "type": "object",
+        "properties": {
+          "clientName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Set when the request is valid and needs consent."
+          },
+          "redirectTo": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Set when the browser must go straight back to the client."
+          }
+        }
+      },
+      "OauthAuthorizeRequest": {
+        "type": "object",
+        "description": "The OAuth request parameters the consent page received.",
+        "properties": {
+          "response_type": {
+            "type": "string"
+          },
+          "client_id": {
+            "type": "string"
+          },
+          "redirect_uri": {
+            "type": "string"
+          },
+          "code_challenge": {
+            "type": "string"
+          },
+          "code_challenge_method": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          }
+        }
+      },
       "OauthErrorBody": {
         "type": "object",
         "required": [
@@ -10781,22 +10894,6 @@
               "null"
             ],
             "format": "uuid"
-          }
-        }
-      },
-      "PasswordUpdateResponse": {
-        "type": "object",
-        "description": "A password change signs out every earlier session, including the one that\nmade the request; `token` replaces it.",
-        "required": [
-          "message",
-          "token"
-        ],
-        "properties": {
-          "message": {
-            "type": "string"
-          },
-          "token": {
-            "type": "string"
           }
         }
       },
@@ -11450,8 +11547,7 @@
         "type": "object",
         "required": [
           "name",
-          "email",
-          "password"
+          "email"
         ],
         "properties": {
           "name": {
@@ -11461,13 +11557,8 @@
           },
           "email": {
             "type": "string",
-            "format": "email"
-          },
-          "password": {
-            "type": "string",
-            "description": "Password UTF-8 encoding must not exceed 72 bytes.",
-            "maxLength": 72,
-            "minLength": 8
+            "format": "email",
+            "description": "The account links to the WorkOS user who first signs in with this\nverified email. No password is stored."
           }
         }
       },
@@ -13341,30 +13432,6 @@
                     "$ref": "#/components/schemas/ImageAsset"
                   }
                 ]
-              }
-            }
-          }
-        }
-      },
-      "SuccessResponse_PasswordUpdateResponse": {
-        "type": "object",
-        "required": [
-          "data"
-        ],
-        "properties": {
-          "data": {
-            "type": "object",
-            "description": "A password change signs out every earlier session, including the one that\nmade the request; `token` replaces it.",
-            "required": [
-              "message",
-              "token"
-            ],
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "token": {
-                "type": "string"
               }
             }
           }
@@ -15572,27 +15639,6 @@
           },
           "newPath": {
             "type": "string"
-          }
-        }
-      },
-      "UpdatePasswordRequest": {
-        "type": "object",
-        "required": [
-          "currentPassword",
-          "newPassword"
-        ],
-        "properties": {
-          "currentPassword": {
-            "type": "string",
-            "description": "Password UTF-8 encoding must not exceed 72 bytes.",
-            "maxLength": 72,
-            "minLength": 6
-          },
-          "newPassword": {
-            "type": "string",
-            "description": "Password UTF-8 encoding must not exceed 72 bytes.",
-            "maxLength": 72,
-            "minLength": 6
           }
         }
       },

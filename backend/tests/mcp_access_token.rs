@@ -132,7 +132,8 @@ fn bearer(token: &str) -> String {
 }
 
 #[tokio::test]
-async fn mcp_access_tokens_authenticate_until_revoked_and_survive_password_changes() -> TestResult {
+async fn mcp_access_tokens_authenticate_until_revoked_and_survive_session_revocation() -> TestResult
+{
     let pool = test_pool()?;
     let accounts = Arc::new(DieselAccountRepository::new(pool.clone()));
     let articles = Arc::new(DieselArticleRepository::new(pool.clone()));
@@ -316,16 +317,6 @@ async fn mcp_access_tokens_authenticate_until_revoked_and_survive_password_chang
     )
     .await?;
     assert_eq!(status, StatusCode::UNAUTHORIZED, "{listed_with_token}");
-    let (status, password_denied) = call(
-        router.clone(),
-        Method::PUT,
-        "/auth/password",
-        json!({"currentPassword": PASSWORD, "newPassword": "new-password-1"}).to_string(),
-        Some(&mcp),
-    )
-    .await?;
-    assert_eq!(status, StatusCode::UNAUTHORIZED, "{password_denied}");
-
     let (status, draft_missing) = call(
         router.clone(),
         Method::POST,
@@ -356,15 +347,13 @@ async fn mcp_access_tokens_authenticate_until_revoked_and_survive_password_chang
     let (_, _, last_used_at, _) = stored_token(&pool, token_id).await?;
     assert!(last_used_at.is_some());
 
-    let (status, changed) = call(
-        router.clone(),
-        Method::PUT,
-        "/auth/password",
-        json!({"currentPassword": PASSWORD, "newPassword": "new-password-1"}).to_string(),
-        Some(&admin_jwt),
-    )
-    .await?;
-    assert_eq!(status, StatusCode::OK, "{changed}");
+    // Linking to WorkOS rewrites the credential stamp, which ends JWT sessions.
+    let workos_stamp = format!("!workos:{}", Uuid::new_v4());
+    assert!(
+        accounts
+            .update_password_if_current(admin_id, &admin.password_hash, &workos_stamp)
+            .await?
+    );
     let (status, old_jwt) = call(
         router.clone(),
         Method::POST,
@@ -375,18 +364,18 @@ async fn mcp_access_tokens_authenticate_until_revoked_and_survive_password_chang
     .await?;
     assert_eq!(status, StatusCode::UNAUTHORIZED, "{old_jwt}");
 
-    let (status, after_password) = call(
+    let (status, after_revocation) = call(
         router.clone(),
         Method::POST,
         "/blog/drafts",
-        json!({"title": format!("After password {}", Uuid::new_v4()), "markdown": "still"})
+        json!({"title": format!("After revocation {}", Uuid::new_v4()), "markdown": "still"})
             .to_string(),
         Some(&mcp),
     )
     .await?;
-    assert_eq!(status, StatusCode::CREATED, "{after_password}");
+    assert_eq!(status, StatusCode::CREATED, "{after_revocation}");
     assert_eq!(
-        after_password["data"]["article"]["author_id"],
+        after_revocation["data"]["article"]["author_id"],
         json!(admin_id.0.to_string())
     );
 
@@ -400,10 +389,11 @@ async fn mcp_access_tokens_authenticate_until_revoked_and_survive_password_chang
     .await?;
     assert_eq!(status, StatusCode::UNAUTHORIZED, "{revoked}");
 
-    let refreshed = changed["data"]["token"]
-        .as_str()
-        .ok_or_else(|| io::Error::other("password update omitted the replacement JWT"))?;
-    let refreshed = bearer(refreshed);
+    let relinked = Account {
+        password_hash: workos_stamp,
+        ..admin.clone()
+    };
+    let refreshed = bearer(&auth_service.issue_token(&relinked)?);
     let (status, revoked) = call(
         router.clone(),
         Method::DELETE,

@@ -137,11 +137,20 @@ impl AccountRepository for MockAccounts {
 
     async fn update_password_if_current(
         &self,
-        _id: AccountId,
-        _expected_password_hash: &str,
-        _new_password_hash: &str,
+        id: AccountId,
+        expected_password_hash: &str,
+        new_password_hash: &str,
     ) -> Result<bool, AppError> {
-        Ok(false)
+        let mut state = self.state();
+        let Some(account) = state
+            .accounts
+            .iter_mut()
+            .find(|account| account.id == id && account.password_hash == expected_password_hash)
+        else {
+            return Ok(false);
+        };
+        account.password_hash = new_password_hash.to_owned();
+        Ok(true)
     }
 
     async fn delete_if_password_hash(
@@ -312,7 +321,7 @@ async fn new_verified_oauth_login_creates_an_account_and_a_bearer_session() -> T
 }
 
 #[tokio::test]
-async fn verified_email_links_the_existing_account_without_replacing_its_password() -> TestResult {
+async fn verified_email_links_the_existing_account_and_clears_its_password() -> TestResult {
     let existing = account("ada@example.com", "correct-password").await?;
     let existing_hash = existing.password_hash.clone();
     let existing_id = existing.id;
@@ -322,13 +331,19 @@ async fn verified_email_links_the_existing_account_without_replacing_its_passwor
         identity("user_01LINK", "Ada@Example.com", true),
     )])));
     let (service, router) = app(repository.clone(), Some(workos))?;
+    let before_link = service.issue_token(&repository.state().accounts[0].clone())?;
     let (status, body) = callback(router, "link-code", &fresh_state()?).await?;
     assert_eq!(status, StatusCode::OK, "{body}");
     let token = body["data"]["token"].as_str().ok_or("missing token")?;
     let signed_in = service.authenticate(token).await?;
     assert_eq!(signed_in.id, existing_id);
     assert_eq!(signed_in.email, "ada@example.com");
-    assert_eq!(signed_in.password_hash, existing_hash);
+    assert_ne!(signed_in.password_hash, existing_hash);
+    assert!(signed_in.password_hash.starts_with("!workos:"));
+    assert!(matches!(
+        service.authenticate(&before_link).await,
+        Err(AppError::Unauthorized)
+    ));
     assert_eq!(
         repository.workos_user_id(existing_id).as_deref(),
         Some("user_01LINK")
@@ -338,9 +353,50 @@ async fn verified_email_links_the_existing_account_without_replacing_its_passwor
             email: "ada@example.com".to_owned(),
             password: "correct-password".to_owned(),
         })
-        .await?;
-    assert_eq!(password_login.id, existing_id);
+        .await;
+    assert!(matches!(password_login, Err(AppError::Unauthorized)));
     assert_eq!(repository.state().accounts.len(), 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn account_linked_before_its_password_was_cleared_cannot_use_the_password() -> TestResult {
+    let existing = account("ada@example.com", "correct-password").await?;
+    let existing_id = existing.id;
+    let repository = Arc::new(MockAccounts::with_accounts(vec![existing]));
+    repository
+        .state()
+        .links
+        .insert(existing_id, "user_01ADA".to_owned());
+    let (service, _) = app(repository.clone(), None)?;
+    let password_login = service
+        .authenticate_credentials(blog_backend::core::auth::LoginInput {
+            email: "ada@example.com".to_owned(),
+            password: "correct-password".to_owned(),
+        })
+        .await;
+    assert!(matches!(password_login, Err(AppError::Unauthorized)));
+    Ok(())
+}
+
+#[tokio::test]
+async fn next_workos_sign_in_clears_the_password_of_an_already_linked_account() -> TestResult {
+    let existing = account("ada@example.com", "correct-password").await?;
+    let existing_id = existing.id;
+    let repository = Arc::new(MockAccounts::with_accounts(vec![existing]));
+    repository
+        .state()
+        .links
+        .insert(existing_id, "user_01ADA".to_owned());
+    let workos = Arc::new(MockWorkos::new(HashMap::from([(
+        "again".to_owned(),
+        identity("user_01ADA", "ada@example.com", true),
+    )])));
+    let (_, router) = app(repository.clone(), Some(workos))?;
+    let (status, body) = callback(router, "again", &fresh_state()?).await?;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let stored = repository.state().accounts[0].clone();
+    assert!(stored.password_hash.starts_with("!workos:"));
     Ok(())
 }
 
