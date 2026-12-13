@@ -121,13 +121,15 @@ function TokenStreamText({ text, className = '', delay = 0 }: { text: string; cl
     }
 
     const tokens = tokenize(text)
-    const settleMs = 520
-    // Irregular arrival times, like a model streaming tokens.
+    const settleMs = 320
+    // Irregular arrival times, like a model streaming tokens, with one stall
+    // partway through.
+    const stallAt = Math.floor(tokens.length * (0.4 + Math.random() * 0.2))
     const starts: number[] = []
     let t = 0
     for (let i = 0; i < tokens.length; i++) {
       starts.push(t)
-      t += 55 + Math.random() * 75
+      t += 22 + Math.random() * 38 + (i === stallAt ? 260 + Math.random() * 160 : 0)
     }
 
     root.textContent = ''
@@ -137,10 +139,6 @@ function TokenStreamText({ text, className = '', delay = 0 }: { text: string; cl
       root.appendChild(span)
       return span
     })
-    const cursor = document.createElement('span')
-    cursor.textContent = '▍'
-    cursor.className = 'ml-px animate-pulse text-foreground/60'
-    root.appendChild(cursor)
 
     let frame = 0
     let begin = 0
@@ -176,11 +174,7 @@ function TokenStreamText({ text, className = '', delay = 0 }: { text: string; cl
         span.style.textShadow = Math.random() < strength ? GLITCH_SHADOW : ''
         span.style.opacity = String(0.55 + 0.45 * (1 - strength))
       })
-      if (elapsed < end) {
-        frame = requestAnimationFrame(render)
-      } else {
-        cursor.remove()
-      }
+      if (elapsed < end) frame = requestAnimationFrame(render)
     }
 
     const timer = window.setTimeout(() => {
@@ -298,7 +292,7 @@ export const HeroSection = () => {
       <FloatingParticles />
       {/* Keeps room above the articles for the galaxy; the tagline sits left of it. */}
       <div className="relative h-[26rem]">
-        <p className="px-2 pt-10 text-sm tracking-tight text-muted-foreground sm:px-0 lg:pl-[24%] lg:pt-[10rem]">
+        <p className="px-2 pt-10 text-xs tracking-tight text-muted-foreground sm:px-0 lg:pl-[24%] lg:pt-[10rem]">
           <TokenStreamText
             text="Hi, I'm a Software Engineer in San Francisco"
             delay={playIntro ? 2 : 0.3}
