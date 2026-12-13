@@ -157,8 +157,11 @@ async fn postgres_repository_and_http_auth_flow_preserve_atomic_fields() -> Test
     let app = router(auth.clone());
 
     let updated_email = format!("updated-{email}");
-    let (content_type, body) =
-        multipart(&[("name", "Updated Database User"), ("email", &updated_email)]);
+    let (content_type, body) = multipart(&[
+        ("name", "Updated Database User"),
+        ("email", &updated_email),
+        ("currentPassword", "correctpassword"),
+    ]);
     let (status, response) = call(
         app.clone(),
         Method::PUT,
@@ -230,51 +233,33 @@ async fn postgres_repository_and_http_auth_flow_preserve_atomic_fields() -> Test
             .await?
     );
 
-    let (content_type, body) = multipart(&[
-        ("currentPassword", "correctpassword"),
-        ("newPassword", "newpassword"),
-    ]);
-    let (status, changed) = call(
-        app.clone(),
-        Method::PUT,
-        "/auth/password",
-        &content_type,
-        body,
-        Some(&bearer),
-    )
-    .await?;
-    assert_eq!(status, StatusCode::OK);
-    let replacement = changed["data"]["token"]
-        .as_str()
-        .map(|token| format!("Bearer {token}"))
-        .ok_or_else(|| io::Error::other("password change returned no token"))?;
-
     let relogin = auth
         .login(LoginInput {
-            email: updated_email,
-            password: "newpassword".to_owned(),
+            email: updated_email.clone(),
+            password: "correctpassword".to_owned(),
         })
         .await?;
     assert!(!relogin.token.is_empty());
 
-    let (content_type, body) = multipart(&[("password", "newpassword")]);
+    let (content_type, body) = multipart(&[("confirmEmail", "someone-else@example.com")]);
     let (status, _) = call(
         app.clone(),
         Method::DELETE,
         "/auth/account",
         &content_type,
-        body.clone(),
+        body,
         Some(&bearer),
     )
     .await?;
-    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (content_type, body) = multipart(&[("confirmEmail", &updated_email)]);
     let (status, _) = call(
         app,
         Method::DELETE,
         "/auth/account",
         &content_type,
         body,
-        Some(&replacement),
+        Some(&bearer),
     )
     .await?;
     assert_eq!(status, StatusCode::OK);
@@ -294,7 +279,6 @@ async fn postgres_repository_and_http_auth_flow_preserve_atomic_fields() -> Test
         RegistrationInput {
             name: "Registered User".to_owned(),
             email: registration_email.clone(),
-            password: "registration-password".to_owned(),
         },
         Some(&admin),
     )
@@ -303,7 +287,7 @@ async fn postgres_repository_and_http_auth_flow_preserve_atomic_fields() -> Test
         .find_by_email(&registration_email)
         .await?
         .ok_or_else(|| io::Error::other("registered account not found"))?;
-    assert!(registered.password_hash.starts_with("$2b$10$"));
+    assert!(registered.password_hash.starts_with("!workos:"));
     assert!(
         repository
             .delete_if_password_hash(registered.id, &registered.password_hash)

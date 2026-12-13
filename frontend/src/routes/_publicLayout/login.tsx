@@ -42,7 +42,7 @@ function Login() {
       setError(
         isApiError(err) && err.status === 429
           ? 'Too many sign-in attempts. Try again in a few minutes.'
-          : 'Invalid email or password',
+          : 'Invalid email or password. If you have signed in with Google or email before, use those buttons above.',
       );
     } finally {
       setPending(null);
@@ -106,12 +106,16 @@ function Login() {
             )}
           </Button>
           <p className="text-center text-sm text-muted-foreground">
-            An existing account is linked when WorkOS marks that email verified.
+            Signing in with the same verified email links your existing account. After that it
+            signs in only this way, and its password is removed.
           </p>
         </div>
         {error && <div className="text-red-500 text-sm">{error}</div>}
         <form className="space-y-6" onSubmit={handleSubmit}>
           <p className="text-sm font-medium">Or use your password</p>
+          <p className="text-xs text-muted-foreground">
+            Only for accounts not yet linked. This option is going away.
+          </p>
           <div>
             <Label htmlFor="email" className="block text-sm font-medium">
               Email

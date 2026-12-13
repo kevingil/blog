@@ -158,27 +158,14 @@ export async function updateSignInEmail(
   }
 }
 
-/** A password change signs out every other session and returns this one's new token. */
-export async function updatePassword(formData: FormData): Promise<void> {
-  const { token } = await generatedData<{ message: string; token?: string }>(
-    Auth.authUpdatePassword({
-      body: {
-        currentPassword: requiredFormValue(formData, 'currentPassword'),
-        newPassword: requiredFormValue(formData, 'newPassword'),
-      },
-    }),
-    { credentialCheck: true },
-  );
-  const session = currentSession();
-  if (session && token) {
-    adopt(token, session.user);
-  }
-}
-
+/**
+ * Deletes the account. The server needs a sign-in from the last ten minutes
+ * (403 otherwise) and the account email typed to confirm.
+ */
 export async function deleteAccount(formData: FormData): Promise<void> {
   await generatedData<{ message: string }>(
     Auth.authDeleteAccount({
-      body: { password: requiredFormValue(formData, 'password') },
+      body: { confirmEmail: requiredFormValue(formData, 'confirmEmail') },
     }),
     { credentialCheck: true },
   );

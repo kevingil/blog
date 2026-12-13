@@ -327,9 +327,9 @@ export type DataSourceUpdateRequest = {
 
 export type DeleteAccountRequest = {
     /**
-     * Password UTF-8 encoding must not exceed 72 bytes.
+     * The account's email, typed to confirm the deletion.
      */
-    password: string;
+    confirmEmail: string;
 };
 
 export type DeleteArticleResponse = {
@@ -575,6 +575,41 @@ export type NamedCountResponse = {
     opens: number;
 };
 
+export type OauthAuthorizeDecisionRequest = OauthAuthorizeRequest & {
+    /**
+     * `approve` or `deny`.
+     */
+    decision: string;
+};
+
+export type OauthAuthorizeDecisionResponse = {
+    redirectTo: string;
+};
+
+export type OauthAuthorizePreviewResponse = {
+    /**
+     * Set when the request is valid and needs consent.
+     */
+    clientName?: string | null;
+    /**
+     * Set when the browser must go straight back to the client.
+     */
+    redirectTo?: string | null;
+};
+
+/**
+ * The OAuth request parameters the consent page received.
+ */
+export type OauthAuthorizeRequest = {
+    response_type?: string;
+    client_id?: string;
+    redirect_uri?: string;
+    code_challenge?: string;
+    code_challenge_method?: string;
+    state?: string;
+    scope?: string;
+};
+
 export type OauthErrorBody = {
     error: string;
     error_description: string;
@@ -708,15 +743,6 @@ export type PageUpdateRequest = {
     } | null;
     is_published?: boolean | null;
     image_upload_id?: string | null;
-};
-
-/**
- * A password change signs out every earlier session, including the one that
- * made the request; `token` replaces it.
- */
-export type PasswordUpdateResponse = {
-    message: string;
-    token: string;
 };
 
 export type PinResponse = {
@@ -877,11 +903,11 @@ export type RecordVisitResponse = {
 
 export type RegisterRequest = {
     name: string;
-    email: string;
     /**
-     * Password UTF-8 encoding must not exceed 72 bytes.
+     * The account links to the WorkOS user who first signs in with this
+     * verified email. No password is stored.
      */
-    password: string;
+    email: string;
 };
 
 export type RootResponse = {
@@ -1353,17 +1379,6 @@ export type SuccessResponsePageResponse = {
         updated_at: string;
         upload_file_id?: string | null;
         image?: null | ImageAsset;
-    };
-};
-
-export type SuccessResponsePasswordUpdateResponse = {
-    /**
-     * A password change signs out every earlier session, including the one that
-     * made the request; `token` replaces it.
-     */
-    data: {
-        message: string;
-        token: string;
     };
 };
 
@@ -1928,17 +1943,6 @@ export type UpdateFolderRequest = {
     newPath: string;
 };
 
-export type UpdatePasswordRequest = {
-    /**
-     * Password UTF-8 encoding must not exceed 72 bytes.
-     */
-    currentPassword: string;
-    /**
-     * Password UTF-8 encoding must not exceed 72 bytes.
-     */
-    newPassword: string;
-};
-
 export type UpdateSourceRequest = {
     title?: string | null;
     content?: string | null;
@@ -2137,6 +2141,10 @@ export type AuthDeleteAccountData = {
 export type AuthDeleteAccountErrors = {
     400: AuthErrorResponse;
     401: AuthErrorResponse;
+    /**
+     * The last sign-in was more than ten minutes ago
+     */
+    403: AuthErrorResponse;
     404: AuthErrorResponse;
     500: AuthErrorResponse;
 };
@@ -2300,28 +2308,6 @@ export type AuthRevokeMcpTokenResponses = {
 };
 
 export type AuthRevokeMcpTokenResponse = AuthRevokeMcpTokenResponses[keyof AuthRevokeMcpTokenResponses];
-
-export type AuthUpdatePasswordData = {
-    body: UpdatePasswordRequest;
-    path?: never;
-    query?: never;
-    url: '/auth/password';
-};
-
-export type AuthUpdatePasswordErrors = {
-    400: AuthErrorResponse;
-    401: AuthErrorResponse;
-    404: AuthErrorResponse;
-    500: AuthErrorResponse;
-};
-
-export type AuthUpdatePasswordError = AuthUpdatePasswordErrors[keyof AuthUpdatePasswordErrors];
-
-export type AuthUpdatePasswordResponses = {
-    200: SuccessResponsePasswordUpdateResponse;
-};
-
-export type AuthUpdatePasswordResponse = AuthUpdatePasswordResponses[keyof AuthUpdatePasswordResponses];
 
 export type AuthRefreshData = {
     body?: never;
@@ -3672,6 +3658,49 @@ export type RecordVisitResponses = {
 };
 
 export type RecordVisitResponse2 = RecordVisitResponses[keyof RecordVisitResponses];
+
+export type OauthAuthorizeDecisionData = {
+    body: OauthAuthorizeDecisionRequest;
+    path?: never;
+    query?: never;
+    url: '/oauth/authorize/decision';
+};
+
+export type OauthAuthorizeDecisionErrors = {
+    400: OauthErrorBody;
+    401: OauthErrorBody;
+    /**
+     * The account is not an admin
+     */
+    403: OauthErrorBody;
+};
+
+export type OauthAuthorizeDecisionError = OauthAuthorizeDecisionErrors[keyof OauthAuthorizeDecisionErrors];
+
+export type OauthAuthorizeDecisionResponses = {
+    200: OauthAuthorizeDecisionResponse;
+};
+
+export type OauthAuthorizeDecisionResponse2 = OauthAuthorizeDecisionResponses[keyof OauthAuthorizeDecisionResponses];
+
+export type OauthAuthorizePreviewData = {
+    body: OauthAuthorizeRequest;
+    path?: never;
+    query?: never;
+    url: '/oauth/authorize/preview';
+};
+
+export type OauthAuthorizePreviewErrors = {
+    400: OauthErrorBody;
+};
+
+export type OauthAuthorizePreviewError = OauthAuthorizePreviewErrors[keyof OauthAuthorizePreviewErrors];
+
+export type OauthAuthorizePreviewResponses = {
+    200: OauthAuthorizePreviewResponse;
+};
+
+export type OauthAuthorizePreviewResponse2 = OauthAuthorizePreviewResponses[keyof OauthAuthorizePreviewResponses];
 
 export type OauthRegisterClientData = {
     body: OauthRegisterRequest;

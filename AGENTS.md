@@ -39,9 +39,9 @@ bash .agents/start.sh     # ensure the daemon is up, bring the stack up, wait fo
 
 The checked-in example signs in as `ada@example.test` / `VerifyStack123!` and publishes `verification-note`.
 
-If that file is missing or has no `author`, the first account created through `POST /auth/register` becomes `admin` and the public author. After that, registration needs an admin's bearer token, and the accounts it creates stay `user`. Seed does not run again once any account exists.
+If that file is missing or has no `author`, the first account to sign in through WorkOS (or the first created through `POST /auth/register`) becomes `admin` and the public author. Registration takes a name and email only; the account has no password and links to the WorkOS user who first signs in with that verified email. After the first account, registration needs an admin's bearer token, and the accounts it creates stay `user`. Seed does not run again once any account exists. The seed author is the one local account that still has a password, for offline development.
 
-Sessions are 30-day JWTs bound to the account's current password hash. `POST /auth/refresh` renews a live token, which the dashboard does on each load. Changing the password or deleting the account ends every earlier token.
+Sessions are 30-day JWTs bound to the account's credential stamp (the `password_hash` column). `POST /auth/refresh` renews a live token, which the dashboard does on each load, and keeps the token's original `auth_time`. Linking an account to WorkOS replaces its password hash with a random `!workos:` stamp, which ends every earlier token; deleting the account does too. Password sign-in is refused for WorkOS-linked accounts. Deleting an account needs a sign-in from the last ten minutes and the typed email.
 
 ## Test
 

@@ -109,7 +109,8 @@ pub async fn build(config: Config) -> anyhow::Result<Application> {
             config.jwt_secret.expose_secret(),
         )?),
         config.public_api_url.clone(),
-    );
+    )
+    .with_public_app_url(config.public_app_url.clone());
     if let Some(settings) = config.workos.clone() {
         auth = auth.with_workos(Arc::new(WorkosHttpClient::new(settings)?));
     }

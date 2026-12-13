@@ -189,24 +189,17 @@ fn bearer(token: &str) -> String {
     format!("Bearer {token}")
 }
 
-fn authorize_form(
-    client_id: &str,
-    challenge: &str,
-    email: &str,
-    password: &str,
-    decision: &str,
-) -> String {
-    form(&[
-        ("response_type", "code"),
-        ("client_id", client_id),
-        ("redirect_uri", REDIRECT),
-        ("code_challenge", challenge),
-        ("code_challenge_method", "S256"),
-        ("state", "state-1"),
-        ("email", email),
-        ("password", password),
-        ("decision", decision),
-    ])
+fn authorize_decision(client_id: &str, challenge: &str, decision: &str) -> String {
+    json!({
+        "response_type": "code",
+        "client_id": client_id,
+        "redirect_uri": REDIRECT,
+        "code_challenge": challenge,
+        "code_challenge_method": "S256",
+        "state": "state-1",
+        "decision": decision,
+    })
+    .to_string()
 }
 
 #[tokio::test]
@@ -269,6 +262,7 @@ async fn oauth_metadata_registration_and_pkce_issue_a_revocable_token() -> TestR
         organization_id: None,
     };
     accounts.create(&member).await?;
+    let member_jwt = bearer(&auth_service.issue_token(&member)?);
 
     let resource = call(
         router.clone(),
@@ -418,7 +412,7 @@ async fn oauth_metadata_registration_and_pkce_issue_a_revocable_token() -> TestR
     assert_eq!(unknown.status, StatusCode::BAD_REQUEST, "{}", unknown.text);
     assert!(unknown.headers.get("location").is_none());
 
-    let form_page = call(
+    let consent = call(
         router.clone(),
         Method::GET,
         &format!(
@@ -430,33 +424,53 @@ async fn oauth_metadata_registration_and_pkce_issue_a_revocable_token() -> TestR
         None,
     )
     .await?;
-    assert_eq!(form_page.status, StatusCode::OK, "{}", form_page.text);
-    assert!(form_page.text.contains("Claude"));
-    assert!(form_page.text.contains("Approve"));
+    assert_eq!(consent.status, StatusCode::FOUND, "{}", consent.text);
+    let consent_location = header_str(&consent, "location")?;
+    assert!(consent_location.starts_with("http://localhost:3000/oauth/consent?"));
+    assert_eq!(
+        query_param(consent_location, "client_id").as_deref(),
+        Some(client_id.as_str())
+    );
+    assert_eq!(
+        query_param(consent_location, "state").as_deref(),
+        Some("state-1")
+    );
 
-    let wrong_password = call(
+    let preview = call(
         router.clone(),
         Method::POST,
-        "/oauth/authorize",
-        "application/x-www-form-urlencoded",
-        authorize_form(&client_id, &challenge, &admin.email, "nope-pass", "approve"),
+        "/oauth/authorize/preview",
+        "application/json",
+        authorize_decision(&client_id, &challenge, "approve"),
+        None,
+    )
+    .await?;
+    assert_eq!(preview.status, StatusCode::OK, "{}", preview.text);
+    assert_eq!(preview.json["clientName"], "Claude");
+
+    let anonymous_approval = call(
+        router.clone(),
+        Method::POST,
+        "/oauth/authorize/decision",
+        "application/json",
+        authorize_decision(&client_id, &challenge, "approve"),
         None,
     )
     .await?;
     assert_eq!(
-        wrong_password.status,
+        anonymous_approval.status,
         StatusCode::UNAUTHORIZED,
         "{}",
-        wrong_password.text
+        anonymous_approval.text
     );
 
     let member_attempt = call(
         router.clone(),
         Method::POST,
-        "/oauth/authorize",
-        "application/x-www-form-urlencoded",
-        authorize_form(&client_id, &challenge, &member.email, PASSWORD, "approve"),
-        None,
+        "/oauth/authorize/decision",
+        "application/json",
+        authorize_decision(&client_id, &challenge, "approve"),
+        Some(&member_jwt),
     )
     .await?;
     assert_eq!(
@@ -466,17 +480,37 @@ async fn oauth_metadata_registration_and_pkce_issue_a_revocable_token() -> TestR
         member_attempt.text
     );
 
+    let denied = call(
+        router.clone(),
+        Method::POST,
+        "/oauth/authorize/decision",
+        "application/json",
+        authorize_decision(&client_id, &challenge, "deny"),
+        Some(&admin_jwt),
+    )
+    .await?;
+    assert_eq!(denied.status, StatusCode::OK, "{}", denied.text);
+    let denied_location = denied.json["redirectTo"]
+        .as_str()
+        .ok_or_else(|| io::Error::other("denial omitted redirectTo"))?;
+    assert_eq!(
+        query_param(denied_location, "error").as_deref(),
+        Some("access_denied")
+    );
+
     let approved = call(
         router.clone(),
         Method::POST,
-        "/oauth/authorize",
-        "application/x-www-form-urlencoded",
-        authorize_form(&client_id, &challenge, &admin.email, PASSWORD, "approve"),
-        None,
+        "/oauth/authorize/decision",
+        "application/json",
+        authorize_decision(&client_id, &challenge, "approve"),
+        Some(&admin_jwt),
     )
     .await?;
-    assert_eq!(approved.status, StatusCode::FOUND, "{}", approved.text);
-    let approved_location = header_str(&approved, "location")?;
+    assert_eq!(approved.status, StatusCode::OK, "{}", approved.text);
+    let approved_location = approved.json["redirectTo"]
+        .as_str()
+        .ok_or_else(|| io::Error::other("approval omitted redirectTo"))?;
     assert!(approved_location.starts_with(REDIRECT));
     assert_eq!(
         query_param(approved_location, "state").as_deref(),
@@ -528,7 +562,7 @@ async fn oauth_metadata_registration_and_pkce_issue_a_revocable_token() -> TestR
     assert_eq!(reused.status, StatusCode::BAD_REQUEST, "{}", reused.text);
     assert_eq!(reused.json["error"], "invalid_grant");
 
-    let redirect_code = approval_code(&router, &client_id, &challenge, &admin.email).await?;
+    let redirect_code = approval_code(&router, &client_id, &challenge, &admin_jwt).await?;
     let wrong_redirect = token_request(
         &router,
         &form(&[
@@ -548,7 +582,7 @@ async fn oauth_metadata_registration_and_pkce_issue_a_revocable_token() -> TestR
     );
     assert_eq!(wrong_redirect.json["error"], "invalid_grant");
 
-    let code = approval_code(&router, &client_id, &challenge, &admin.email).await?;
+    let code = approval_code(&router, &client_id, &challenge, &admin_jwt).await?;
     let issued = token_request(
         &router,
         &form(&[
@@ -616,22 +650,6 @@ async fn oauth_metadata_registration_and_pkce_issue_a_revocable_token() -> TestR
     )
     .await?;
     assert_eq!(minted.status, StatusCode::UNAUTHORIZED, "{}", minted.text);
-    let password_change = call(
-        router.clone(),
-        Method::PUT,
-        "/auth/password",
-        "application/json",
-        json!({"currentPassword": PASSWORD, "newPassword": "new-password-1"}).to_string(),
-        Some(&bearer(&access_token)),
-    )
-    .await?;
-    assert_eq!(
-        password_change.status,
-        StatusCode::UNAUTHORIZED,
-        "{}",
-        password_change.text
-    );
-
     let listed = call(
         router.clone(),
         Method::GET,
@@ -657,22 +675,12 @@ async fn oauth_metadata_registration_and_pkce_issue_a_revocable_token() -> TestR
         .ok_or_else(|| io::Error::other("listed token omitted id"))?
         .to_owned();
 
-    let changed = call(
-        router.clone(),
-        Method::PUT,
-        "/auth/password",
-        "application/json",
-        json!({"currentPassword": PASSWORD, "newPassword": "new-password-1"}).to_string(),
-        Some(&admin_jwt),
-    )
-    .await?;
-    assert_eq!(changed.status, StatusCode::OK, "{}", changed.text);
     let still = call(
         router.clone(),
         Method::POST,
         "/blog/drafts",
         "application/json",
-        json!({"title": format!("After password {}", Uuid::new_v4()), "markdown": "still"})
+        json!({"title": format!("Still valid {}", Uuid::new_v4()), "markdown": "still"})
             .to_string(),
         Some(&bearer(&access_token)),
     )
@@ -743,16 +751,13 @@ async fn oauth_metadata_registration_and_pkce_issue_a_revocable_token() -> TestR
         old_access.text
     );
 
-    let replacement = changed.json["data"]["token"]
-        .as_str()
-        .ok_or_else(|| io::Error::other("password update omitted the replacement JWT"))?;
     let revoked = call(
         router.clone(),
         Method::DELETE,
         &format!("/auth/mcp-tokens/{token_id}"),
         "application/json",
         Body::empty(),
-        Some(&bearer(replacement)),
+        Some(&admin_jwt),
     )
     .await?;
     assert_eq!(revoked.status, StatusCode::OK, "{}", revoked.text);
@@ -818,21 +823,23 @@ async fn approval_code(
     router: &Router,
     client_id: &str,
     challenge: &str,
-    email: &str,
+    session: &str,
 ) -> TestResult<String> {
     let approved = call(
         router.clone(),
         Method::POST,
-        "/oauth/authorize",
-        "application/x-www-form-urlencoded",
-        authorize_form(client_id, challenge, email, PASSWORD, "approve"),
-        None,
+        "/oauth/authorize/decision",
+        "application/json",
+        authorize_decision(client_id, challenge, "approve"),
+        Some(session),
     )
     .await?;
-    if approved.status != StatusCode::FOUND {
+    if approved.status != StatusCode::OK {
         return Err(io::Error::other(format!("approval failed: {}", approved.text)).into());
     }
-    let location = header_str(&approved, "location")?;
+    let location = approved.json["redirectTo"]
+        .as_str()
+        .ok_or_else(|| io::Error::other("approval omitted redirectTo"))?;
     query_param(location, "code")
         .ok_or_else(|| io::Error::other("approval omitted the code").into())
 }

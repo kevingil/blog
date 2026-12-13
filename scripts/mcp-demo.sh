@@ -179,17 +179,27 @@ if ! pkg-config --exists libpq 2>/dev/null; then
   exit 1
 fi
 
-echo "building blog-backend, migrate, and external-fixtures"
+echo "building blog-backend, migrate, seed, and external-fixtures"
 # rust-toolchain.toml lives in backend/, and rustup only discovers it from cwd.
 (
   cd "$root/backend"
-  cargo build --locked --bin blog-backend --bin migrate --bin external-fixtures
+  cargo build --locked --bin blog-backend --bin migrate --bin seed --bin external-fixtures
 )
 
 bin_dir="$root/backend/target/debug"
 database_url="postgres://blog:blog@127.0.0.1:55433/blog_mcp_demo"
 echo "applying migrations"
 DATABASE_URL="$database_url" "$bin_dir/migrate"
+
+# Registration no longer sets a password (accounts sign in through WorkOS).
+# The local seed still creates a password admin on an empty database, which
+# is the only way this offline demo gets a JWT session.
+demo_seed="$(mktemp)"
+node -e 'process.stdout.write(JSON.stringify({author:{name:process.argv[1],email:process.argv[2],password:process.argv[3]}}))' \
+  "$demo_name" "$demo_email" "$demo_password" >"$demo_seed"
+echo "seeding $demo_email"
+SEED_FILE="$demo_seed" DATABASE_URL="$database_url" "$bin_dir/seed"
+rm -f "$demo_seed"
 
 pids=()
 cleanup() {
@@ -296,15 +306,6 @@ http() {
   HTTP_BODY="$(cat "$tmp")"
   rm -f "$tmp"
 }
-
-echo "registering $demo_email"
-http POST /auth/register "{\"name\":\"$demo_name\",\"email\":\"$demo_email\",\"password\":\"$demo_password\"}"
-if [ "$HTTP_CODE" -ne 200 ] && [ "$HTTP_CODE" -ne 201 ] && [ "$HTTP_CODE" -ne 409 ]; then
-  echo "register failed with HTTP $HTTP_CODE" >&2
-  printf '%s\n' "$HTTP_BODY" | head -c 400 >&2
-  echo >&2
-  exit 1
-fi
 
 http POST /auth/login "{\"email\":\"$demo_email\",\"password\":\"$demo_password\"}"
 if [ "$HTTP_CODE" -ne 200 ]; then

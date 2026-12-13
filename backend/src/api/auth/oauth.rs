@@ -2,8 +2,8 @@ use axum::{
     Json,
     extract::{Form, Query, State},
     http::{
-        HeaderValue, StatusCode,
-        header::{CACHE_CONTROL, LOCATION, RETRY_AFTER},
+        HeaderMap, HeaderValue, StatusCode,
+        header::{CACHE_CONTROL, LOCATION},
     },
     response::{Html, IntoResponse, Response},
 };
@@ -11,11 +11,11 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use crate::core::auth::oauth::{
-    AuthorizationPreview, AuthorizationRequest, OauthClientRegistration, OauthError, resource_url,
-    trim_trailing_slash,
+    AuthorizationPreview, AuthorizationRequest, OauthClientRegistration, OauthError,
+    consent_page_url, resource_url, trim_trailing_slash,
 };
 
-use super::state::AuthState;
+use super::state::{AuthState, bearer_token};
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ProtectedResourceMetadata {
@@ -107,12 +107,64 @@ pub struct AuthorizeParams {
     state: String,
     #[serde(default)]
     scope: String,
+}
+
+/// The OAuth request parameters the consent page received.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct OauthAuthorizeRequest {
     #[serde(default)]
-    email: String,
+    response_type: String,
     #[serde(default)]
-    password: String,
+    client_id: String,
     #[serde(default)]
+    redirect_uri: String,
+    #[serde(default)]
+    code_challenge: String,
+    #[serde(default)]
+    code_challenge_method: String,
+    #[serde(default)]
+    state: String,
+    #[serde(default)]
+    scope: String,
+}
+
+impl OauthAuthorizeRequest {
+    fn authorization_request(&self) -> AuthorizationRequest {
+        AuthorizationRequest {
+            response_type: self.response_type.clone(),
+            client_id: self.client_id.clone(),
+            redirect_uri: self.redirect_uri.clone(),
+            code_challenge: self.code_challenge.clone(),
+            code_challenge_method: self.code_challenge_method.clone(),
+            state: Some(self.state.clone()).filter(|state| !state.is_empty()),
+            scope: Some(self.scope.clone()).filter(|scope| !scope.is_empty()),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct OauthAuthorizePreviewResponse {
+    /// Set when the request is valid and needs consent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub client_name: Option<String>,
+    /// Set when the browser must go straight back to the client.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub redirect_to: Option<String>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct OauthAuthorizeDecisionRequest {
+    #[serde(flatten)]
+    request: OauthAuthorizeRequest,
+    /// `approve` or `deny`.
     decision: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct OauthAuthorizeDecisionResponse {
+    pub redirect_to: String,
 }
 
 fn protected_resource(base: &str) -> ProtectedResourceMetadata {
@@ -296,115 +348,133 @@ pub async fn oauth_token(
     }
 }
 
+/// Sends the browser to the frontend consent page, where the signed-in admin
+/// approves with their WorkOS session. Invalid requests fail here, before any
+/// page loads, and protocol errors go back to the client's redirect URI.
 pub async fn oauth_authorize_form(
     State(state): State<AuthState>,
     Query(params): Query<AuthorizeParams>,
 ) -> Response {
-    render_authorize(&state, &params, None, None).await
-}
-
-pub async fn oauth_authorize_submit(
-    State(state): State<AuthState>,
-    body: Result<Form<AuthorizeParams>, axum::extract::rejection::FormRejection>,
-) -> Response {
-    let Ok(Form(params)) = body else {
-        return Html(page(
-            "Sign-in failed",
-            "<p>The sign-in form was not valid.</p>",
-        ))
-        .into_response();
-    };
-    if params.decision == "deny" {
-        return match state
-            .service()
-            .preview_authorization(&authorization_request(&params))
-            .await
-        {
-            Ok(AuthorizationPreview::Redirect(location)) => redirect_to(&location),
-            Ok(AuthorizationPreview::Consent { .. }) => redirect_to(&denied_redirect(&params)),
-            Err(error) => authorize_error(error),
-        };
-    }
-    if let Some(wait) = state.login_throttle().retry_after(&params.email) {
-        let mut response = render_authorize(
-            &state,
-            &params,
-            Some("Too many sign-in attempts. Try again later."),
-            Some(StatusCode::TOO_MANY_REQUESTS),
-        )
-        .await;
-        if let Ok(value) = HeaderValue::from_str(&wait.as_secs().max(1).to_string()) {
-            response.headers_mut().insert(RETRY_AFTER, value);
-        }
-        return response;
-    }
-    let email = params.email.clone();
-    let login = state
-        .service()
-        .authenticate_credentials(crate::core::auth::LoginInput {
-            email: params.email.clone(),
-            password: params.password.clone(),
-        })
-        .await;
-    let account = match login {
-        Ok(account) => {
-            state.login_throttle().record_success(&email);
-            account
-        }
-        Err(crate::error::AppError::Unauthorized) => {
-            state.login_throttle().record_failure(&email);
-            return render_authorize(
-                &state,
-                &params,
-                Some("Sign-in failed."),
-                Some(StatusCode::UNAUTHORIZED),
-            )
-            .await;
-        }
-        Err(_) => {
-            return authorize_error(OauthError::Internal(crate::error::AppError::internal(
-                "sign-in failed",
-            )));
-        }
-    };
-    match state
-        .service()
-        .grant_authorization_code(&account, &authorization_request(&params))
-        .await
-    {
-        Ok(location) => redirect_to(&location),
-        Err(OauthError::AccessDenied) => {
-            render_authorize(
-                &state,
-                &params,
-                Some("An admin account is required."),
-                Some(StatusCode::FORBIDDEN),
-            )
-            .await
+    let request = authorization_request(&params);
+    match state.service().preview_authorization(&request).await {
+        Ok(AuthorizationPreview::Redirect(location)) => redirect_to(&location),
+        Ok(AuthorizationPreview::Consent { .. }) => {
+            redirect_to(&consent_page_url(state.public_app_url(), &request))
         }
         Err(error) => authorize_error(error),
     }
 }
 
-async fn render_authorize(
-    state: &AuthState,
-    params: &AuthorizeParams,
-    message: Option<&str>,
-    status: Option<StatusCode>,
+#[utoipa::path(
+    post,
+    path = "/oauth/authorize/preview",
+    operation_id = "oauthAuthorizePreview",
+    tag = "oauth",
+    description = "Checks an authorization request for the consent page. Returns the client's name, or a redirect when the request must go straight back to the client.",
+    request_body = OauthAuthorizeRequest,
+    responses(
+        (status = 200, body = OauthAuthorizePreviewResponse),
+        (status = 400, body = OauthErrorBody)
+    )
+)]
+pub async fn oauth_authorize_preview(
+    State(state): State<AuthState>,
+    body: Result<Json<OauthAuthorizeRequest>, axum::extract::rejection::JsonRejection>,
 ) -> Response {
+    let Ok(Json(body)) = body else {
+        return oauth_error_response(OauthError::InvalidRequest("the request body is invalid"));
+    };
     match state
         .service()
-        .preview_authorization(&authorization_request(params))
+        .preview_authorization(&body.authorization_request())
         .await
     {
-        Ok(AuthorizationPreview::Redirect(location)) => redirect_to(&location),
-        Ok(AuthorizationPreview::Consent { client_name }) => (
-            status.unwrap_or(StatusCode::OK),
-            Html(consent_page(&client_name, params, message)),
+        Ok(AuthorizationPreview::Consent { client_name }) => Json(OauthAuthorizePreviewResponse {
+            client_name: Some(client_name),
+            redirect_to: None,
+        })
+        .into_response(),
+        Ok(AuthorizationPreview::Redirect(location)) => Json(OauthAuthorizePreviewResponse {
+            client_name: None,
+            redirect_to: Some(location),
+        })
+        .into_response(),
+        Err(error) => oauth_error_response(error),
+    }
+}
+
+#[utoipa::path(
+    post,
+    path = "/oauth/authorize/decision",
+    operation_id = "oauthAuthorizeDecision",
+    tag = "oauth",
+    description = "Approves or denies an authorization request. Requires an admin JWT session; an MCP access token cannot approve. Returns the client redirect URI to send the browser to.",
+    security(("bearerAuth" = [])),
+    request_body = OauthAuthorizeDecisionRequest,
+    responses(
+        (status = 200, body = OauthAuthorizeDecisionResponse),
+        (status = 400, body = OauthErrorBody),
+        (status = 401, body = OauthErrorBody),
+        (status = 403, body = OauthErrorBody, description = "The account is not an admin")
+    )
+)]
+pub async fn oauth_authorize_decision(
+    State(state): State<AuthState>,
+    headers: HeaderMap,
+    body: Result<Json<OauthAuthorizeDecisionRequest>, axum::extract::rejection::JsonRejection>,
+) -> Response {
+    let Some(account) = session_from(&state, &headers).await else {
+        return oauth_failure(
+            StatusCode::UNAUTHORIZED,
+            "unauthorized",
+            "sign in to approve this request",
+        );
+    };
+    let Ok(Json(body)) = body else {
+        return oauth_error_response(OauthError::InvalidRequest("the request body is invalid"));
+    };
+    let request = body.request.authorization_request();
+    let location = match body.decision.as_str() {
+        "approve" => {
+            state
+                .service()
+                .grant_authorization_code(&account, &request)
+                .await
+        }
+        "deny" => match state.service().preview_authorization(&request).await {
+            Ok(AuthorizationPreview::Redirect(location)) => Ok(location),
+            Ok(AuthorizationPreview::Consent { .. }) => {
+                Ok(crate::core::auth::oauth::authorization_error_redirect(
+                    &request.redirect_uri,
+                    "access_denied",
+                    "The owner denied the request",
+                    request.state.as_deref(),
+                ))
+            }
+            Err(error) => Err(error),
+        },
+        _ => Err(OauthError::InvalidRequest(
+            "decision must be approve or deny",
+        )),
+    };
+    match location {
+        Ok(redirect_to) => (
+            StatusCode::OK,
+            [(CACHE_CONTROL, HeaderValue::from_static("no-store"))],
+            Json(OauthAuthorizeDecisionResponse { redirect_to }),
         )
             .into_response(),
-        Err(error) => authorize_error(error),
+        Err(error) => oauth_error_response(error),
     }
+}
+
+/// The account behind a JWT session. MCP access tokens are refused.
+async fn session_from(
+    state: &AuthState,
+    headers: &HeaderMap,
+) -> Option<crate::core::auth::Account> {
+    let token = bearer_token(headers)?;
+    state.service().authenticate(token).await.ok()
 }
 
 fn authorization_request(params: &AuthorizeParams) -> AuthorizationRequest {
@@ -417,20 +487,6 @@ fn authorization_request(params: &AuthorizeParams) -> AuthorizationRequest {
         state: Some(params.state.clone()).filter(|state| !state.is_empty()),
         scope: Some(params.scope.clone()).filter(|scope| !scope.is_empty()),
     }
-}
-
-fn denied_redirect(params: &AuthorizeParams) -> String {
-    let state = if params.state.is_empty() {
-        None
-    } else {
-        Some(params.state.as_str())
-    };
-    crate::core::auth::oauth::authorization_error_redirect(
-        &params.redirect_uri,
-        "access_denied",
-        "The owner denied the request",
-        state,
-    )
 }
 
 fn authorize_error(error: OauthError) -> Response {
@@ -525,52 +581,6 @@ fn redirect_to(location: &str) -> Response {
         )
             .into_response(),
     }
-}
-
-fn consent_page(client_name: &str, params: &AuthorizeParams, message: Option<&str>) -> String {
-    let notice = message
-        .map(|message| format!("<p>{}</p>", escape(message)))
-        .unwrap_or_default();
-    page(
-        "Approve MCP access",
-        &format!(
-            "{notice}<p><strong>{}</strong> wants to connect.</p>\
-             <form method=\"post\" action=\"/oauth/authorize\">\
-             {hidden}\
-             <label>Email <input name=\"email\" type=\"email\" autocomplete=\"username\"></label>\
-             <label>Password <input name=\"password\" type=\"password\" autocomplete=\"current-password\"></label>\
-             <button type=\"submit\" name=\"decision\" value=\"approve\">Approve</button>\
-             <button type=\"submit\" name=\"decision\" value=\"deny\">Deny</button>\
-             </form>",
-            escape(client_name),
-            notice = notice,
-            hidden = hidden_fields(params),
-        ),
-    )
-}
-
-fn hidden_fields(params: &AuthorizeParams) -> String {
-    [
-        ("response_type", params.response_type.as_str()),
-        ("client_id", params.client_id.as_str()),
-        ("redirect_uri", params.redirect_uri.as_str()),
-        ("code_challenge", params.code_challenge.as_str()),
-        (
-            "code_challenge_method",
-            params.code_challenge_method.as_str(),
-        ),
-        ("state", params.state.as_str()),
-        ("scope", params.scope.as_str()),
-    ]
-    .into_iter()
-    .map(|(name, value)| {
-        format!(
-            "<input type=\"hidden\" name=\"{}\" value=\"{}\">",
-            escape(name),
-            escape(value)
-        )
-    })
-    .collect()
 }
 
 fn page(title: &str, body: &str) -> String {

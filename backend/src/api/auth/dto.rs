@@ -6,7 +6,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::core::auth::{
-    AccountUpdate, IssuedMcpAccessToken, LoginInput, LoginResult, McpAccessToken, PasswordUpdate,
+    AccountUpdate, IssuedMcpAccessToken, LoginInput, LoginResult, McpAccessToken,
     RegistrationInput, UserData,
 };
 
@@ -46,11 +46,10 @@ pub struct LoginRequest {
 pub struct RegisterRequest {
     #[schema(min_length = 2, max_length = 100)]
     pub name: String,
+    /// The account links to the WorkOS user who first signs in with this
+    /// verified email. No password is stored.
     #[schema(format = Email)]
     pub email: String,
-    /// Password UTF-8 encoding must not exceed 72 bytes.
-    #[schema(min_length = 8, max_length = 72)]
-    pub password: String,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -99,34 +98,15 @@ pub struct UpdateAccountRequest {
 
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct UpdatePasswordRequest {
-    /// Password UTF-8 encoding must not exceed 72 bytes.
-    #[schema(min_length = 6, max_length = 72)]
-    pub current_password: String,
-    /// Password UTF-8 encoding must not exceed 72 bytes.
-    #[schema(min_length = 6, max_length = 72)]
-    pub new_password: String,
-}
-
-#[derive(Debug, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
 pub struct DeleteAccountRequest {
-    /// Password UTF-8 encoding must not exceed 72 bytes.
-    #[schema(min_length = 1, max_length = 72)]
-    pub password: String,
+    /// The account's email, typed to confirm the deletion.
+    #[schema(min_length = 1, max_length = 255)]
+    pub confirm_email: String,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct MessageResponse {
     pub message: &'static str,
-}
-
-/// A password change signs out every earlier session, including the one that
-/// made the request; `token` replaces it.
-#[derive(Debug, Serialize, ToSchema)]
-pub struct PasswordUpdateResponse {
-    pub message: &'static str,
-    pub token: String,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -176,8 +156,6 @@ impl Validate for RegisterRequest {
         let mut issues = Vec::new();
         validate_length(&mut issues, "Name", &self.name, 2, Some(100));
         validate_email(&mut issues, "Email", &self.email);
-        validate_length(&mut issues, "Password", &self.password, 8, None);
-        validate_password_bytes(&mut issues, "Password", &self.password);
         issues
     }
 }
@@ -190,23 +168,6 @@ impl Validate for UpdateAccountRequest {
         if let Some(password) = &self.current_password {
             validate_password_bytes(&mut issues, "CurrentPassword", password);
         }
-        issues
-    }
-}
-
-impl Validate for UpdatePasswordRequest {
-    fn validate(&self) -> Vec<ValidationIssue> {
-        let mut issues = Vec::new();
-        validate_length(
-            &mut issues,
-            "CurrentPassword",
-            &self.current_password,
-            6,
-            None,
-        );
-        validate_password_bytes(&mut issues, "CurrentPassword", &self.current_password);
-        validate_length(&mut issues, "NewPassword", &self.new_password, 6, None);
-        validate_password_bytes(&mut issues, "NewPassword", &self.new_password);
         issues
     }
 }
@@ -290,14 +251,13 @@ impl Validate for CreateMcpTokenRequest {
 impl Validate for DeleteAccountRequest {
     fn validate(&self) -> Vec<ValidationIssue> {
         let mut issues = Vec::new();
-        if self.password.is_empty() {
-            issues.push(ValidationIssue {
-                field: "Password",
-                message: "Password is required".to_owned(),
-            });
-        } else {
-            validate_password_bytes(&mut issues, "Password", &self.password);
-        }
+        validate_length(
+            &mut issues,
+            "ConfirmEmail",
+            self.confirm_email.trim(),
+            1,
+            Some(255),
+        );
         issues
     }
 }
@@ -325,7 +285,6 @@ impl From<RegisterRequest> for RegistrationInput {
         Self {
             name: request.name,
             email: request.email,
-            password: request.password,
         }
     }
 }
@@ -338,15 +297,6 @@ impl From<UpdateAccountRequest> for AccountUpdate {
             current_password: request
                 .current_password
                 .filter(|password| !password.is_empty()),
-        }
-    }
-}
-
-impl From<UpdatePasswordRequest> for PasswordUpdate {
-    fn from(request: UpdatePasswordRequest) -> Self {
-        Self {
-            current_password: request.current_password,
-            new_password: request.new_password,
         }
     }
 }
