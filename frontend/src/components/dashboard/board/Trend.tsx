@@ -1,3 +1,4 @@
+import { cn } from "@/lib/utils";
 import type { CountPoint } from "@/services/stats";
 
 function pathFor(values: number[], width: number, height: number) {
@@ -15,10 +16,15 @@ export function Trend({
   title,
   points,
   stamp,
+  bare = false,
+  className,
 }: {
   title: string;
   points: CountPoint[];
   stamp: "hour" | "day";
+  /** Drops the card frame so the chart can sit on the map. */
+  bare?: boolean;
+  className?: string;
 }) {
   const width = 320;
   const height = 88;
@@ -37,15 +43,21 @@ export function Trend({
   };
 
   return (
-    <figure className="min-w-0 border border-border bg-card px-3 py-2">
-      <figcaption className="mb-2 flex items-baseline justify-between gap-3 text-sm">
+    <figure className={cn("flex min-h-0 min-w-0 flex-col", !bare && "border border-border bg-card px-3 py-2", className)}>
+      <figcaption className={cn("flex items-baseline justify-between gap-3", bare ? "mb-1 text-xs text-muted-foreground" : "mb-2 text-sm")}>
         <span>{title}</span>
         <span className="text-xs text-muted-foreground">opens and readers</span>
       </figcaption>
-      <svg viewBox={`0 0 ${width} ${height}`} className="h-24 w-full" role="img" aria-label={title}>
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        preserveAspectRatio="none"
+        className={cn("w-full flex-1", bare ? "h-14" : "h-0 min-h-24")}
+        role="img"
+        aria-label={title}
+      >
         <path d={`${openPath} L${width} ${height} L0 ${height} Z`} className="fill-foreground/10" />
-        <path d={openPath} className="fill-none stroke-foreground/70" strokeWidth="1.5" />
-        <path d={readerPath} className="fill-none stroke-foreground" strokeWidth="1.5" />
+        <path d={openPath} className="fill-none stroke-foreground/50" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
+        <path d={readerPath} className="fill-none stroke-foreground" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
       </svg>
       <div className="flex justify-between text-xs tabular-nums text-muted-foreground">
         <span>{label(first?.at)}</span>

@@ -1,3 +1,5 @@
+import { cn } from "@/lib/utils";
+
 export type RankRow = {
   key: string;
   title: string;
@@ -10,14 +12,22 @@ export function Rank({
   title,
   rows,
   empty,
+  aside,
+  className,
 }: {
   title: string;
   rows: RankRow[];
   empty: string;
+  /** Short summary at the right of the header. */
+  aside?: string;
+  className?: string;
 }) {
   return (
-    <section className="min-w-0 border border-border bg-card">
-      <h2 className="border-b border-border px-3 py-2 text-sm">{title}</h2>
+    <section className={cn("min-w-0 border border-border bg-card", className)}>
+      <h2 className="flex items-baseline justify-between gap-3 border-b border-border px-3 py-2 text-sm">
+        <span>{title}</span>
+        {aside ? <span className="truncate text-xs text-muted-foreground">{aside}</span> : null}
+      </h2>
       {rows.length === 0 ? (
         <p className="px-3 py-3 text-sm text-muted-foreground">{empty}</p>
       ) : (
