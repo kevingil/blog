@@ -116,6 +116,38 @@ function GlitchText({
   )
 }
 
+/** "KG" that expands back to "Kevin Gil" on hover. */
+function LogoName({ className = "" }: { className?: string }) {
+  const rootRef = useRef<HTMLSpanElement>(null)
+
+  useEffect(() => {
+    const root = rootRef.current
+    if (!root) return
+    const extras = root.querySelectorAll<HTMLElement>('[data-expand]')
+    gsap.set(extras, { width: 0, opacity: 0 })
+    const target = root.closest('a') ?? root
+    const open = () => gsap.to(extras, { width: 'auto', opacity: 1, duration: 0.4, ease: 'power3.out', overwrite: true })
+    const close = () => gsap.to(extras, { width: 0, opacity: 0, duration: 0.4, ease: 'power3.inOut', overwrite: true })
+    target.addEventListener('mouseenter', open)
+    target.addEventListener('mouseleave', close)
+    return () => {
+      target.removeEventListener('mouseenter', open)
+      target.removeEventListener('mouseleave', close)
+      gsap.killTweensOf(extras)
+    }
+  }, [])
+
+  // "K" stays a bare text node first: the home intro lines its name up with it.
+  return (
+    <span ref={rootRef} className={cn("inline-flex whitespace-nowrap", className)} aria-label="Kevin Gil">
+      K
+      <span data-expand className="inline-block overflow-hidden" aria-hidden>evin{"\u00A0"}</span>
+      G
+      <span data-expand className="inline-block overflow-hidden" aria-hidden>il</span>
+    </span>
+  )
+}
+
 interface RouteProps {
   href: string;
   label: string;
@@ -177,10 +209,7 @@ export const Navbar = () => {
             introActive && "opacity-0",
           )}
         >
-          <GlitchText
-            text="KG"
-            className="text-2xl font-bold font-gloria text-foreground"
-          />
+          <LogoName className="text-2xl font-bold font-gloria text-foreground" />
         </Link>
 
         {/* Nav - desktop */}
