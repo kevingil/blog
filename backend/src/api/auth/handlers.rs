@@ -16,9 +16,9 @@ use crate::{
     api::{
         auth::{
             dto::{
-                AuthErrorResponse, CreateMcpTokenRequest, DeleteAccountRequest, LoginRequest,
-                LoginResponse, McpTokenCreatedResponse, McpTokenResponse, MessageResponse,
-                PasswordUpdateResponse, RegisterRequest, UpdateAccountRequest,
+                AccountResponse, AuthErrorResponse, CreateMcpTokenRequest, DeleteAccountRequest,
+                LoginRequest, LoginResponse, McpTokenCreatedResponse, McpTokenResponse,
+                MessageResponse, PasswordUpdateResponse, RegisterRequest, UpdateAccountRequest,
                 UpdatePasswordRequest, Validate, ValidationIssue,
             },
             state::{AuthState, bearer_token},
@@ -294,10 +294,38 @@ pub async fn logout() -> Json<SuccessResponse<MessageResponse>> {
 }
 
 #[utoipa::path(
+    get,
+    path = "/auth/account",
+    operation_id = "authGetAccount",
+    tag = "auth",
+    security(("bearerAuth" = [])),
+    responses(
+        (status = 200, body = SuccessResponse<AccountResponse>),
+        (status = 401, body = AuthErrorResponse),
+        (status = 500, body = AuthErrorResponse)
+    )
+)]
+pub async fn get_account(
+    State(state): State<AuthState>,
+    headers: HeaderMap,
+) -> AuthResult<Json<SuccessResponse<AccountResponse>>> {
+    let account = authenticated_account(&headers, &state).await?;
+    let (account, workos_linked) = state.service().get_account_with_link(account.id).await?;
+    Ok(Json(SuccessResponse::new(AccountResponse {
+        id: account.id.0.to_string(),
+        name: account.name,
+        email: account.email,
+        role: account.role,
+        workos_linked,
+    })))
+}
+
+#[utoipa::path(
     put,
     path = "/auth/account",
     operation_id = "authUpdateAccount",
     tag = "auth",
+    description = "Changing the email needs `currentPassword`. An account linked to WorkOS cannot change its email here (400); it changes in WorkOS and syncs on the next sign-in.",
     security(("bearerAuth" = [])),
     request_body(
         content(
@@ -319,7 +347,8 @@ pub async fn update_account(
     request: Request,
 ) -> AuthResult<Json<SuccessResponse<MessageResponse>>> {
     let account = authenticated_account(request.headers(), &state).await?;
-    let body: UpdateAccountRequest = parse_and_validate(request, &["name", "email"]).await?;
+    let body: UpdateAccountRequest =
+        parse_and_validate(request, &["name", "email", "currentPassword"]).await?;
     state
         .service()
         .update_account(account.id, body.into())

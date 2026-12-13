@@ -69,6 +69,19 @@ pub struct UserResponse {
     pub role: String,
 }
 
+/// The signed-in account and how it signs in.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountResponse {
+    pub id: String,
+    pub name: String,
+    pub email: String,
+    pub role: String,
+    /// True when the account is linked to a WorkOS user. Its email then
+    /// changes in WorkOS and syncs on the next sign-in.
+    pub workos_linked: bool,
+}
+
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateAccountRequest {
@@ -76,6 +89,12 @@ pub struct UpdateAccountRequest {
     pub name: String,
     #[schema(format = Email)]
     pub email: String,
+    /// Required to change the sign-in email of an account that signs in with
+    /// a password. Not used for a name-only change.
+    /// Password UTF-8 encoding must not exceed 72 bytes.
+    #[serde(default)]
+    #[schema(max_length = 72)]
+    pub current_password: Option<String>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -168,6 +187,9 @@ impl Validate for UpdateAccountRequest {
         let mut issues = Vec::new();
         validate_length(&mut issues, "Name", &self.name, 2, Some(100));
         validate_email(&mut issues, "Email", &self.email);
+        if let Some(password) = &self.current_password {
+            validate_password_bytes(&mut issues, "CurrentPassword", password);
+        }
         issues
     }
 }
@@ -312,7 +334,10 @@ impl From<UpdateAccountRequest> for AccountUpdate {
     fn from(request: UpdateAccountRequest) -> Self {
         Self {
             name: request.name,
-            email: request.email,
+            email: request.email.trim().to_owned(),
+            current_password: request
+                .current_password
+                .filter(|password| !password.is_empty()),
         }
     }
 }

@@ -20,6 +20,7 @@ import {
   UserProfile, 
 } from '@/services/profile';
 import { McpSetup } from '@/components/settings/mcp-setup';
+import { SignInEmailCard } from '@/components/settings/sign-in-email';
 import { 
   listOrganizations, 
   createOrganization, 
@@ -387,6 +388,8 @@ function ProfileSettings() {
           )}
         </CardContent>
       </Card>
+
+      <SignInEmailCard />
 
       {/* Organization Card */}
       <Card>

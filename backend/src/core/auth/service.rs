@@ -158,6 +158,11 @@ pub trait AccountRepository: Send + Sync {
         self.find_by_email(email).await
     }
 
+    /// The WorkOS user id linked to the account, if any.
+    async fn workos_user_id(&self, _id: AccountId) -> Result<Option<String>, AppError> {
+        Ok(None)
+    }
+
     /// Stores the WorkOS user id when the account has none, or the same id.
     /// Returns false when the account is missing or already linked to a
     /// different WorkOS user. A duplicate id is a conflict.
@@ -308,6 +313,7 @@ impl AuthService {
         }
 
         if let Some(account) = self.accounts.find_by_workos_user_id(user_id).await? {
+            let account = self.sync_workos_email(account, &identity, email).await;
             return self.issue_session(account);
         }
 
@@ -401,23 +407,94 @@ impl AuthService {
             .ok_or(AppError::NotFound)
     }
 
+    /// Copies a verified WorkOS email onto an already linked account, so a
+    /// sign-in email changed in WorkOS reaches the app. Skips the update when
+    /// another account uses that email. A failed update does not fail sign-in.
+    async fn sync_workos_email(
+        &self,
+        account: Account,
+        identity: &WorkosIdentity,
+        email: &str,
+    ) -> Account {
+        if !identity.email_verified || account.email.eq_ignore_ascii_case(email) {
+            return account;
+        }
+        let email = email.to_lowercase();
+        match self.accounts.find_by_email_ci(&email).await {
+            Ok(Some(other)) if other.id != account.id => {
+                tracing::warn!(
+                    account_id = %account.id.0,
+                    "workos email is used by another account; kept the stored email"
+                );
+                return account;
+            }
+            Ok(_) => {}
+            Err(error) => {
+                tracing::warn!(error = %error, "workos email sync lookup failed");
+                return account;
+            }
+        }
+        match self
+            .accounts
+            .update_identity(account.id, &account.name, &email)
+            .await
+        {
+            Ok(true) => Account { email, ..account },
+            Ok(false) => account,
+            Err(error) => {
+                tracing::warn!(error = %error, "workos email sync failed");
+                account
+            }
+        }
+    }
+
+    /// Returns the account and whether it is linked to a WorkOS user.
+    pub async fn get_account_with_link(&self, id: AccountId) -> Result<(Account, bool), AppError> {
+        let account = self.get_account(id).await?;
+        let linked = self.accounts.workos_user_id(id).await?.is_some();
+        Ok((account, linked))
+    }
+
+    /// Updates the name and sign-in email. Changing the email needs the
+    /// current password, so a stolen session cannot point the account at an
+    /// address the thief controls and then link it to their WorkOS user. An
+    /// account linked to WorkOS keeps the email WorkOS reports; it changes in
+    /// WorkOS and syncs on the next sign-in.
     pub async fn update_account(
         &self,
         id: AccountId,
         update: AccountUpdate,
     ) -> Result<(), AppError> {
         let account = self.get_account(id).await?;
+        let email = update.email.trim();
 
-        if update.email != account.email
-            && let Some(existing) = self.accounts.find_by_email(&update.email).await?
-            && existing.id != id
-        {
-            return Err(AppError::Conflict("resource already exists".to_owned()));
+        if email != account.email {
+            if self.accounts.workos_user_id(id).await?.is_some() {
+                return Err(AppError::InvalidInput(
+                    "This account signs in with WorkOS. Change the email there.".to_owned(),
+                ));
+            }
+            let Some(current_password) = update.current_password.as_deref() else {
+                return Err(AppError::InvalidInput(
+                    "Current password is required to change the email".to_owned(),
+                ));
+            };
+            if !self
+                .verify_password(current_password, &account.password_hash)
+                .await?
+            {
+                return Err(AppError::Unauthorized);
+            }
+            if let Some(existing) = self.accounts.find_by_email_ci(email).await?
+                && existing.id != id
+            {
+                return Err(AppError::Conflict("resource already exists".to_owned()));
+            }
         }
 
         if self
             .accounts
-            .update_identity(id, &update.name, &update.email)
+            .update_identity(id, &update.name, email)
             .await?
         {
             Ok(())

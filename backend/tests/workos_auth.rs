@@ -118,11 +118,21 @@ impl AccountRepository for MockAccounts {
 
     async fn update_identity(
         &self,
-        _id: AccountId,
-        _name: &str,
-        _email: &str,
+        id: AccountId,
+        name: &str,
+        email: &str,
     ) -> Result<bool, AppError> {
-        Ok(false)
+        let mut state = self.state();
+        let Some(account) = state.accounts.iter_mut().find(|account| account.id == id) else {
+            return Ok(false);
+        };
+        account.name = name.to_owned();
+        account.email = email.to_owned();
+        Ok(true)
+    }
+
+    async fn workos_user_id(&self, id: AccountId) -> Result<Option<String>, AppError> {
+        Ok(self.state().links.get(&id).cloned())
     }
 
     async fn update_password_if_current(
@@ -418,5 +428,105 @@ async fn authorize_url_uses_google_when_asked_and_503_when_unset() -> TestResult
         .body(Body::empty())?;
     let response = router.oneshot(request).await?;
     assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    Ok(())
+}
+
+#[tokio::test]
+async fn linked_account_takes_the_new_verified_workos_email_on_sign_in() -> TestResult {
+    let existing = account("ada@example.com", "correct-password").await?;
+    let existing_id = existing.id;
+    let repository = Arc::new(MockAccounts::with_accounts(vec![existing]));
+    repository
+        .state()
+        .links
+        .insert(existing_id, "user_01ADA".to_owned());
+    let workos = Arc::new(MockWorkos::new(HashMap::from([
+        (
+            "moved".to_owned(),
+            identity("user_01ADA", "Ada@New.example", true),
+        ),
+        (
+            "unverified".to_owned(),
+            identity("user_01ADA", "other@new.example", false),
+        ),
+    ])));
+    let (_, router) = app(repository.clone(), Some(workos))?;
+
+    let (status, body) = callback(router.clone(), "moved", &fresh_state()?).await?;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["user"]["email"], "ada@new.example");
+
+    let (status, body) = callback(router, "unverified", &fresh_state()?).await?;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["user"]["email"], "ada@new.example");
+    Ok(())
+}
+
+#[tokio::test]
+async fn linked_account_keeps_its_email_when_another_account_has_the_new_one() -> TestResult {
+    let ada = account("ada@example.com", "correct-password").await?;
+    let ada_id = ada.id;
+    let other = account("taken@example.com", "correct-password").await?;
+    let repository = Arc::new(MockAccounts::with_accounts(vec![ada, other]));
+    repository
+        .state()
+        .links
+        .insert(ada_id, "user_01ADA".to_owned());
+    let workos = Arc::new(MockWorkos::new(HashMap::from([(
+        "taken".to_owned(),
+        identity("user_01ADA", "taken@example.com", true),
+    )])));
+    let (_, router) = app(repository, Some(workos))?;
+    let (status, body) = callback(router, "taken", &fresh_state()?).await?;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["user"]["email"], "ada@example.com");
+    Ok(())
+}
+
+#[tokio::test]
+async fn linked_account_cannot_change_its_email_in_the_app() -> TestResult {
+    let existing = account("ada@example.com", "correct-password").await?;
+    let existing_id = existing.id;
+    let repository = Arc::new(MockAccounts::with_accounts(vec![existing.clone()]));
+    repository
+        .state()
+        .links
+        .insert(existing_id, "user_01ADA".to_owned());
+    let (service, router) = app(repository.clone(), None)?;
+    let token = service.issue_token(&existing)?;
+
+    let request = Request::builder()
+        .method(Method::GET)
+        .uri("/auth/account")
+        .header("authorization", format!("Bearer {token}"))
+        .body(Body::empty())?;
+    let response = router.clone().oneshot(request).await?;
+    assert_eq!(response.status(), StatusCode::OK);
+    let body: Value = serde_json::from_slice(&response.into_body().collect().await?.to_bytes())?;
+    assert_eq!(body["data"]["workosLinked"], true);
+    assert_eq!(body["data"]["email"], "ada@example.com");
+
+    let request = Request::builder()
+        .method(Method::PUT)
+        .uri("/auth/account")
+        .header("authorization", format!("Bearer {token}"))
+        .header(CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            json!({
+                "name": "Ada Lovelace",
+                "email": "elsewhere@example.com",
+                "currentPassword": "correct-password"
+            })
+            .to_string(),
+        ))?;
+    let response = router.oneshot(request).await?;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let stored = repository
+        .state()
+        .accounts
+        .first()
+        .cloned()
+        .ok_or("account missing")?;
+    assert_eq!(stored.email, "ada@example.com");
     Ok(())
 }

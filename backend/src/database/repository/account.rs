@@ -359,6 +359,18 @@ impl AccountRepository for DieselAccountRepository {
             .transpose()
     }
 
+    async fn workos_user_id(&self, id: AccountId) -> Result<Option<String>, AppError> {
+        let mut connection = self.connection().await?;
+        account::table
+            .find(id.0)
+            .select(account::workos_user_id)
+            .first::<Option<String>>(&mut connection)
+            .await
+            .optional()
+            .map_err(map_diesel_error)
+            .map(Option::flatten)
+    }
+
     async fn find_by_email_ci(&self, email: &str) -> Result<Option<Account>, AppError> {
         let mut connection = self.connection().await?;
         account::table
