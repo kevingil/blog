@@ -9,6 +9,27 @@ import { trackPageView } from './lib/analytics'
 import { recordVisit } from './lib/visits'
 import { AuthProvider, useAuthContext } from './services/auth/auth'
 
+// A tab kept from before a deploy still runs the old build, whose lazy route
+// chunks are gone from the server. iOS Safari and Chrome restore such tabs
+// instead of reloading them. Reload once to pick up the current build; the
+// timestamp stops a reload loop if the chunk is missing for another reason.
+const CHUNK_RELOAD_KEY = 'chunk-reload-at';
+const CHUNK_RELOAD_WINDOW_MS = 10_000;
+
+window.addEventListener('vite:preloadError', (event) => {
+  let last = 0;
+  try {
+    last = Number(sessionStorage.getItem(CHUNK_RELOAD_KEY)) || 0;
+    if (Date.now() - last < CHUNK_RELOAD_WINDOW_MS) return;
+    sessionStorage.setItem(CHUNK_RELOAD_KEY, String(Date.now()));
+  } catch {
+    // Without sessionStorage there is no loop guard; let the error surface.
+    return;
+  }
+  event.preventDefault();
+  window.location.reload();
+});
+
 const router = createRouter({
   routeTree,
   context: {
