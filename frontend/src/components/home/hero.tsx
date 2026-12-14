@@ -177,6 +177,84 @@ function TokenStreamText({ text, className = '', delay = 0 }: { text: string; cl
         span.style.opacity = String(0.55 + 0.45 * (1 - strength))
       })
       if (elapsed < end) frame = requestAnimationFrame(render)
+      else enableHoverGlitch()
+    }
+
+    // Once the text has settled, hovering glitches only the letters near the
+    // cursor. Each letter gets a fixed-width box so swapping in a glitch
+    // character doesn't nudge its neighbours.
+    let removeHover = () => {}
+    const enableHoverGlitch = () => {
+      root.textContent = ''
+      const chars: HTMLSpanElement[] = []
+      for (const part of text.split(/(\s+)/)) {
+        if (!part) continue
+        if (/^\s+$/.test(part)) {
+          root.appendChild(document.createTextNode(part))
+          continue
+        }
+        const word = document.createElement('span')
+        word.style.whiteSpace = 'nowrap'
+        for (const char of part) {
+          const span = document.createElement('span')
+          span.textContent = char
+          span.dataset.char = char
+          word.appendChild(span)
+          chars.push(span)
+        }
+        root.appendChild(word)
+      }
+      for (const span of chars) {
+        span.style.width = `${span.getBoundingClientRect().width}px`
+        span.style.display = 'inline-block'
+        span.style.textAlign = 'center'
+      }
+
+      const heat = new Float32Array(chars.length)
+      const RADIUS = 14
+      const COOL_MS = 280
+      let hoverFrame = 0
+      let last = 0
+      const tick = (now: number) => {
+        const dt = last ? now - last : 16
+        last = now
+        let active = false
+        chars.forEach((span, i) => {
+          if (heat[i] <= 0) return
+          heat[i] = Math.max(0, heat[i] - dt / COOL_MS)
+          const original = span.dataset.char ?? ''
+          if (heat[i] > 0 && Math.random() < 0.35 + 0.65 * heat[i]) {
+            span.textContent = GLITCH_CHARS[Math.floor(Math.random() * GLITCH_CHARS.length)]
+            span.style.textShadow = Math.random() < heat[i] ? GLITCH_SHADOW : ''
+            span.style.opacity = String(0.55 + 0.45 * (1 - heat[i]))
+          } else {
+            span.textContent = original
+            span.style.textShadow = ''
+            span.style.opacity = ''
+          }
+          if (heat[i] > 0) active = true
+        })
+        hoverFrame = active ? requestAnimationFrame(tick) : 0
+        if (!active) last = 0
+      }
+      const onMove = (event: PointerEvent) => {
+        let hit = false
+        chars.forEach((span, i) => {
+          const rect = span.getBoundingClientRect()
+          const dx = Math.max(rect.left - event.clientX, 0, event.clientX - rect.right)
+          const dy = Math.max(rect.top - event.clientY, 0, event.clientY - rect.bottom)
+          if (dx * dx + dy * dy <= RADIUS * RADIUS) {
+            heat[i] = 1
+            hit = true
+          }
+        })
+        if (hit && !hoverFrame) hoverFrame = requestAnimationFrame(tick)
+      }
+      root.addEventListener('pointermove', onMove)
+      removeHover = () => {
+        root.removeEventListener('pointermove', onMove)
+        cancelAnimationFrame(hoverFrame)
+      }
     }
 
     const timer = window.setTimeout(() => {
@@ -186,6 +264,7 @@ function TokenStreamText({ text, className = '', delay = 0 }: { text: string; cl
     return () => {
       window.clearTimeout(timer)
       cancelAnimationFrame(frame)
+      removeHover()
       root.textContent = ''
     }
   }, [text, delay])
