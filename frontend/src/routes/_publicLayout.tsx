@@ -15,6 +15,13 @@ function PublicLayout() {
     window.scrollTo(0, 0);
   }, [location.pathname]);
 
+  // Reserve the scrollbar's space on every public page, so the layout doesn't
+  // shift sideways when moving between a short page and a long one.
+  useEffect(() => {
+    document.documentElement.classList.add("public-scrollbar-gutter");
+    return () => document.documentElement.classList.remove("public-scrollbar-gutter");
+  }, []);
+
   return (
     <div className="min-h-[100dvh] flex flex-col relative">
       <Suspense fallback={<div>Loading...</div>}>
