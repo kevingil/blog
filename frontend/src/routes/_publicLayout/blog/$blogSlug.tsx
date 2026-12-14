@@ -3,20 +3,19 @@ import { redirect, useParams } from '@tanstack/react-router';
 import { format } from 'date-fns';
 import { marked, Token } from 'marked';
 import DOMPurify from 'dompurify';
-import { Card, CardContent, CardFooter } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
-import { Separator } from "@/components/ui/separator"
 import { Skeleton } from "@/components/ui/skeleton"
 import { getArticleData, getRecommendedArticles } from '@/services/blog';
 import hljs from 'highlight.js';
 import { createFileRoute } from '@tanstack/react-router';
 import { ArticleData, RecommendedArticle, isPublished, getDisplayTitle, getDisplayContent, getDisplayImage, externalArticleUrl } from '@/services/types';
 import { BlurhashImage } from '@/components/media/BlurhashImage';
-import { Link, useRouter } from "@tanstack/react-router"
+import { useRouter } from "@tanstack/react-router"
 import { cn } from "@/lib/utils"
 import { ArticleSources, type ArticleCitation } from "@/components/blog/ArticleSources";
 import { VITE_API_BASE_URL } from "@/services/constants";
 import { recordVisit } from "@/lib/visits";
+import { ArticleRow, ArticleRowsSkeleton, formatArticleDate } from "@/components/blog/ArticleRow";
 
 export const Route = createFileRoute('/_publicLayout/blog/$blogSlug')({
   component: Page,
@@ -47,22 +46,7 @@ function ArticleSkeleton() {
 }
 
 function RecommendedArticlesSkeleton() {
-  return (
-    <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-      {[1, 2, 3].map((i) => (
-        <Card key={i}>
-          <Skeleton className="h-48" />
-          <CardContent className="p-4">
-            <Skeleton className="h-6 w-3/4 mb-2" />
-            <Skeleton className="h-4 w-1/2 mb-4" />
-          </CardContent>
-          <CardFooter className="p-4 pt-0">
-            <Skeleton className="h-10 w-full" />
-          </CardFooter>
-        </Card>
-      ))}
-    </div>
-  );
+  return <ArticleRowsSkeleton count={3} />;
 }
 
 export default function Page() {
@@ -143,13 +127,11 @@ export default function Page() {
         <ArticleContent slug={blogSlug} articleData={articleData} />
       </Suspense>
 
-      <Separator className="my-12" />
-
       <section className={cn(
-        "max-w-4xl mx-auto bg-card/60 text-card-foreground border border-border/60 p-8 shadow-lg backdrop-blur-md",
+        "mt-8 max-w-4xl mx-auto bg-card/60 text-card-foreground border border-border/60 p-5 sm:p-8 shadow-lg backdrop-blur-md",
         isRecommendedAnimated ? "card-animated" : "card-hidden"
       )}>
-        <h2 className="text-2xl font-bold mb-6">Other Articles</h2>
+        <h2 className="mb-4 text-xs font-semibold uppercase tracking-widest text-muted-foreground">Other Articles</h2>
         <Suspense fallback={<RecommendedArticlesSkeleton />}>
           <RecommendedArticles slug={blogSlug} articleData={articleData} />
         </Suspense>
@@ -270,8 +252,8 @@ function ArticleContent({ slug, articleData }: { slug: string, articleData: Arti
       />
       <ArticleSources sources={sources} />
       <div className="flex flex-wrap gap-2 mb-8">
-        {articleData?.tags?.map((tag) => (
-          <Badge key={tag.tag_id} variant="secondary" className='text-primary border-solid border-1 border-indigo-500'>{tag.tag_name?.toUpperCase()}</Badge>
+        {articleData?.tags?.filter((tag) => tag.tag_name?.trim()).map((tag) => (
+          <Badge key={tag.tag_id} variant="secondary" className='text-primary border-solid border-1 border-indigo-500'>{tag.tag_name!.trim().toUpperCase()}</Badge>
         ))}
       </div>
     </article>
@@ -282,8 +264,6 @@ function RecommendedArticles({ slug, articleData }: { slug: string, articleData:
   const [recommendedArticles, setRecommendedArticles] = useState<RecommendedArticle[] | null>(null);
   const content = articleData?.article;
   
-  console.log("RecommendedArticles", recommendedArticles);
-  console.log("content", content);
 
   useEffect(() => {
     const loadData = async () => {
@@ -296,46 +276,29 @@ function RecommendedArticles({ slug, articleData }: { slug: string, articleData:
     loadData();
   }, [slug, content]);
   
+  if (!recommendedArticles) return <RecommendedArticlesSkeleton />;
+  if (recommendedArticles.length === 0) {
+    return <p className="text-sm text-muted-foreground">No other articles yet.</p>;
+  }
+
   return (
-    <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-      {recommendedArticles?.map((article: RecommendedArticle, index: number) => {
-        const externalUrl = externalArticleUrl(article);
-        const card = (
-        <Card className="rounded-none p-0" animationDelay={index * 100}>
-          {(article.image?.url || article.image_url) && (
-            <BlurhashImage
-              src={article.image?.url || article.image_url || ''}
-              alt={article.title}
-              blurhash={article.image?.blurhash}
-              className="h-48 w-full"
-              imgClassName="h-full w-full object-cover"
-            />
-          )}
-          <CardContent className="p-4">
-            <h3 className="text-lg font-semibold mb-2">{article.title}</h3>
-            <p className="text-sm text-muted-foreground mb-4">
-              {(() => {
-                const date = article.published_at ? new Date(article.published_at) : null;
-                if (!date || isNaN(date.getTime())) return 'Unknown';
-                const year = date.getFullYear();
-                if (year > 2100) return 'Unknown';
-                return format(date, 'MMMM d, yyyy');
-              })()}
-            </p>
-          </CardContent>
-        </Card>
-        );
-        if (externalUrl) {
-          return (
-            <a key={article.slug} href={externalUrl} target="_blank" rel="noopener noreferrer">
-              {card}
-            </a>
-          );
-        }
+    <div className="border-t border-border/50">
+      {recommendedArticles.map((article: RecommendedArticle) => {
+        const imageUrl = article.image?.url || article.image_url;
         return (
-        <Link key={article.id} to="/blog/$blogSlug" params={{ blogSlug: article.id }} >
-          {card}
-        </Link>
+          <ArticleRow
+            key={article.id}
+            data={{
+              title: article.title,
+              image: imageUrl ? { url: imageUrl, blurhash: article.image?.blurhash } : null,
+              dateStr: formatArticleDate(article.published_at),
+              plain: '',
+              slug: article.slug,
+              id: article.id,
+              externalUrl: externalArticleUrl(article),
+              tags: [],
+            }}
+          />
         );
       })}
     </div>

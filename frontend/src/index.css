@@ -1061,6 +1061,10 @@ shadows, effects, etc
     overflow-y: hidden;
   }
 
+  html.public-scrollbar-gutter {
+    scrollbar-gutter: stable;
+  }
+
   body {
     @apply bg-background text-foreground;
   }
