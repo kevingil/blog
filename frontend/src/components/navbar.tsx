@@ -195,8 +195,7 @@ export const Navbar = () => {
         backdropFilter: atTop ? 'none' : `blur(${24 * progress}px) saturate(180%)`,
         WebkitBackdropFilter: atTop ? 'none' : `blur(${24 * progress}px) saturate(180%)`,
         borderBottom: atTop ? '1px solid transparent' : `1px solid color-mix(in oklch, var(--border) ${Math.round(100 * progress)}%, transparent)`,
-        boxShadow: atTop ? 'none' : '0 12px 48px -24px color-mix(in oklch, var(--foreground) 22%, transparent)',
-        transition: 'background 0.8s cubic-bezier(0.4, 0, 0.2, 1), border-color 0.8s cubic-bezier(0.4, 0, 0.2, 1), backdrop-filter 0.8s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.8s cubic-bezier(0.4, 0, 0.2, 1)',
+        transition: 'background 0.8s cubic-bezier(0.4, 0, 0.2, 1), border-color 0.8s cubic-bezier(0.4, 0, 0.2, 1), backdrop-filter 0.8s cubic-bezier(0.4, 0, 0.2, 1)',
       }}
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between">
@@ -205,7 +204,7 @@ export const Navbar = () => {
           id="site-logo"
           to="/"
           className={cn(
-            "flex items-center px-2 py-1.5 -mx-2 rounded-lg hover:bg-accent transition-colors",
+            "flex items-center px-2 py-1.5 -mx-2 outline-none transition-[text-shadow] duration-300 hover:[text-shadow:0_0_14px_color-mix(in_oklch,var(--foreground)_40%,transparent)] focus-visible:[text-shadow:0_0_14px_color-mix(in_oklch,var(--foreground)_40%,transparent)]",
             introActive && "opacity-0",
           )}
         >
