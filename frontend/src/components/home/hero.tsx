@@ -289,13 +289,13 @@ export const HeroSection = () => {
           rotationZ: 0,
           rotationX: 0,
           filter: 'blur(0px)',
-          duration: 1.3,
+          duration: 1.17,
           ease: 'elastic.out(1, 0.8)',
-          stagger: { amount: 0.6, from: 'start' },
+          stagger: { amount: 0.54, from: 'start' },
         },
       )
         .addLabel('merge', '-=0.2')
-        .to(extras, { width: 0, opacity: 0, duration: 0.8, ease: 'power3.inOut' }, 'merge')
+        .to(extras, { width: 0, opacity: 0, duration: 0.56, ease: 'power3.inOut' }, 'merge')
     }
 
     run()
