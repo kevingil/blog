@@ -88,7 +88,7 @@ function ArticlesSection() {
   const articles = data?.articles ?? [];
 
   return (
-    <section className="px-2 sm:px-0">
+    <section className="mx-auto w-full max-w-4xl px-2 sm:px-0">
       <SectionHeader label="Articles" seeAllHref="/blog" />
 
       {isLoading ? (
@@ -156,7 +156,7 @@ function ArticleRow({ article }: { article: ArticleListItem }) {
 
 function ConnectSection() {
   return (
-    <section className="mt-16 mb-8 px-2 sm:px-0">
+    <section className="mx-auto mt-16 mb-8 w-full max-w-4xl px-2 sm:px-0">
       <SectionHeader label="Connect" />
       <div className="flex gap-3 flex-wrap">
         <a
