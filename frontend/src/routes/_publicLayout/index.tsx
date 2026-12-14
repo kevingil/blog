@@ -70,7 +70,7 @@ function ArticlesSection() {
 
 function ConnectSection() {
   return (
-    <section className="mx-auto mt-16 mb-8 w-full max-w-3xl px-2 sm:px-0">
+    <section className="mx-auto mt-24 mb-16 w-full max-w-3xl px-2 sm:px-0">
       <SectionHeader label="Connect" />
       <div className="flex gap-3 flex-wrap">
         <a

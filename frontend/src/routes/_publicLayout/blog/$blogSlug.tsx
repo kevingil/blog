@@ -225,11 +225,6 @@ function ArticleContent({ slug, articleData }: { slug: string, articleData: Arti
             className="aspect-video"
             imgClassName="h-full w-full object-cover"
           />
-          {displayImage.blurhash ? (
-            <p className="mt-2 font-mono text-xs text-muted-foreground break-all" data-testid="article-blurhash">
-              blurhash {displayImage.blurhash}
-            </p>
-          ) : null}
         </div>
       )}
       <div className="flex items-center mb-6">

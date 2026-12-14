@@ -309,7 +309,7 @@ export const HeroSection = () => {
     <>
       <FloatingParticles />
       {/* Keeps room above the articles for the galaxy; the tagline sits left of it. */}
-      <div className="relative h-[26rem]">
+      <div className="relative h-[27.5rem]">
         <p className="px-2 pt-10 text-xs tracking-tight text-muted-foreground sm:px-0 lg:pl-[24%] lg:pt-[10rem]">
           <TokenStreamText
             text="Hi, I'm Kevin, a software engineer in San Francisco."

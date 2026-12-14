@@ -242,6 +242,17 @@
     margin: 0rem 0.25rem;
   }
 
+  /* Inline code in articles matches the code blocks (highlight.js snazzy). */
+  .blog-post :not(pre) > code {
+    color: #e2e4e5;
+    background: #282a36;
+    border-color: transparent;
+    border-radius: 0.375rem;
+    padding: 0.15rem 0.4rem;
+    margin: 0 0.1rem;
+    font-size: 0.85em;
+  }
+
   .hljs {
     border-radius: 1rem !important;
     margin: 1rem 0 !important;
