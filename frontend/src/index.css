@@ -1052,6 +1052,15 @@ shadows, effects, etc
     overflow-x: hidden;
   }
 
+  /* overflow-x: hidden makes #root a vertical scroll container too, so a
+     transform that briefly pokes past the bottom (the footer's slide-in)
+     gave #root its own second scrollbar and nudged the layout sideways.
+     #root grows with its content, so hiding vertical overflow only clips
+     those transient transforms. */
+  #root {
+    overflow-y: hidden;
+  }
+
   body {
     @apply bg-background text-foreground;
   }
