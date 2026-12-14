@@ -1060,16 +1060,22 @@ shadows, effects, etc
   body,
   #root {
     max-width: 100%;
+  }
+
+  /* Only the root element clips sideways overflow (it applies to the
+     viewport). body and #root use clip rather than hidden: hidden would make
+     them scroll containers, which breaks the sticky header and gave #root a
+     second scrollbar when the footer's slide-in poked past the bottom. */
+  html {
     overflow-x: hidden;
   }
 
-  /* overflow-x: hidden makes #root a vertical scroll container too, so a
-     transform that briefly pokes past the bottom (the footer's slide-in)
-     gave #root its own second scrollbar and nudged the layout sideways.
-     #root grows with its content, so hiding vertical overflow only clips
-     those transient transforms. */
+  body {
+    overflow-x: clip;
+  }
+
   #root {
-    overflow-y: hidden;
+    overflow: clip;
   }
 
   html.public-scrollbar-gutter {
