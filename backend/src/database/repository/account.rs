@@ -197,6 +197,7 @@ impl AccountRepository for DieselAccountRepository {
         let mut connection = self.connection().await?;
         mcp_access_token::table
             .filter(mcp_access_token::token_hash.eq(token_hash))
+            .filter(mcp_access_token::oauth_client_id.is_not_null())
             .filter(mcp_access_token::revoked_at.is_null())
             .filter(
                 mcp_access_token::expires_at
