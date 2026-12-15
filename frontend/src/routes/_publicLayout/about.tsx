@@ -9,6 +9,7 @@ import { SocialLinkIcon } from '../../components/social-link-icon';
 import { getPublicProfile } from '../../services/profile';
 import { getPageBySlug } from '../../services/pages';
 import { BlurhashImage } from '../../components/media/BlurhashImage';
+import { webSrc } from '@/lib/media';
 
 export const Route = createFileRoute('/_publicLayout/about')({
   component: AboutPage,
@@ -62,7 +63,7 @@ function AboutPage() {
               <div className="md:col-span-1">
                 <div className="relative overflow-hidden">
                   <BlurhashImage
-                    src={profile.image_url}
+                    src={webSrc(profile.image, profile.image_url)}
                     alt={profile.type === 'organization' ? 'Logo' : 'Profile'}
                     blurhash={profile.image?.blurhash}
                     className="aspect-square w-full"

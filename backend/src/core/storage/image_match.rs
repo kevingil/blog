@@ -167,6 +167,8 @@ mod tests {
             height: Some(8),
             blurhash: Some("LTPJVz|_fQ|_|_sofQsofQfQfQfQ".to_owned()),
             created_by: None,
+            web: None,
+            preview: None,
         }
     }
 

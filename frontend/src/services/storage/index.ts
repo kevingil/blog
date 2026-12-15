@@ -18,6 +18,8 @@ export type FileData = {
     blurhash?: string | null;
     width?: number | null;
     height?: number | null;
+    web_url?: string | null;
+    preview_url?: string | null;
 };
 
 export type FolderData = {
@@ -78,6 +80,8 @@ function toFileData(file: FileDataResponse): FileData {
         blurhash?: string | null;
         width?: number | null;
         height?: number | null;
+        web_url?: string | null;
+        preview_url?: string | null;
     };
     return {
         ...file,
@@ -86,6 +90,8 @@ function toFileData(file: FileDataResponse): FileData {
         blurhash: recorded.blurhash,
         width: recorded.width,
         height: recorded.height,
+        web_url: recorded.web_url,
+        preview_url: recorded.preview_url,
     };
 }
 

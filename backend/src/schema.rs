@@ -571,6 +571,17 @@ diesel::table! {
         created_by -> Nullable<Uuid>,
         created_at -> Timestamptz,
         updated_at -> Timestamptz,
+        web_key -> Nullable<Text>,
+        web_content_type -> Nullable<Text>,
+        web_byte_size -> Nullable<Int8>,
+        web_width -> Nullable<Int4>,
+        web_height -> Nullable<Int4>,
+        preview_key -> Nullable<Text>,
+        preview_content_type -> Nullable<Text>,
+        preview_byte_size -> Nullable<Int8>,
+        preview_width -> Nullable<Int4>,
+        preview_height -> Nullable<Int4>,
+        variants_generated_at -> Nullable<Timestamptz>,
     }
 }
 

@@ -10,6 +10,7 @@ import hljs from 'highlight.js';
 import { createFileRoute } from '@tanstack/react-router';
 import { ArticleData, RecommendedArticle, isPublished, getDisplayTitle, getDisplayContent, getDisplayImage, externalArticleUrl } from '@/services/types';
 import { BlurhashImage } from '@/components/media/BlurhashImage';
+import { optimizeBodyImages, originalSrc, webSrc } from '@/lib/media';
 import { useRouter } from "@tanstack/react-router"
 import { cn } from "@/lib/utils"
 import { ArticleSources, type ArticleCitation } from "@/components/blog/ArticleSources";
@@ -168,6 +169,7 @@ function ArticleContent({ slug, articleData }: { slug: string, articleData: Arti
   // Use draft content for preview mode, otherwise prefer published content
   const displayTitle = article ? (isPreview ? article.draft_title : getDisplayTitle(article)) : '';
   const displayContent = article ? (isPreview ? article.draft_content : getDisplayContent(article)) : '';
+  const bodyImages = article?.body_images;
   const [sources, setSources] = useState<ArticleCitation[]>([]);
 
   useEffect(() => {
@@ -217,15 +219,21 @@ function ArticleContent({ slug, articleData }: { slug: string, articleData: Arti
       )}
       <h1 className="text-4xl font-bold mb-4">{displayTitle}</h1>
       {displayImage?.url && (
-        <div className="mb-6">
+        <a
+          href={originalSrc(displayImage)}
+          target="_blank"
+          rel="noopener"
+          title="Open full image"
+          className="mb-6 block"
+        >
           <BlurhashImage
-            src={displayImage.url}
+            src={webSrc(displayImage)}
             alt={displayTitle}
             blurhash={displayImage.blurhash}
             className="aspect-video"
             imgClassName="h-full w-full object-cover"
           />
-        </div>
+        </a>
       )}
       <div className="flex items-center mb-6">
         <div>
@@ -243,7 +251,7 @@ function ArticleContent({ slug, articleData }: { slug: string, articleData: Arti
       </div>
       {/* Drafts include text the copilot pulled from the web, and this page runs
           with the author's token in storage, so markup must not carry scripts. */}
-      <div className="blog-post prose max-w-none mb-8" dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(marked.parse(displayContent || '', { async: false })) }}
+      <div className="blog-post prose max-w-none mb-8" dangerouslySetInnerHTML={{ __html: optimizeBodyImages(DOMPurify.sanitize(marked.parse(displayContent || '', { async: false })), bodyImages) }}
       />
       <ArticleSources sources={sources} />
       <div className="flex flex-wrap gap-2 mb-8">
@@ -285,7 +293,7 @@ function RecommendedArticles({ slug, articleData }: { slug: string, articleData:
             key={article.id}
             data={{
               title: article.title,
-              image: imageUrl ? { url: imageUrl, blurhash: article.image?.blurhash } : null,
+              image: imageUrl ? { ...article.image, url: imageUrl } : null,
               dateStr: formatArticleDate(article.published_at),
               plain: '',
               slug: article.slug,

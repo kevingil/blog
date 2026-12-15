@@ -1,5 +1,6 @@
 import { Projects } from '@/client';
 import { generatedData } from '@/services/generatedClient';
+import type { ImageAsset } from '@/services/types';
 
 export type Project = {
   id: string;
@@ -8,6 +9,7 @@ export type Project = {
   content?: string;
   tag_ids?: number[];
   image_url?: string;
+  image?: ImageAsset | null;
   url?: string;
   created_at: string;
   updated_at: string;

@@ -65,6 +65,44 @@ impl S3ObjectStore {
             .build();
         Self::new(Client::from_conf(config), bucket)
     }
+
+    /// Every object key under `prefix`, following continuation tokens. The
+    /// trait's `list` returns one page (up to 1000 keys); offline tools such as
+    /// the media backfill need the whole bucket.
+    pub async fn list_all_keys(&self, prefix: &str) -> Result<Vec<ObjectEntry>, AppError> {
+        let mut entries = Vec::new();
+        let mut token: Option<String> = None;
+        loop {
+            let mut request = self
+                .client
+                .list_objects_v2()
+                .bucket(&self.bucket)
+                .prefix(prefix);
+            if let Some(token) = &token {
+                request = request.continuation_token(token);
+            }
+            let response = request.send().await.map_err(AppError::external)?;
+            for object in response.contents() {
+                let Some(key) = object.key() else { continue };
+                let last_modified = object
+                    .last_modified()
+                    .and_then(|m| Utc.timestamp_opt(m.secs(), m.subsec_nanos()).single())
+                    .unwrap_or_else(Utc::now);
+                entries.push(ObjectEntry {
+                    key: key.to_owned(),
+                    last_modified,
+                    size: object.size().unwrap_or_default(),
+                });
+            }
+            match response.next_continuation_token() {
+                Some(next) if response.is_truncated().unwrap_or(false) => {
+                    token = Some(next.to_owned());
+                }
+                _ => break,
+            }
+        }
+        Ok(entries)
+    }
 }
 
 #[async_trait]

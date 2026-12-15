@@ -355,6 +355,14 @@ export type FileDataResponse = {
     blurhash?: string | null;
     width?: number | null;
     height?: number | null;
+    /**
+     * Resized rendition for article and page bodies.
+     */
+    web_url?: string | null;
+    /**
+     * Small rendition for grids and thumbnails.
+     */
+    preview_url?: string | null;
 };
 
 export type FolderDataResponse = {
@@ -387,6 +395,8 @@ export type GenerateBlurhashResponse = {
     blurhash: string;
     width?: number | null;
     height?: number | null;
+    web_url?: string | null;
+    preview_url?: string | null;
 };
 
 export type GenerateImageRequest = {
@@ -422,6 +432,14 @@ export type ImageAsset = {
     blurhash?: string | null;
     width?: number | null;
     height?: number | null;
+    /**
+     * Resized rendition for article and page bodies. Falls back to `url`.
+     */
+    web_url?: string | null;
+    /**
+     * Small rendition for grids, rows, and thumbnails. Falls back to `web_url`, then `url`.
+     */
+    preview_url?: string | null;
 };
 
 export type ImageGenerationResponse = {
@@ -1185,6 +1203,8 @@ export type SuccessResponseGenerateBlurhashResponse = {
         blurhash: string;
         width?: number | null;
         height?: number | null;
+        web_url?: string | null;
+        preview_url?: string | null;
     };
 };
 
@@ -1606,6 +1626,8 @@ export type SuccessResponseUploadFileResponse = {
         width?: number | null;
         height?: number | null;
         blurhash?: string | null;
+        web_url?: string | null;
+        preview_url?: string | null;
     };
 };
 
@@ -1968,6 +1990,8 @@ export type UploadFileResponse = {
     width?: number | null;
     height?: number | null;
     blurhash?: string | null;
+    web_url?: string | null;
+    preview_url?: string | null;
 };
 
 export type UpsertArticleSource = {

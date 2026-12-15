@@ -6,6 +6,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Button } from '@/components/ui/button';
+import { webSrc } from '@/lib/media';
 import { ArrowLeft, ExternalLink } from 'lucide-react';
 
 export const Route = createFileRoute('/_publicLayout/projects/$projectId')({
@@ -55,7 +56,7 @@ function ProjectPage() {
               {detail.project.image_url && (
                 <div className="relative">
                   <img
-                    src={detail.project.image_url}
+                    src={webSrc(detail.project.image, detail.project.image_url)}
                     alt={detail.project.title}
                     className="w-full object-contain aspect-video"
                   />

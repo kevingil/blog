@@ -10,8 +10,8 @@ use uuid::Uuid;
 
 use crate::{
     core::storage::{
-        ImageAsset, UploadFile, UploadRepository, public_url, unlinked_image_like_patterns,
-        urls_match_upload,
+        ImageAsset, StoredVariant, UploadFile, UploadRepository, VariantKind, public_url,
+        unlinked_image_like_patterns, urls_match_upload,
     },
     database::{
         models::upload::{NewUploadFileRow, UploadFileRow},
@@ -48,6 +48,9 @@ impl DieselUploadRepository {
 impl UploadRepository for DieselUploadRepository {
     async fn upsert(&self, file: UploadFile) -> Result<UploadFile, AppError> {
         let mut connection = self.connection().await?;
+        // Only raster images go through the rendition pipeline; for them the
+        // timestamp records that it ran, even when no rendition was worth keeping.
+        let generated_at = file.blurhash.as_ref().map(|_| Utc::now());
         let row = diesel::insert_into(upload_files::table)
             .values(NewUploadFileRow {
                 id: file.id,
@@ -61,6 +64,17 @@ impl UploadRepository for DieselUploadRepository {
                 height: file.height,
                 blurhash: file.blurhash.clone(),
                 created_by: file.created_by,
+                web_key: file.web.as_ref().map(|v| v.key.clone()),
+                web_content_type: file.web.as_ref().map(|v| v.content_type.clone()),
+                web_byte_size: file.web.as_ref().map(|v| v.byte_size),
+                web_width: file.web.as_ref().map(|v| v.width),
+                web_height: file.web.as_ref().map(|v| v.height),
+                preview_key: file.preview.as_ref().map(|v| v.key.clone()),
+                preview_content_type: file.preview.as_ref().map(|v| v.content_type.clone()),
+                preview_byte_size: file.preview.as_ref().map(|v| v.byte_size),
+                preview_width: file.preview.as_ref().map(|v| v.width),
+                preview_height: file.preview.as_ref().map(|v| v.height),
+                variants_generated_at: generated_at,
             })
             .on_conflict(upload_files::s3_key)
             .do_update()
@@ -74,6 +88,21 @@ impl UploadRepository for DieselUploadRepository {
                 upload_files::height.eq(file.height),
                 upload_files::blurhash.eq(&file.blurhash),
                 upload_files::updated_at.eq(Utc::now()),
+                (
+                    upload_files::web_key.eq(file.web.as_ref().map(|v| v.key.clone())),
+                    upload_files::web_content_type
+                        .eq(file.web.as_ref().map(|v| v.content_type.clone())),
+                    upload_files::web_byte_size.eq(file.web.as_ref().map(|v| v.byte_size)),
+                    upload_files::web_width.eq(file.web.as_ref().map(|v| v.width)),
+                    upload_files::web_height.eq(file.web.as_ref().map(|v| v.height)),
+                    upload_files::preview_key.eq(file.preview.as_ref().map(|v| v.key.clone())),
+                    upload_files::preview_content_type
+                        .eq(file.preview.as_ref().map(|v| v.content_type.clone())),
+                    upload_files::preview_byte_size.eq(file.preview.as_ref().map(|v| v.byte_size)),
+                    upload_files::preview_width.eq(file.preview.as_ref().map(|v| v.width)),
+                    upload_files::preview_height.eq(file.preview.as_ref().map(|v| v.height)),
+                    upload_files::variants_generated_at.eq(generated_at),
+                ),
             ))
             .returning(UploadFileRow::as_returning())
             .get_result::<UploadFileRow>(&mut connection)
@@ -263,8 +292,18 @@ impl UploadRepository for DieselUploadRepository {
                 .next()
                 .unwrap_or(new_key.as_str())
                 .to_owned();
+            let new_web_key = row
+                .web_key
+                .as_ref()
+                .map(|_| VariantKind::Web.key_for(&new_key));
+            let new_preview_key = row
+                .preview_key
+                .as_ref()
+                .map(|_| VariantKind::Preview.key_for(&new_key));
             diesel::update(upload_files::table.find(row.id))
                 .set((
+                    upload_files::web_key.eq(new_web_key),
+                    upload_files::preview_key.eq(new_preview_key),
                     upload_files::s3_key.eq(&new_key),
                     upload_files::public_url.eq(&new_url),
                     upload_files::filename.eq(&filename),
@@ -435,8 +474,38 @@ impl From<UploadFileRow> for UploadFile {
             height: row.height,
             blurhash: row.blurhash,
             created_by: row.created_by,
+            web: stored_variant(
+                row.web_key,
+                row.web_content_type,
+                row.web_byte_size,
+                row.web_width,
+                row.web_height,
+            ),
+            preview: stored_variant(
+                row.preview_key,
+                row.preview_content_type,
+                row.preview_byte_size,
+                row.preview_width,
+                row.preview_height,
+            ),
         }
     }
+}
+
+fn stored_variant(
+    key: Option<String>,
+    content_type: Option<String>,
+    byte_size: Option<i64>,
+    width: Option<i32>,
+    height: Option<i32>,
+) -> Option<StoredVariant> {
+    Some(StoredVariant {
+        key: key?,
+        content_type: content_type?,
+        byte_size: byte_size?,
+        width: width?,
+        height: height?,
+    })
 }
 
 pub fn asset_map(files: Vec<UploadFile>) -> HashMap<Uuid, ImageAsset> {

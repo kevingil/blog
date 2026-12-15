@@ -4,6 +4,10 @@ export type ImageAsset = {
   blurhash?: string | null;
   width?: number | null;
   height?: number | null;
+  /** Long edge 1600px. Missing when not generated; use webSrc() from lib/media. */
+  web_url?: string | null;
+  /** Long edge 480px. Missing when not generated; use previewSrc() from lib/media. */
+  preview_url?: string | null;
 };
 
 type ArticleImageSource = {

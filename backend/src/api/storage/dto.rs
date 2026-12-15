@@ -31,6 +31,12 @@ pub struct FileDataResponse {
     pub width: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub height: Option<i32>,
+    /// Resized rendition for article and page bodies.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub web_url: Option<String>,
+    /// Small rendition for grids and thumbnails.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preview_url: Option<String>,
 }
 
 impl From<FileData> for FileDataResponse {
@@ -46,6 +52,8 @@ impl From<FileData> for FileDataResponse {
             blurhash: file.blurhash,
             width: file.width,
             height: file.height,
+            web_url: file.web_url,
+            preview_url: file.preview_url,
         }
     }
 }
@@ -93,6 +101,10 @@ pub struct UploadFileResponse {
     pub height: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub blurhash: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub web_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preview_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, ToSchema)]
@@ -113,6 +125,10 @@ pub struct GenerateBlurhashResponse {
     pub width: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub height: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub web_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preview_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, ToSchema)]

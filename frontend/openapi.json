@@ -9439,6 +9439,20 @@
               "null"
             ],
             "format": "int32"
+          },
+          "web_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Resized rendition for article and page bodies."
+          },
+          "preview_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Small rendition for grids and thumbnails."
           }
         }
       },
@@ -9549,6 +9563,18 @@
               "null"
             ],
             "format": "int32"
+          },
+          "web_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "preview_url": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -9669,6 +9695,20 @@
               "null"
             ],
             "format": "int32"
+          },
+          "web_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Resized rendition for article and page bodies. Falls back to `url`."
+          },
+          "preview_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Small rendition for grids, rows, and thumbnails. Falls back to `web_url`, then `url`."
           }
         }
       },
@@ -12648,6 +12688,18 @@
                   "null"
                 ],
                 "format": "int32"
+              },
+              "web_url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "preview_url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             }
           }
@@ -14313,6 +14365,18 @@
                   "string",
                   "null"
                 ]
+              },
+              "web_url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "preview_url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             }
           }
@@ -15741,6 +15805,18 @@
             "format": "int32"
           },
           "blurhash": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "web_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "preview_url": {
             "type": [
               "string",
               "null"

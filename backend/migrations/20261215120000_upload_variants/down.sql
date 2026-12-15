@@ -1,0 +1,12 @@
+ALTER TABLE upload_files
+    DROP COLUMN web_key,
+    DROP COLUMN web_content_type,
+    DROP COLUMN web_byte_size,
+    DROP COLUMN web_width,
+    DROP COLUMN web_height,
+    DROP COLUMN preview_key,
+    DROP COLUMN preview_content_type,
+    DROP COLUMN preview_byte_size,
+    DROP COLUMN preview_width,
+    DROP COLUMN preview_height,
+    DROP COLUMN variants_generated_at;

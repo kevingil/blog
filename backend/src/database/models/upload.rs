@@ -21,6 +21,17 @@ pub struct UploadFileRow {
     pub created_by: Option<Uuid>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    pub web_key: Option<String>,
+    pub web_content_type: Option<String>,
+    pub web_byte_size: Option<i64>,
+    pub web_width: Option<i32>,
+    pub web_height: Option<i32>,
+    pub preview_key: Option<String>,
+    pub preview_content_type: Option<String>,
+    pub preview_byte_size: Option<i64>,
+    pub preview_width: Option<i32>,
+    pub preview_height: Option<i32>,
+    pub variants_generated_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone, Insertable)]
@@ -37,4 +48,15 @@ pub struct NewUploadFileRow {
     pub height: Option<i32>,
     pub blurhash: Option<String>,
     pub created_by: Option<Uuid>,
+    pub web_key: Option<String>,
+    pub web_content_type: Option<String>,
+    pub web_byte_size: Option<i64>,
+    pub web_width: Option<i32>,
+    pub web_height: Option<i32>,
+    pub preview_key: Option<String>,
+    pub preview_content_type: Option<String>,
+    pub preview_byte_size: Option<i64>,
+    pub preview_width: Option<i32>,
+    pub preview_height: Option<i32>,
+    pub variants_generated_at: Option<DateTime<Utc>>,
 }

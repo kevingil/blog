@@ -30,7 +30,7 @@ Production settings:
 | `PUBLIC_API_URL`, `VITE_API_BASE_URL` | Public HTTPS API origin, without a trailing slash |
 | `PUBLIC_APP_URL`, `ALLOWED_ORIGINS` | Public HTTPS frontend origin (`ALLOWED_ORIGINS` also accepts comma-separated origins) |
 | `VITE_WS_URL` | Public API origin using `wss://`, followed by `/websocket` |
-| `S3_URL_PREFIX`, `VITE_PUBLIC_S3_URL_PREFIX` | Existing public bucket/CDN prefix |
+| `S3_URL_PREFIX`, `VITE_PUBLIC_S3_URL_PREFIX` | `https://kevingil.com/media`, served by the frontend Worker from the `blog` R2 bucket. See [media.md](media.md) |
 | Other `S3_*`, provider API keys | Existing production credentials and bucket settings |
 
 The image builds the API, migrator, stamper, and fingerprint diagnostic. Fly runs `/usr/local/bin/pre-deploy` before the new version serves traffic, then starts `/usr/local/bin/blog-backend`. Docker remains available for local Compose and migration diagnostics. Builds require PostgreSQL's `libpq` development library; runtime requires libpq and trusted CA certificates. HEIC uploads are converted to JPEG before storage. iPhone photos from iOS 18 need libheif 1.18 or newer; the image installs that `heif-convert` from bookworm-backports.

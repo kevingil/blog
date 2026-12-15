@@ -1,12 +1,13 @@
 import { format } from 'date-fns';
 import { type ArticleListItem, type ImageAsset, getDisplayTitle, getDisplayContent, getDisplayImage, externalArticleUrl } from '@/services/types';
 import { BlurhashImage } from '@/components/media/BlurhashImage';
+import { previewSrc, type ImageRenditions } from '@/lib/media';
 import { ArticleHref } from '@/components/blog/ArticleHref';
 import { ExternalDomain } from '@/components/blog/ExternalDomain';
 
 export type ArticleRowData = {
   title: string;
-  image: { url?: string | null; blurhash?: string | null } | null | undefined;
+  image: ImageRenditions | null | undefined;
   dateStr: string;
   plain: string;
   slug: string;
@@ -44,7 +45,7 @@ function Cover({ image }: { image: ArticleRowData['image'] }) {
   if (image?.url) {
     return (
       <BlurhashImage
-        src={image.url}
+        src={previewSrc(image)}
         blurhash={image.blurhash ?? undefined}
         className="h-full w-full"
         imgClassName="h-full w-full object-cover object-center opacity-80 grayscale-[30%] transition duration-300 group-hover:opacity-100 group-hover:grayscale-0"
