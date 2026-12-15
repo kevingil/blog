@@ -9,6 +9,15 @@ import { rememberNextPath, safeNextPath } from '../../services/auth/session';
 import { isApiError } from '../../services/authenticatedFetch';
 import { createFileRoute } from '@tanstack/react-router';
 
+/**
+ * A direct Google button skips the AuthKit page, but WorkOS answers
+ * `{"message":"Not Found"}` unless Google OAuth is set up for this WorkOS
+ * environment (production needs your own Google client credentials). Off
+ * unless the build sets VITE_WORKOS_GOOGLE=true. AuthKit lists Google on its
+ * own page once it is enabled there.
+ */
+const SHOW_GOOGLE_BUTTON = import.meta.env.VITE_WORKOS_GOOGLE === 'true';
+
 export const Route = createFileRoute('/_publicLayout/login')({
   component: Login,
   validateSearch: (search: Record<string, unknown>): { redirect?: string } => ({
@@ -42,7 +51,7 @@ function Login() {
       setError(
         isApiError(err) && err.status === 429
           ? 'Too many sign-in attempts. Try again in a few minutes.'
-          : 'Invalid email or password. If you have signed in with Google or email before, use those buttons above.',
+          : 'Invalid email or password. If you have signed in with WorkOS before, use Continue above.',
       );
     } finally {
       setPending(null);
@@ -84,27 +93,29 @@ function Login() {
             type="button"
             className="w-full flex justify-center items-center h-12 px-4 border border-transparent rounded-full shadow-sm text-sm font-medium text-white bg-primary hover:bg-primary/80 focus:outline-none"
             disabled={busy}
-            onClick={() => startProvider('Google')}
-          >
-            {pending === 'Google' ? (
-              <Loader2 className="animate-spin h-4 w-4" />
-            ) : (
-              'Continue with Google'
-            )}
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            className="w-full flex justify-center items-center h-12 rounded-full text-sm font-medium"
-            disabled={busy}
             onClick={() => startProvider('authkit')}
           >
             {pending === 'authkit' ? (
               <Loader2 className="animate-spin h-4 w-4" />
             ) : (
-              'Continue with email'
+              'Continue'
             )}
           </Button>
+          {SHOW_GOOGLE_BUTTON && (
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full flex justify-center items-center h-12 rounded-full text-sm font-medium"
+              disabled={busy}
+              onClick={() => startProvider('Google')}
+            >
+              {pending === 'Google' ? (
+                <Loader2 className="animate-spin h-4 w-4" />
+              ) : (
+                'Continue with Google'
+              )}
+            </Button>
+          )}
           <p className="text-center text-sm text-muted-foreground">
             Signing in with the same verified email links your existing account. After that it
             signs in only this way, and its password is removed.
