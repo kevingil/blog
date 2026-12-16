@@ -798,6 +798,61 @@ async fn update_publish_unpublish_and_delete_preserve_lifecycle() {
 }
 
 #[tokio::test]
+async fn editing_a_published_article_keeps_its_slug_and_live_copy_until_publish() {
+    let (articles, accounts, _tags, service) = fixture();
+    let author_id = Uuid::new_v4();
+    accounts
+        .accounts
+        .lock()
+        .expect("accounts lock")
+        .insert(AccountId(author_id), account(author_id, "Author"));
+    let id = Uuid::new_v4();
+    articles
+        .articles
+        .lock()
+        .expect("articles lock")
+        .insert(id, article(id, author_id, "Live Title", Vec::new()));
+    service.publish(id, None).await.expect("first publish");
+
+    let edited = service
+        .update(
+            id,
+            UpdateArticle {
+                title: "Renamed Draft".to_owned(),
+                content: "Rewritten draft content".to_owned(),
+                image_url: String::new(),
+                tags: Vec::new(),
+                published_at: None,
+                external_url: None,
+                image_upload_id: None,
+            },
+        )
+        .await
+        .expect("edit draft");
+    assert_eq!(edited.article.slug, "live-title");
+    assert_eq!(edited.article.draft_title, "Renamed Draft");
+    assert_eq!(
+        edited.article.published_title.as_deref(),
+        Some("Live Title")
+    );
+    assert_eq!(
+        edited.article.published_content.as_deref(),
+        Some("Complete article content")
+    );
+
+    let public = edited.article.clone().into_public_view();
+    assert_eq!(public.draft_title, "Live Title");
+    assert_eq!(public.draft_content, "Complete article content");
+
+    let republished = service.publish(id, None).await.expect("republish");
+    assert_eq!(republished.article.slug, "live-title");
+    assert_eq!(
+        republished.article.published_content.as_deref(),
+        Some("Rewritten draft content")
+    );
+}
+
+#[tokio::test]
 async fn version_listing_lookup_and_revert_are_scoped_to_the_article() {
     let (articles, accounts, _tags, service) = fixture();
     let author_id = Uuid::new_v4();

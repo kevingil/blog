@@ -63,6 +63,28 @@ impl Article {
         }
     }
 
+    /// What an anonymous reader may see: the published copy only. The draft
+    /// fields are overwritten with the published ones (so clients that fall back
+    /// to `draft_*` still render the live text), embeddings are dropped, and
+    /// body images that only the draft uses are removed.
+    #[must_use]
+    pub fn into_public_view(mut self) -> Self {
+        if let Some(title) = &self.published_title {
+            self.draft_title.clone_from(title);
+        }
+        let published_content = self.published_content.clone().unwrap_or_default();
+        self.body_images
+            .retain(|image| published_content.contains(&image.url));
+        self.draft_content = published_content;
+        self.draft_image_url = self.published_image_url.clone().unwrap_or_default();
+        self.draft_upload_file_id = self.published_upload_file_id;
+        self.draft_image = self.published_image.clone();
+        self.draft_embedding.clear();
+        self.published_embedding.clear();
+        self.current_draft_version_id = None;
+        self
+    }
+
     pub fn image_url(&self, for_editing: bool) -> &str {
         if for_editing {
             &self.draft_image_url

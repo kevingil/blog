@@ -7354,6 +7354,62 @@
         ]
       }
     },
+    "/storage/import": {
+      "post": {
+        "tags": [
+          "storage"
+        ],
+        "description": "Download an image from a public URL and store it like an upload, with web and preview renditions and a blurhash. Use the returned url in article markdown or as image_url.",
+        "operationId": "importStorageFile",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportFileRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse_UploadFileResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/storage/upload": {
       "post": {
         "tags": [
@@ -7417,6 +7473,124 @@
             "bearerAuth": []
           }
         ]
+      }
+    },
+    "/storage/upload-links": {
+      "post": {
+        "tags": [
+          "storage"
+        ],
+        "description": "Get a link, valid for 15 minutes, that stores one local file at key. Send it from a shell with `curl -F file=@photo.jpg <upload_url>`; no Authorization header is needed. The upload gets web and preview renditions and a blurhash, and the curl response is the same as /storage/upload.",
+        "operationId": "createUploadLink",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateUploadLinkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse_UploadLinkResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/storage/upload-links/{token}": {
+      "post": {
+        "tags": [
+          "storage"
+        ],
+        "description": "Send one file with a multipart form field named file. Call it from a shell with curl, not from execute: execute only sends JSON.",
+        "operationId": "uploadWithLink",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "description": "Token from createUploadLink",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadWithLinkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse_UploadFileResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/storage/{key}": {
@@ -8809,6 +8983,19 @@
           }
         }
       },
+      "CreateUploadLinkRequest": {
+        "type": "object",
+        "description": "Ask for a link that accepts one multipart upload without a bearer token.",
+        "required": [
+          "key"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "Storage key the uploaded file will be written to, such as `blog/my-article/figure-1.png`."
+          }
+        }
+      },
       "DashboardResponse": {
         "type": "object",
         "required": [
@@ -9732,6 +9919,24 @@
           },
           "output_url": {
             "type": "string"
+          }
+        }
+      },
+      "ImportFileRequest": {
+        "type": "object",
+        "description": "Copy an image from a public URL into storage.",
+        "required": [
+          "url",
+          "key"
+        ],
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "Public http(s) URL of the image."
+          },
+          "key": {
+            "type": "string",
+            "description": "Storage key to write, such as `blog/my-article/hero.jpg`. When it has no\nextension, one is added from the image type."
           }
         }
       },
@@ -14191,6 +14396,35 @@
           }
         }
       },
+      "SuccessResponse_UploadLinkResponse": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "upload_url",
+              "key",
+              "expires_at"
+            ],
+            "properties": {
+              "upload_url": {
+                "type": "string",
+                "description": "POST a multipart form with a `file` field here, for example\n`curl -F file=@figure-1.png <upload_url>`. No Authorization header is needed."
+              },
+              "key": {
+                "type": "string"
+              },
+              "expires_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
+        }
+      },
       "SuccessResponse_UserProfileResponse": {
         "type": "object",
         "required": [
@@ -15630,6 +15864,39 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "UploadLinkResponse": {
+        "type": "object",
+        "required": [
+          "upload_url",
+          "key",
+          "expires_at"
+        ],
+        "properties": {
+          "upload_url": {
+            "type": "string",
+            "description": "POST a multipart form with a `file` field here, for example\n`curl -F file=@figure-1.png <upload_url>`. No Authorization header is needed."
+          },
+          "key": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "UploadWithLinkRequest": {
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary"
           }
         }
       },

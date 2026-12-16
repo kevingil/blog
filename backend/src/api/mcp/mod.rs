@@ -87,7 +87,7 @@ impl BlogMcp {
     }
 
     #[tool(
-        description = "Run a short async JavaScript snippet against the blog API. The snippet is an async function body: await blog.request({ method, path, query, body }) and return a JSON value. blog.request calls one articles, pages, projects, sources, or storage route in-process and returns { status, body }, using the same bearer token that called this tool. console.log is returned with the result. fetch, files, timers, and imports are not available. A thrown error, a disallowed path, a timeout, or a limit is a tool error."
+        description = "Run a short async JavaScript snippet against the blog API. The snippet is an async function body: await blog.request({ method, path, query, body }) and return a JSON value. blog.request calls one articles, pages, projects, sources, or storage route in-process and returns { status, body }, using the same bearer token that called this tool. console.log is returned with the result. fetch, files, timers, and imports are not available. A thrown error, a disallowed path, a timeout, or a limit is a tool error. Images: POST /storage/import copies one from a public URL; for a local file, POST /storage/upload-links returns an upload_url to send with curl -F file=@path from a shell. Editing a published article changes only its draft until POST /blog/articles/{slug}/publish."
     )]
     async fn execute(
         &self,

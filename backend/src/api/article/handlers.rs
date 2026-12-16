@@ -240,6 +240,32 @@ pub async fn update_article_with_context(
     )))
 }
 
+/// Signed-in authors see drafts. Everyone else sees only the published copy,
+/// so edits to a live article stay private until it is published again.
+fn public_item(
+    viewer: &OptionalAccount,
+    mut item: crate::core::article::ArticleListItem,
+) -> crate::core::article::ArticleListItem {
+    if viewer.0.is_none() {
+        item.article = item.article.into_public_view();
+    }
+    item
+}
+
+fn public_list(
+    viewer: &OptionalAccount,
+    mut list: crate::core::article::ArticleListResponse,
+) -> crate::core::article::ArticleListResponse {
+    if viewer.0.is_none() {
+        list.articles = list
+            .articles
+            .into_iter()
+            .map(|item| public_item(viewer, item))
+            .collect();
+    }
+    list
+}
+
 /// Drafts are only visible to signed-in authors. Anonymous requests for
 /// `all` or `drafts` get the published list, reported as `include_drafts: false`.
 fn visible_status<'a>(requested: Option<&'a str>, viewer: &OptionalAccount) -> &'a str {
@@ -263,7 +289,8 @@ pub async fn get_articles(
     State(state): State<ArticleState>,
     Query(query): Query<ArticleListQuery>,
 ) -> ApiResult<crate::core::article::ArticleListResponse> {
-    Ok(Json(SuccessResponse::new(
+    Ok(Json(SuccessResponse::new(public_list(
+        &viewer,
         state
             .service()?
             .list(
@@ -275,7 +302,7 @@ pub async fn get_articles(
                 query.sort_order.as_deref().unwrap_or_default(),
             )
             .await?,
-    )))
+    ))))
 }
 
 #[utoipa::path(
@@ -303,7 +330,8 @@ pub async fn search_articles(
     // The Go service accepted these compatibility parameters but did not apply
     // them to repository search options.
     let _compatibility_parameters = (&query.tag, &query.sort_by, &query.sort_order);
-    Ok(Json(SuccessResponse::new(
+    Ok(Json(SuccessResponse::new(public_list(
+        &viewer,
         state
             .service()?
             .search(
@@ -312,7 +340,7 @@ pub async fn search_articles(
                 visible_status(query.status.as_deref(), &viewer),
             )
             .await?,
-    )))
+    ))))
 }
 
 #[utoipa::path(
@@ -361,7 +389,7 @@ pub async fn get_article_data(
     if viewer.0.is_none() && item.article.published_at.is_none() {
         return Err(AppError::NotFound);
     }
-    Ok(Json(SuccessResponse::new(item)))
+    Ok(Json(SuccessResponse::new(public_item(&viewer, item))))
 }
 
 #[utoipa::path(

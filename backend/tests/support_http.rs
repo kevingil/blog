@@ -18,7 +18,10 @@ use blog_backend::{
     },
     core::{
         auth::{Account, AccountId, AccountRepository, AuthService},
-        storage::{ObjectListing, ObjectStore, StorageService},
+        storage::{
+            ObjectListing, ObjectStore, RemoteImage, RemoteImageSource, StorageService,
+            UploadLinkSigner,
+        },
         taskrun::{
             TaskRun, TaskRunEvent, TaskRunFilter, TaskRunRepository, TaskRunService, TaskRunStep,
         },
@@ -33,6 +36,26 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 const TEST_SECRET: &str = "support-http-secret";
+
+/// Serves a fixed image for one URL and refuses everything else.
+struct FixedRemoteImage;
+
+#[async_trait]
+impl RemoteImageSource for FixedRemoteImage {
+    async fn fetch_image(&self, url: &str) -> Result<RemoteImage, AppError> {
+        if url == "https://images.example.test/cat.gif" {
+            Ok(RemoteImage {
+                bytes: b"GIF89a-cat".to_vec(),
+                content_type: "image/gif".to_owned(),
+                extension: "gif".to_owned(),
+            })
+        } else {
+            Err(AppError::InvalidInput(
+                "that link is not a supported image".to_owned(),
+            ))
+        }
+    }
+}
 type TestResult<T = ()> = Result<T, Box<dyn Error + Send + Sync>>;
 
 #[derive(Clone)]
@@ -383,7 +406,12 @@ fn fixture() -> TestResult<Fixture> {
             store.clone(),
             "https://cdn.example.test",
             CancellationToken::new(),
-        ))),
+        )))
+        .with_remote_images(Arc::new(FixedRemoteImage))
+        .with_upload_links(
+            UploadLinkSigner::new(TEST_SECRET.as_bytes()),
+            "https://api.example.test/".to_owned(),
+        ),
         taskrun: TaskRunApiState::new(Arc::new(TaskRunService::new(
             runs.clone(),
             CancellationToken::new(),
@@ -497,6 +525,103 @@ async fn storage_routes_preserve_multipart_keys_urls_and_folder_methods() -> Tes
         StorageOperation::List(".variants/preview/drafts/".to_owned(), None),
         StorageOperation::Delete("post.txt".to_owned()),
     ]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn upload_links_and_url_import_store_files_without_multipart_from_the_agent() -> TestResult {
+    let fixture = fixture()?;
+    let (status, link) = call(
+        fixture.router.clone(),
+        Method::POST,
+        "/storage/upload-links",
+        Some("application/json"),
+        json!({"key": "blog/post/figure.txt"}).to_string(),
+        Some(&fixture.bearer),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK, "{link}");
+    assert_eq!(link["data"]["key"], "blog/post/figure.txt");
+    let upload_url = link["data"]["upload_url"].as_str().unwrap_or_default();
+    let path = upload_url
+        .strip_prefix("https://api.example.test")
+        .unwrap_or_default()
+        .to_owned();
+    assert!(path.starts_with("/storage/upload-links/"), "{upload_url}");
+
+    let boundary = "link-boundary";
+    let body = format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"f.txt\"\r\n\
+         Content-Type: text/plain\r\n\r\nfigure\r\n--{boundary}--\r\n"
+    );
+    let multipart = format!("multipart/form-data; boundary={boundary}");
+    let (status, uploaded) = call(
+        fixture.router.clone(),
+        Method::POST,
+        &path,
+        Some(&multipart),
+        body.clone(),
+        None,
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK, "{uploaded}");
+    assert_eq!(
+        uploaded["data"]["url"],
+        "https://cdn.example.test/blog/post/figure.txt"
+    );
+
+    let (status, refused) = call(
+        fixture.router.clone(),
+        Method::POST,
+        &format!("{path}x"),
+        Some(&multipart),
+        body,
+        None,
+    )
+    .await?;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{refused}");
+
+    let (status, refused) = call(
+        fixture.router.clone(),
+        Method::POST,
+        "/storage/upload-links",
+        Some("application/json"),
+        json!({"key": "../escape.txt"}).to_string(),
+        Some(&fixture.bearer),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+
+    let (status, imported) = call(
+        fixture.router.clone(),
+        Method::POST,
+        "/storage/import",
+        Some("application/json"),
+        json!({"url": "https://images.example.test/cat.gif", "key": "blog/post/cat"}).to_string(),
+        Some(&fixture.bearer),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK, "{imported}");
+    assert_eq!(imported["data"]["key"], "blog/post/cat.gif");
+
+    let (status, _) = call(
+        fixture.router.clone(),
+        Method::POST,
+        "/storage/import",
+        Some("application/json"),
+        json!({"url": "https://images.example.test/cat.gif", "key": "x.gif"}).to_string(),
+        None,
+    )
+    .await?;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    assert_eq!(
+        fixture.store.state().as_slice(),
+        [
+            StorageOperation::Put("blog/post/figure.txt".to_owned(), b"figure".to_vec()),
+            StorageOperation::Put("blog/post/cat.gif".to_owned(), b"GIF89a-cat".to_vec()),
+        ]
+    );
     Ok(())
 }
 

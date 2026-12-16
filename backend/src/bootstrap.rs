@@ -44,6 +44,7 @@ use crate::{
         project::ProjectService,
         source::SourceService,
         storage::StorageService,
+        storage::UploadLinkSigner,
         storage::UploadRepository,
         taskrun::TaskRunService,
         worker::{
@@ -242,7 +243,12 @@ pub async fn build(config: Config) -> anyhow::Result<Application> {
     let stats = StatsState::new(Arc::new(crate::core::stats::StatsService::new(
         crate::database::repository::stats::DieselStatsRepository::new(pool.clone()),
     )));
-    let storage = StorageState::new(storage_service);
+    let storage = StorageState::new(storage_service)
+        .with_remote_images(Arc::new(HttpExternalPages::new()?))
+        .with_upload_links(
+            UploadLinkSigner::new(config.jwt_secret.expose_secret().as_bytes()),
+            config.public_api_url.clone(),
+        );
     let taskrun = TaskRunState::new(task_runs.clone());
 
     let clock = Arc::new(SystemClock);

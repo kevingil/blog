@@ -31,3 +31,18 @@ MCP_DEMO_MODEL=anthropic/claude-sonnet-5-5 ./scripts/mcp-demo.sh
 An unset `MCP_DEMO_MODEL` exits non-zero. `MCP_DEMO_CLIENT=1` skips OpenCode, does not require a model, and runs the scripted MCP client in [`scripts/mcp-demo.mjs`](../scripts/mcp-demo.mjs). That path does not write an OpenCode transcript. The script is not part of CI.
 
 Logs and, when `asciinema` is installed, a cast of the run go to `tmp/mcp-demo`. Set `MCP_DEMO_ARTIFACT_DIR` to write them somewhere else. `MCP_DEMO_NO_RECORD=1` skips the cast. `agg` renders a gif from the cast, and `ffmpeg` makes an mp4 from that gif.
+
+## Editing articles and images
+
+Every article has a draft copy and a published copy.
+
+- `POST /blog/articles/{slug}/update` writes the draft and saves a draft version. The live page, its hero image, and its URL do not change. Signed-out readers only ever get the published copy from the article endpoints, so an unpublished edit stays private. Tags are shared by both copies and change right away.
+- `POST /blog/articles/{slug}/publish` copies the draft over the published copy and records a published version. If the draft title changed, the slug moves to match it at this point.
+- `GET /blog/articles/{slug}/versions` lists versions, and `POST /blog/articles/{slug}/revert/{versionId}` puts an old version back into the draft.
+
+`execute` only sends JSON, so it cannot post a file to `/storage/upload`. Two routes get images in, and both go through `StorageService::put_recorded`, so each upload gets its web and preview renditions and blurhash:
+
+- `POST /storage/import` with `{ url, key }` downloads a public http(s) image (8 MB at most, no private network targets). If `key` has no extension, one is added from the image type.
+- `POST /storage/upload-links` with `{ key }` returns `upload_url`, valid for 15 minutes. A shell on the agent's machine sends the file with `curl -F file=@figure.png "$upload_url"`, and no Authorization header is needed. The link is stateless: it is HMAC-signed with a key derived from `AUTH_SECRET` and names the key and the account that asked for it. It can be reused until it expires, and every use overwrites the same key.
+
+Both return the same body as `/storage/upload`. Put the returned `url` in the article markdown, or pass it as `image_url` (or the returned `id` as `image_upload_id`) in the update body to change the hero image.
