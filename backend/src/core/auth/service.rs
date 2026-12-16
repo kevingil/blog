@@ -18,9 +18,9 @@ use crate::{
 };
 
 use super::{
-    Account, AccountId, AccountUpdate, AuthorizationCode, IssuedMcpAccessToken, LoginInput,
-    LoginResult, McpAccessToken, NewAuthorizationCode, NewMcpAccessToken, NewOauthClient,
-    OauthClient, OauthTokenRotation, RegistrationInput, UserData, workos::WorkosIdentity,
+    Account, AccountId, AccountUpdate, AuthorizationCode, LoginInput, LoginResult, McpAccessToken,
+    NewAuthorizationCode, NewMcpAccessToken, NewOauthClient, OauthClient, OauthTokenRotation,
+    RegistrationInput, UserData, workos::WorkosIdentity,
 };
 
 /// Distinguishes an MCP access token from a JWT, which always contains `.`.
@@ -675,56 +675,13 @@ impl AuthService {
         Ok(account)
     }
 
-    /// Resolves either a JWT session or a live MCP access token. Password
-    /// changes invalidate the JWT and leave the MCP token in place.
+    /// Resolves either a JWT session or a live OAuth-issued MCP access token.
+    /// Password changes invalidate the JWT and leave the MCP token in place.
     pub async fn authenticate_bearer(&self, token: &str) -> Result<Account, AppError> {
         if token.starts_with(MCP_ACCESS_TOKEN_PREFIX) {
             return self.authenticate_mcp_token(token).await;
         }
         self.authenticate(token).await
-    }
-
-    pub async fn create_mcp_token(
-        &self,
-        owner: AccountId,
-        name: &str,
-    ) -> Result<IssuedMcpAccessToken, AppError> {
-        let name = name.trim();
-        if name.is_empty() || name.chars().count() > 100 {
-            return Err(AppError::InvalidInput(
-                "token name must be 1 to 100 characters".to_owned(),
-            ));
-        }
-        let plaintext = generate_mcp_access_token();
-        let token_prefix = plaintext[..MCP_ACCESS_TOKEN_PREFIX_CHARS].to_owned();
-        let created_at = Utc::now();
-        let record = McpAccessToken {
-            id: Uuid::new_v4(),
-            account_id: owner,
-            name: name.to_owned(),
-            token_prefix: token_prefix.clone(),
-            created_at,
-            last_used_at: None,
-            revoked_at: None,
-            client_name: None,
-            expires_at: None,
-        };
-        self.accounts
-            .insert_mcp_token(&NewMcpAccessToken {
-                id: record.id,
-                account_id: owner,
-                name: name.to_owned(),
-                token_hash: mcp_token_hash(&plaintext),
-                token_prefix,
-                created_at,
-                oauth_client_id: None,
-                client_name: None,
-                expires_at: None,
-                refresh_token_hash: None,
-                refresh_expires_at: None,
-            })
-            .await?;
-        Ok(IssuedMcpAccessToken { record, plaintext })
     }
 
     pub async fn list_mcp_tokens(&self, owner: AccountId) -> Result<Vec<McpAccessToken>, AppError> {
@@ -753,6 +710,11 @@ impl AuthService {
         else {
             return Err(AppError::Unauthorized);
         };
+        // Only OAuth-issued tokens carry a client and an expiry. Rows left
+        // from the retired personal-token route are refused.
+        if record.client_name.is_none() || record.expires_at.is_none() {
+            return Err(AppError::Unauthorized);
+        }
         self.note_mcp_token_use(&record).await;
         self.accounts
             .find_by_id(record.account_id)
@@ -832,11 +794,6 @@ fn session_version(password_hash: &str) -> String {
 /// Hex SHA-256 of the bearer plaintext. This is the only form stored.
 pub fn mcp_token_hash(plaintext: &str) -> String {
     hex::encode(Sha256::digest(plaintext.as_bytes()))
-}
-
-/// `mcp_` plus 64 hex characters from two v4 UUIDs (256 bits, OS CSPRNG).
-fn generate_mcp_access_token() -> String {
-    random_bearer(MCP_ACCESS_TOKEN_PREFIX)
 }
 
 /// `prefix` plus 64 hex characters from two v4 UUIDs.

@@ -203,10 +203,6 @@ export type CreateFolderRequest = {
     path: string;
 };
 
-export type CreateMcpTokenRequest = {
-    name: string;
-};
-
 export type CreateSourceRequest = {
     article_id: string;
     title?: string;
@@ -535,21 +531,6 @@ export type LoginResponse = {
 };
 
 /**
- * Create response. `token` is the bearer secret and is not returned again.
- */
-export type McpTokenCreatedResponse = {
-    id: string;
-    name: string;
-    token: string;
-    tokenPrefix: string;
-    createdAt: string;
-    lastUsedAt?: string | null;
-    revokedAt?: string | null;
-    clientName?: string | null;
-    expiresAt?: string | null;
-};
-
-/**
  * MCP access token metadata. The plaintext and the hash are not included.
  */
 export type McpTokenResponse = {
@@ -560,7 +541,7 @@ export type McpTokenResponse = {
     lastUsedAt?: string | null;
     revokedAt?: string | null;
     /**
-     * OAuth client name. Null for a token created at `POST /auth/mcp-tokens`.
+     * OAuth client that holds the token.
      */
     clientName?: string | null;
     expiresAt?: string | null;
@@ -1281,23 +1262,6 @@ export type SuccessResponseLoginResponse = {
     };
 };
 
-export type SuccessResponseMcpTokenCreatedResponse = {
-    /**
-     * Create response. `token` is the bearer secret and is not returned again.
-     */
-    data: {
-        id: string;
-        name: string;
-        token: string;
-        tokenPrefix: string;
-        createdAt: string;
-        lastUsedAt?: string | null;
-        revokedAt?: string | null;
-        clientName?: string | null;
-        expiresAt?: string | null;
-    };
-};
-
 export type SuccessResponseMcpTokenResponse = {
     /**
      * MCP access token metadata. The plaintext and the hash are not included.
@@ -1310,7 +1274,7 @@ export type SuccessResponseMcpTokenResponse = {
         lastUsedAt?: string | null;
         revokedAt?: string | null;
         /**
-         * OAuth client name. Null for a token created at `POST /auth/mcp-tokens`.
+         * OAuth client that holds the token.
          */
         clientName?: string | null;
         expiresAt?: string | null;
@@ -1730,7 +1694,7 @@ export type SuccessResponseVecMcpTokenResponse = {
         lastUsedAt?: string | null;
         revokedAt?: string | null;
         /**
-         * OAuth client name. Null for a token created at `POST /auth/mcp-tokens`.
+         * OAuth client that holds the token.
          */
         clientName?: string | null;
         expiresAt?: string | null;
@@ -2258,31 +2222,6 @@ export type AuthListMcpTokensResponses = {
 };
 
 export type AuthListMcpTokensResponse = AuthListMcpTokensResponses[keyof AuthListMcpTokensResponses];
-
-export type AuthCreateMcpTokenData = {
-    body: CreateMcpTokenRequest;
-    path?: never;
-    query?: never;
-    url: '/auth/mcp-tokens';
-};
-
-export type AuthCreateMcpTokenErrors = {
-    400: AuthErrorResponse;
-    401: AuthErrorResponse;
-    /**
-     * The JWT session is not an admin
-     */
-    403: AuthErrorResponse;
-    500: AuthErrorResponse;
-};
-
-export type AuthCreateMcpTokenError = AuthCreateMcpTokenErrors[keyof AuthCreateMcpTokenErrors];
-
-export type AuthCreateMcpTokenResponses = {
-    201: SuccessResponseMcpTokenCreatedResponse;
-};
-
-export type AuthCreateMcpTokenResponse = AuthCreateMcpTokenResponses[keyof AuthCreateMcpTokenResponses];
 
 export type AuthRevokeMcpTokenData = {
     body?: never;

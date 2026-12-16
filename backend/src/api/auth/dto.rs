@@ -6,8 +6,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::core::auth::{
-    AccountUpdate, IssuedMcpAccessToken, LoginInput, LoginResult, McpAccessToken,
-    RegistrationInput, UserData,
+    AccountUpdate, LoginInput, LoginResult, McpAccessToken, RegistrationInput, UserData,
 };
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -172,13 +171,6 @@ impl Validate for UpdateAccountRequest {
     }
 }
 
-#[derive(Debug, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct CreateMcpTokenRequest {
-    #[schema(min_length = 1, max_length = 100)]
-    pub name: String,
-}
-
 /// MCP access token metadata. The plaintext and the hash are not included.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -189,22 +181,7 @@ pub struct McpTokenResponse {
     pub created_at: DateTime<Utc>,
     pub last_used_at: Option<DateTime<Utc>>,
     pub revoked_at: Option<DateTime<Utc>>,
-    /// OAuth client name. Null for a token created at `POST /auth/mcp-tokens`.
-    pub client_name: Option<String>,
-    pub expires_at: Option<DateTime<Utc>>,
-}
-
-/// Create response. `token` is the bearer secret and is not returned again.
-#[derive(Debug, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct McpTokenCreatedResponse {
-    pub id: Uuid,
-    pub name: String,
-    pub token: String,
-    pub token_prefix: String,
-    pub created_at: DateTime<Utc>,
-    pub last_used_at: Option<DateTime<Utc>>,
-    pub revoked_at: Option<DateTime<Utc>>,
+    /// OAuth client that holds the token.
     pub client_name: Option<String>,
     pub expires_at: Option<DateTime<Utc>>,
 }
@@ -221,30 +198,6 @@ impl From<McpAccessToken> for McpTokenResponse {
             client_name: token.client_name,
             expires_at: token.expires_at,
         }
-    }
-}
-
-impl From<IssuedMcpAccessToken> for McpTokenCreatedResponse {
-    fn from(issued: IssuedMcpAccessToken) -> Self {
-        Self {
-            id: issued.record.id,
-            name: issued.record.name,
-            token: issued.plaintext,
-            token_prefix: issued.record.token_prefix,
-            created_at: issued.record.created_at,
-            last_used_at: issued.record.last_used_at,
-            revoked_at: issued.record.revoked_at,
-            client_name: issued.record.client_name,
-            expires_at: issued.record.expires_at,
-        }
-    }
-}
-
-impl Validate for CreateMcpTokenRequest {
-    fn validate(&self) -> Vec<ValidationIssue> {
-        let mut issues = Vec::new();
-        validate_length(&mut issues, "Name", self.name.trim(), 1, Some(100));
-        issues
     }
 }
 

@@ -81,9 +81,10 @@ pub struct McpAccessToken {
     pub created_at: DateTime<Utc>,
     pub last_used_at: Option<DateTime<Utc>>,
     pub revoked_at: Option<DateTime<Utc>>,
-    /// Registered OAuth client name. Absent for a token minted at `/auth/mcp-tokens`.
+    /// Registered OAuth client name. Absent only on rows left from the retired
+    /// personal-token route, which no longer authenticate.
     pub client_name: Option<String>,
-    /// Absent when the token does not expire. OAuth access tokens set this.
+    /// OAuth access tokens set this. Absent only on retired personal-token rows.
     pub expires_at: Option<DateTime<Utc>>,
 }
 
@@ -144,12 +145,4 @@ pub struct NewAuthorizationCode {
     pub redirect_uri: String,
     pub code_challenge: String,
     pub expires_at: DateTime<Utc>,
-}
-
-/// `plaintext` is the bearer secret. It is returned to the caller once and is
-/// not stored.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct IssuedMcpAccessToken {
-    pub record: McpAccessToken,
-    pub plaintext: String,
 }
