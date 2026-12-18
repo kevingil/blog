@@ -5,7 +5,10 @@ use std::{sync::Arc, thread};
 
 use axum::{
     extract::{Request, State},
-    http::{HeaderValue, StatusCode, header::WWW_AUTHENTICATE},
+    http::{
+        HeaderValue, StatusCode,
+        header::{HOST, USER_AGENT, WWW_AUTHENTICATE},
+    },
     middleware::Next,
     response::{IntoResponse, Response},
 };
@@ -168,6 +171,7 @@ where
         move || Ok(BlogMcp::new(api.clone())),
         Arc::new(LocalSessionManager::default()),
         StreamableHttpServerConfig::default()
+            .disable_allowed_hosts()
             .with_legacy_session_mode(false)
             .with_json_response(true),
     );
@@ -185,10 +189,25 @@ async fn require_mcp_access(
     request: Request,
     next: Next,
 ) -> Response {
-    if let Err(error) = authenticate(&auth, request.headers()).await {
-        return unauthorized(auth.public_base_url(), error);
-    }
-    next.run(request).await
+    let host = request
+        .headers()
+        .get(HOST)
+        .and_then(|value| value.to_str().ok())
+        .or_else(|| request.uri().authority().map(|value| value.as_str()))
+        .unwrap_or_default()
+        .to_owned();
+    let user_agent = request.headers().get(USER_AGENT).cloned();
+    let response = match authenticate(&auth, request.headers()).await {
+        Ok(()) => next.run(request).await,
+        Err(error) => unauthorized(auth.public_base_url(), error),
+    };
+    tracing::info!(
+        host,
+        user_agent = user_agent.as_ref().and_then(|value| value.to_str().ok()),
+        status = response.status().as_u16(),
+        "MCP request"
+    );
+    response
 }
 
 async fn authenticate(auth: &AuthState, headers: &axum::http::HeaderMap) -> Result<(), AppError> {

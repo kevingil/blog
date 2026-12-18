@@ -13,6 +13,8 @@ Auth, insights, workers, task runs, and `/agent` are excluded.
 
 `PUBLIC_API_URL` and `PUBLIC_APP_URL` configure the OAuth callback and return origins. Local Compose sets both to the local frontend and API.
 
+The MCP endpoint accepts any valid HTTP host, including proxy aliases. This disables rmcp's host-based DNS rebinding protection. Every request still requires an OAuth access token. The API logs the requested host, user agent when present, and HTTP status. Treat the host and user agent as client-supplied diagnostics.
+
 ## Demo harness
 
 [`scripts/mcp-demo.sh`](../scripts/mcp-demo.sh) starts the same test-profile Postgres and MinIO services, migrates a separate `blog_mcp_demo` database with the local `migrate` binary, and runs `blog-backend` against the local fixture process. The script seeds `mcp-demo@example.com` / `McpDemoPass123!` as the admin through the local seed binary, since registration no longer sets a password. The script signs in over OAuth the way a client would (register, approve as the seeded admin, exchange the code with PKCE), then writes a project-scoped [OpenCode](https://opencode.ai) config in its own workspace. It does not edit `~/.config/opencode`. That config registers `http://127.0.0.1:8080/mcp` as a remote MCP server (`oauth: false` because the script already holds the OAuth access token, `Authorization: Bearer {env:BLOG_MCP_TOKEN}`, `codemode: false`, `protocol: "legacy"`). `codemode: false` puts the server's `search` and `execute` tools on the model's tool list as `blog_search` and `blog_execute`.
