@@ -22,6 +22,7 @@ import { Route as DashboardSettingsImport } from './routes/dashboard/settings'
 import { Route as DashboardSecurityImport } from './routes/dashboard/security'
 import { Route as DashboardProfileImport } from './routes/dashboard/profile'
 import { Route as PublicLayoutSignupImport } from './routes/_publicLayout/signup'
+import { Route as PublicLayoutPrivacyImport } from './routes/_publicLayout/privacy'
 import { Route as PublicLayoutLoginImport } from './routes/_publicLayout/login'
 import { Route as PublicLayoutAboutImport } from './routes/_publicLayout/about'
 import { Route as DashboardTasksIndexImport } from './routes/dashboard/tasks/index'
@@ -111,6 +112,12 @@ const DashboardProfileRoute = DashboardProfileImport.update({
 const PublicLayoutSignupRoute = PublicLayoutSignupImport.update({
   id: '/signup',
   path: '/signup',
+  getParentRoute: () => PublicLayoutRoute,
+} as any)
+
+const PublicLayoutPrivacyRoute = PublicLayoutPrivacyImport.update({
+  id: '/privacy',
+  path: '/privacy',
   getParentRoute: () => PublicLayoutRoute,
 } as any)
 
@@ -299,6 +306,13 @@ declare module '@tanstack/react-router' {
       path: '/login'
       fullPath: '/login'
       preLoaderRoute: typeof PublicLayoutLoginImport
+      parentRoute: typeof PublicLayoutImport
+    }
+    '/_publicLayout/privacy': {
+      id: '/_publicLayout/privacy'
+      path: '/privacy'
+      fullPath: '/privacy'
+      preLoaderRoute: typeof PublicLayoutPrivacyImport
       parentRoute: typeof PublicLayoutImport
     }
     '/_publicLayout/signup': {
@@ -519,6 +533,7 @@ declare module '@tanstack/react-router' {
 interface PublicLayoutRouteChildren {
   PublicLayoutAboutRoute: typeof PublicLayoutAboutRoute
   PublicLayoutLoginRoute: typeof PublicLayoutLoginRoute
+  PublicLayoutPrivacyRoute: typeof PublicLayoutPrivacyRoute
   PublicLayoutSignupRoute: typeof PublicLayoutSignupRoute
   PublicLayoutIndexRoute: typeof PublicLayoutIndexRoute
   PublicLayoutBlogBlogSlugRoute: typeof PublicLayoutBlogBlogSlugRoute
@@ -532,6 +547,7 @@ interface PublicLayoutRouteChildren {
 const PublicLayoutRouteChildren: PublicLayoutRouteChildren = {
   PublicLayoutAboutRoute: PublicLayoutAboutRoute,
   PublicLayoutLoginRoute: PublicLayoutLoginRoute,
+  PublicLayoutPrivacyRoute: PublicLayoutPrivacyRoute,
   PublicLayoutSignupRoute: PublicLayoutSignupRoute,
   PublicLayoutIndexRoute: PublicLayoutIndexRoute,
   PublicLayoutBlogBlogSlugRoute: PublicLayoutBlogBlogSlugRoute,
@@ -606,6 +622,7 @@ export interface FileRoutesByFullPath {
   '/not-found': typeof NotFoundRoute
   '/about': typeof PublicLayoutAboutRoute
   '/login': typeof PublicLayoutLoginRoute
+  '/privacy': typeof PublicLayoutPrivacyRoute
   '/signup': typeof PublicLayoutSignupRoute
   '/dashboard/profile': typeof DashboardProfileRoute
   '/dashboard/security': typeof DashboardSecurityRoute
@@ -642,6 +659,7 @@ export interface FileRoutesByTo {
   '/not-found': typeof NotFoundRoute
   '/about': typeof PublicLayoutAboutRoute
   '/login': typeof PublicLayoutLoginRoute
+  '/privacy': typeof PublicLayoutPrivacyRoute
   '/signup': typeof PublicLayoutSignupRoute
   '/dashboard/profile': typeof DashboardProfileRoute
   '/dashboard/security': typeof DashboardSecurityRoute
@@ -681,6 +699,7 @@ export interface FileRoutesById {
   '/not-found': typeof NotFoundRoute
   '/_publicLayout/about': typeof PublicLayoutAboutRoute
   '/_publicLayout/login': typeof PublicLayoutLoginRoute
+  '/_publicLayout/privacy': typeof PublicLayoutPrivacyRoute
   '/_publicLayout/signup': typeof PublicLayoutSignupRoute
   '/dashboard/profile': typeof DashboardProfileRoute
   '/dashboard/security': typeof DashboardSecurityRoute
@@ -721,6 +740,7 @@ export interface FileRouteTypes {
     | '/not-found'
     | '/about'
     | '/login'
+    | '/privacy'
     | '/signup'
     | '/dashboard/profile'
     | '/dashboard/security'
@@ -756,6 +776,7 @@ export interface FileRouteTypes {
     | '/not-found'
     | '/about'
     | '/login'
+    | '/privacy'
     | '/signup'
     | '/dashboard/profile'
     | '/dashboard/security'
@@ -793,6 +814,7 @@ export interface FileRouteTypes {
     | '/not-found'
     | '/_publicLayout/about'
     | '/_publicLayout/login'
+    | '/_publicLayout/privacy'
     | '/_publicLayout/signup'
     | '/dashboard/profile'
     | '/dashboard/security'
@@ -858,6 +880,7 @@ export const routeTree = rootRoute
       "children": [
         "/_publicLayout/about",
         "/_publicLayout/login",
+        "/_publicLayout/privacy",
         "/_publicLayout/signup",
         "/_publicLayout/",
         "/_publicLayout/blog/$blogSlug",
@@ -904,6 +927,10 @@ export const routeTree = rootRoute
     },
     "/_publicLayout/login": {
       "filePath": "_publicLayout/login.tsx",
+      "parent": "/_publicLayout"
+    },
+    "/_publicLayout/privacy": {
+      "filePath": "_publicLayout/privacy.tsx",
       "parent": "/_publicLayout"
     },
     "/_publicLayout/signup": {
