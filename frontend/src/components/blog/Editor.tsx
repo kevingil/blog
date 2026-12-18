@@ -223,24 +223,24 @@ function draftSnapshot(value: Partial<ArticleFormData> | undefined): string {
   });
 }
 
-function rememberPendingDraft(slug: string, value: ArticleFormData) {
+function rememberPendingDraft(articleId: string, value: ArticleFormData) {
   try {
     sessionStorage.setItem(
       PENDING_DRAFT_KEY,
-      JSON.stringify({ slug, ...JSON.parse(draftSnapshot(value)) }),
+      JSON.stringify({ articleId, ...JSON.parse(draftSnapshot(value)) }),
     );
   } catch {
     // Autosave still navigates; the edit page reloads the saved draft.
   }
 }
 
-function takePendingDraft(slug: string): ArticleFormData | null {
+function takePendingDraft(articleId: string): ArticleFormData | null {
   try {
     const raw = sessionStorage.getItem(PENDING_DRAFT_KEY);
     if (!raw) return null;
     sessionStorage.removeItem(PENDING_DRAFT_KEY);
-    const parsed = JSON.parse(raw) as ArticleFormData & { slug?: string };
-    if (parsed.slug !== slug) return null;
+    const parsed = JSON.parse(raw) as ArticleFormData & { articleId?: string };
+    if (parsed.articleId !== articleId) return null;
     return {
       title: parsed.title ?? '',
       content: parsed.content ?? '',
@@ -265,9 +265,9 @@ export default function ArticleEditor({ isNew = false }: { isNew?: boolean }) {
   const { user } = useAuth();
   const queryClient = useQueryClient();
 
-  const params = isNew ? null : useParams({ from: '/dashboard/blog/edit/$blogSlug' });
-  const search = isNew ? ({} as { requestId?: string }) : useSearch({ from: '/dashboard/blog/edit/$blogSlug' });
-  const blogSlug = params?.blogSlug;
+  const params = isNew ? null : useParams({ from: '/dashboard/blog/edit/$articleId' });
+  const search = isNew ? ({} as { requestId?: string }) : useSearch({ from: '/dashboard/blog/edit/$articleId' });
+  const routeArticleId = params?.articleId;
   const initialRequestId = (search as { requestId?: string }).requestId;
   
   // Loading states are now handled by React Query mutations
@@ -376,11 +376,23 @@ export default function ArticleEditor({ isNew = false }: { isNew?: boolean }) {
 
   // Use React Query to fetch article data
   const { data: article, isLoading: articleLoading, error } = useQuery({
-    queryKey: ['article', blogSlug],
-    queryFn: () => getArticle(blogSlug as string),
-    enabled: !isNew && !!blogSlug,
+    queryKey: ['article', routeArticleId],
+    queryFn: () => getArticle(routeArticleId as string),
+    enabled: !isNew && !!routeArticleId,
     staleTime: 5 * 60 * 1000, // 5 minutes
   });
+  const articleKey = article?.article.id || routeArticleId;
+
+  useEffect(() => {
+    const id = article?.article.id;
+    if (!id || !routeArticleId || id === routeArticleId) return;
+    navigate({
+      to: '/dashboard/blog/edit/$articleId',
+      params: { articleId: id },
+      search: initialRequestId ? { requestId: initialRequestId } : {},
+      replace: true,
+    });
+  }, [article?.article.id, routeArticleId, initialRequestId, navigate]);
 
   const rememberSession = (item: ArticleListItem) => {
     queryClient.setQueryData<InfiniteData<SidebarArticlesPage>>(
@@ -415,25 +427,29 @@ export default function ArticleEditor({ isNew = false }: { isNew?: boolean }) {
     onSuccess: (response, variables) => {
       rememberSession(response);
       queryClient.invalidateQueries({ queryKey: ['articles'] });
-      if (variables.autosave && response.article.slug) {
+      if (variables.autosave && response.article.id) {
         const latest = getFormValuesRef.current?.();
         if (latest && variables.snapshot && draftSnapshot(latest) !== variables.snapshot) {
-          rememberPendingDraft(response.article.slug, latest);
+          rememberPendingDraft(response.article.id, latest);
         }
         try {
-          sessionStorage.setItem('blog-editor-autosaved', response.article.slug);
+          sessionStorage.setItem('blog-editor-autosaved', response.article.id);
         } catch {
           // The edit page still loads the saved draft.
         }
         navigate({
-          to: `/dashboard/blog/edit/${response.article.slug}`,
+          to: '/dashboard/blog/edit/$articleId',
+          params: { articleId: response.article.id },
           replace: true,
         });
         return;
       }
       toast({ title: "Success", description: "Article created successfully." });
-      if (response.article.external_url && response.article.slug) {
-        navigate({ to: `/dashboard/blog/edit/${response.article.slug}` });
+      if (response.article.external_url && response.article.id) {
+        navigate({
+          to: '/dashboard/blog/edit/$articleId',
+          params: { articleId: response.article.id },
+        });
       } else {
         navigate({ to: '/dashboard/blog' });
       }
@@ -452,7 +468,7 @@ export default function ArticleEditor({ isNew = false }: { isNew?: boolean }) {
   // Mutation for updating existing articles (saves to draft_* fields)
   const updateArticleMutation = useMutation({
     mutationFn: (data: {
-      slug: string;
+      articleId: string;
       updateData: {
         title: string;
         content: string;
@@ -464,7 +480,7 @@ export default function ArticleEditor({ isNew = false }: { isNew?: boolean }) {
       returnToDashboard?: boolean;
       autosave?: boolean;
       snapshot?: string;
-    }) => updateArticle(data.slug, data.updateData),
+    }) => updateArticle(data.articleId, data.updateData),
     onSuccess: (response, variables) => {
       if (variables.autosave) {
         if (variables.snapshot) {
@@ -476,22 +492,12 @@ export default function ArticleEditor({ isNew = false }: { isNew?: boolean }) {
         toast({ title: "Success", description: "Draft saved successfully." });
       }
       
-      const newSlug = response?.article?.slug;
-      const oldSlug = variables.slug;
       const articleId = response?.article?.id;
-      
-      // Update single article cache
-      if (newSlug && newSlug !== oldSlug) {
-        // Slug changed - update URL without triggering navigation/refresh
-        const newUrl = `/dashboard/blog/edit/${newSlug}`;
-        window.history.replaceState(null, '', newUrl);
-        
-        // Remove old slug cache and set new slug cache
-        queryClient.removeQueries({ queryKey: ['article', oldSlug] });
-        queryClient.setQueryData(['article', newSlug], response);
-      } else {
-        // Slug unchanged - just update the cache
-        queryClient.setQueryData(['article', oldSlug], response);
+      if (articleId) {
+        queryClient.setQueryData(['article', articleId], response);
+      }
+      if (routeArticleId && routeArticleId !== articleId) {
+        queryClient.setQueryData(['article', routeArticleId], response);
       }
       
       // Update all article list queries by replacing the matching article
@@ -527,7 +533,7 @@ export default function ArticleEditor({ isNew = false }: { isNew?: boolean }) {
       );
       
       // Invalidate version history cache since we created a new draft version
-      queryClient.invalidateQueries({ queryKey: ['article-versions', oldSlug] });
+      queryClient.invalidateQueries({ queryKey: ['article-versions', articleId] });
       
       if (variables.returnToDashboard) {
         navigate({ to: '/dashboard/blog' });
@@ -569,12 +575,12 @@ export default function ArticleEditor({ isNew = false }: { isNew?: boolean }) {
 
   // Mutation for publishing an article (copies draft to published)
   const publishMutation = useMutation({
-    mutationFn: (publishedAt?: Date) => publishArticle(blogSlug as string, publishedAt),
+    mutationFn: (publishedAt?: Date) => publishArticle(articleKey as string, publishedAt),
     onSuccess: (response) => {
       toast({ title: "Success", description: "Article published successfully." });
-      queryClient.setQueryData(['article', blogSlug], response);
+      queryClient.setQueryData(['article', articleKey], response);
       queryClient.invalidateQueries({ queryKey: ['articles'] });
-      queryClient.invalidateQueries({ queryKey: ['article-versions', blogSlug] });
+      queryClient.invalidateQueries({ queryKey: ['article-versions', articleKey] });
     },
     onError: (error) => {
       console.error('Error publishing article:', error);
@@ -585,12 +591,12 @@ export default function ArticleEditor({ isNew = false }: { isNew?: boolean }) {
 
   // Mutation for unpublishing an article (removes from public view)
   const unpublishMutation = useMutation({
-    mutationFn: () => unpublishArticle(blogSlug as string),
+    mutationFn: () => unpublishArticle(articleKey as string),
     onSuccess: (response) => {
       toast({ title: "Success", description: "Article unpublished successfully." });
-      queryClient.setQueryData(['article', blogSlug], response);
+      queryClient.setQueryData(['article', articleKey], response);
       queryClient.invalidateQueries({ queryKey: ['articles'] });
-      queryClient.invalidateQueries({ queryKey: ['article-versions', blogSlug] });
+      queryClient.invalidateQueries({ queryKey: ['article-versions', articleKey] });
     },
     onError: (error) => {
       console.error('Error unpublishing article:', error);
@@ -605,19 +611,19 @@ export default function ArticleEditor({ isNew = false }: { isNew?: boolean }) {
 
   // Query for fetching version history
   const { data: versionsData, isLoading: versionsLoading } = useQuery({
-    queryKey: ['article-versions', blogSlug],
-    queryFn: () => listArticleVersions(blogSlug as string),
-    enabled: !!blogSlug && !isNew && showVersions,
+    queryKey: ['article-versions', articleKey],
+    queryFn: () => listArticleVersions(articleKey as string),
+    enabled: !!articleKey && !isNew && showVersions,
   });
 
   // Mutation for reverting to a previous version
   const revertMutation = useMutation({
-    mutationFn: (versionId: string) => revertToVersion(blogSlug as string, versionId),
+    mutationFn: (versionId: string) => revertToVersion(articleKey as string, versionId),
     onSuccess: (response) => {
       toast({ title: "Success", description: "Reverted to previous version." });
-      queryClient.setQueryData(['article', blogSlug], response);
+      queryClient.setQueryData(['article', articleKey], response);
       queryClient.invalidateQueries({ queryKey: ['articles'] });
-      queryClient.invalidateQueries({ queryKey: ['article-versions', blogSlug] });
+      queryClient.invalidateQueries({ queryKey: ['article-versions', articleKey] });
       
       // Reset form with reverted content
       const tagNames = response.tags ? response.tags
@@ -722,14 +728,15 @@ export default function ArticleEditor({ isNew = false }: { isNew?: boolean }) {
   // A session can end mid-edit. Keep unsaved text so this article reopens
   // with it once the author signs back in.
   useEffect(() => {
-    if (user || !blogSlug || savedSnapshotRef.current === null) {
+    const id = article?.article.id;
+    if (user || !id || savedSnapshotRef.current === null) {
       return;
     }
     const values = getValues();
     if (draftSnapshot(values) !== savedSnapshotRef.current) {
-      rememberPendingDraft(blogSlug, values);
+      rememberPendingDraft(id, values);
     }
-  }, [user, blogSlug, getValues]);
+  }, [user, article?.article.id, getValues]);
 
   // Sync stagedImageUrl to form; add new URLs to versions
   useEffect(() => {
@@ -750,7 +757,7 @@ export default function ArticleEditor({ isNew = false }: { isNew?: boolean }) {
       }
       hydratedArticleIdRef.current = article.article.id;
       try {
-        if (sessionStorage.getItem('blog-editor-autosaved') === article.article.slug) {
+        if (sessionStorage.getItem('blog-editor-autosaved') === article.article.id) {
           sessionStorage.removeItem('blog-editor-autosaved');
           setAutosaveStatus('saved');
         }
@@ -769,7 +776,7 @@ export default function ArticleEditor({ isNew = false }: { isNew?: boolean }) {
         tags: tagNames,
         external_url: article.article.external_url || '',
       } as ArticleFormData;
-      const pending = takePendingDraft(article.article.slug);
+      const pending = takePendingDraft(article.article.id);
       const formValues = pending ?? newValues;
       reset(formValues);
       savedSnapshotRef.current = draftSnapshot(newValues);
@@ -889,9 +896,9 @@ export default function ArticleEditor({ isNew = false }: { isNew?: boolean }) {
         }
         if (msg.done || msg.type === 'done') {
           ws.close();
-          void queryClient.invalidateQueries({ queryKey: ['article', blogSlug] });
-          if (blogSlug) {
-            navigate({ to: `/dashboard/blog/edit/${blogSlug}`, replace: true });
+          const id = article?.article?.id;
+          if (id) {
+            void queryClient.invalidateQueries({ queryKey: ['article', id] });
           }
         }
       } catch (parseError) {
@@ -908,7 +915,7 @@ export default function ArticleEditor({ isNew = false }: { isNew?: boolean }) {
     return () => {
       ws.close();
     };
-  }, [initialRequestId, article?.article?.id, isNew, blogSlug, navigate, queryClient, setValue, toast]);
+  }, [initialRequestId, article?.article?.id, isNew, queryClient, setValue, toast]);
 
   const onSubmit = async (data: ArticleFormData, returnToDashboard: boolean = true, autosave = false) => {
     if (!user) {
@@ -956,7 +963,7 @@ export default function ArticleEditor({ isNew = false }: { isNew?: boolean }) {
       };
       
       updateArticleMutation.mutate({
-        slug: blogSlug as string,
+        articleId: articleKey as string,
         updateData,
         returnToDashboard: autosave ? false : returnToDashboard,
         autosave,
@@ -1103,8 +1110,8 @@ export default function ArticleEditor({ isNew = false }: { isNew?: boolean }) {
                                     }
                                   : version
                               )));
-                              if (blogSlug) {
-                                void queryClient.invalidateQueries({ queryKey: ['article', blogSlug] });
+                              if (articleKey) {
+                                void queryClient.invalidateQueries({ queryKey: ['article', articleKey] });
                                 void queryClient.invalidateQueries({ queryKey: ['articles'] });
                               }
                             }}
@@ -1338,7 +1345,6 @@ export default function ArticleEditor({ isNew = false }: { isNew?: boolean }) {
               externalUrl={watchedExternalUrl || ''}
               onExternalUrlChange={(value) => setValue('external_url', value, { shouldDirty: true, shouldValidate: true })}
               externalUrlError={errors.external_url?.message}
-              slug={article?.article.slug}
               articleId={article?.article.id}
               isLive={articleIsLive}
               hasUnpublishedEdits={Boolean(articleIsLive && hasDraftChanges(article?.article))}
@@ -1387,8 +1393,8 @@ export default function ArticleEditor({ isNew = false }: { isNew?: boolean }) {
                     ) : (
                       <DropdownMenuItem asChild>
                         <Link
-                          to="/blog/$blogSlug"
-                          params={{ blogSlug: article?.article.id || '' }}
+                          to="/blog/$articleId"
+                          params={{ articleId: article?.article.id || '' }}
                           search={{ page: undefined, tag: undefined, search: undefined }}
                           target="_blank"
                         >

@@ -2,14 +2,13 @@ import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
 type ArticleHrefProps = {
-  slug: string;
-  id?: string;
+  id: string;
   externalUrl?: string | null;
   className?: string;
   children: ReactNode;
 };
 
-export function ArticleHref({ slug, id, externalUrl, className, children }: ArticleHrefProps) {
+export function ArticleHref({ id, externalUrl, className, children }: ArticleHrefProps) {
   if (externalUrl) {
     return (
       <a href={externalUrl} target="_blank" rel="noopener noreferrer" className={className}>
@@ -18,10 +17,14 @@ export function ArticleHref({ slug, id, externalUrl, className, children }: Arti
     );
   }
 
+  if (!id) {
+    return <span className={className}>{children}</span>;
+  }
+
   return (
     <Link
-      to="/blog/$blogSlug"
-      params={{ blogSlug: id || slug }}
+      to="/blog/$articleId"
+      params={{ articleId: id }}
       search={{ page: undefined, tag: undefined, search: undefined }}
       className={className}
     >

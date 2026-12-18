@@ -14,7 +14,7 @@ import { ensureSession } from "@/services/auth/auth"
 // Preload child routes so they are discovered in route tree
 import './dashboard/blog/index'
 import './dashboard/blog/new'
-import './dashboard/blog/edit.$blogSlug'
+import './dashboard/blog/edit.$articleId'
 import './dashboard/pages/index'
 import './dashboard/pages/new'
 import './dashboard/pages/edit.$pageId'

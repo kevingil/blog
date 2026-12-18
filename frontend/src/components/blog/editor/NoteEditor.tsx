@@ -52,7 +52,6 @@ export interface NoteEditorProps {
   externalUrl: string;
   onExternalUrlChange: (url: string) => void;
   externalUrlError?: string;
-  slug?: string;
   articleId?: string;
   isLive: boolean;
   hasUnpublishedEdits: boolean;
@@ -81,7 +80,6 @@ export function NoteEditor({
   externalUrl,
   onExternalUrlChange,
   externalUrlError,
-  slug,
   articleId,
   isLive,
   hasUnpublishedEdits,
@@ -134,7 +132,7 @@ export function NoteEditor({
             externalUrl={externalUrl}
             onExternalUrlChange={onExternalUrlChange}
             externalUrlError={externalUrlError}
-            slug={slug}
+            articleId={articleId}
             onOpenPublish={onOpenPublish}
           />
           <div className="article-note-tags">
@@ -186,7 +184,7 @@ function NoteProperties({
   externalUrl,
   onExternalUrlChange,
   externalUrlError,
-  slug,
+  articleId,
   onOpenPublish,
 }: {
   isLive: boolean;
@@ -194,7 +192,7 @@ function NoteProperties({
   externalUrl: string;
   onExternalUrlChange: (url: string) => void;
   externalUrlError?: string;
-  slug?: string;
+  articleId?: string;
   onOpenPublish: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -238,8 +236,8 @@ function NoteProperties({
           {externalUrlError ? <p className="article-note-property-error">{externalUrlError}</p> : null}
           <p className="article-note-property-hint">Readers open this link in a new tab. Clear it to keep the article on this site.</p>
           <div className="article-note-property">
-            <span>Slug</span>
-            <span className="font-mono text-sm">{slug ? `/${slug}` : 'Not saved'}</span>
+            <span>Path</span>
+            <span className="font-mono text-sm break-all">{articleId ? `/blog/${articleId}` : 'Not saved'}</span>
           </div>
         </div>
       ) : null}

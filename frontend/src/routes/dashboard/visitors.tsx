@@ -410,12 +410,12 @@ function Fact({ label, value }: { label: string; value: string }) {
 }
 
 function EventTitle({ event }: { event: VisitorEvent }) {
-  const label = event.title || event.article_slug || event.path;
-  if (!event.article_slug) return <span className="block truncate">{label}</span>;
+  const label = event.title || event.path;
+  if (!event.article_id) return <span className="block truncate">{label}</span>;
   return (
     <Link
-      to="/blog/$blogSlug"
-      params={{ blogSlug: event.article_slug }}
+      to="/blog/$articleId"
+      params={{ articleId: event.article_id }}
       className="block truncate underline-offset-2 hover:underline"
     >
       {label}

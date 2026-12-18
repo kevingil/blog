@@ -210,7 +210,7 @@ pub async fn update_article(
         ));
     }
     let service = state.service()?;
-    let article_id = service.get_id_by_slug(&slug).await?;
+    let article_id = service.resolve_id(&slug).await?;
     Ok(Json(SuccessResponse::new(
         service.update(article_id, request).await?,
     )))
@@ -423,7 +423,7 @@ pub async fn publish_article(
     body: Bytes,
 ) -> ApiResult<crate::core::article::ArticleListItem> {
     let service = state.service()?;
-    let article_id = service.get_id_by_slug(&slug).await?;
+    let article_id = service.resolve_id(&slug).await?;
     let request = if body.is_empty() {
         PublishArticleRequest::default()
     } else {
@@ -456,7 +456,7 @@ pub async fn unpublish_article(
     Path(slug): Path<String>,
 ) -> ApiResult<crate::core::article::ArticleListItem> {
     let service = state.service()?;
-    let article_id = service.get_id_by_slug(&slug).await?;
+    let article_id = service.resolve_id(&slug).await?;
     Ok(Json(SuccessResponse::new(
         service.unpublish(article_id).await?,
     )))
@@ -477,7 +477,7 @@ pub async fn list_versions(
     Path(slug): Path<String>,
 ) -> ApiResult<crate::core::article::ArticleVersionListResponse> {
     let service = state.service()?;
-    let article_id = service.get_id_by_slug(&slug).await?;
+    let article_id = service.resolve_id(&slug).await?;
     Ok(Json(SuccessResponse::new(
         service.list_versions(article_id).await?,
     )))
@@ -517,7 +517,7 @@ pub async fn revert_to_version(
     Path((slug, version_id)): Path<(String, Uuid)>,
 ) -> ApiResult<crate::core::article::ArticleListItem> {
     let service = state.service()?;
-    let article_id = service.get_id_by_slug(&slug).await?;
+    let article_id = service.resolve_id(&slug).await?;
     Ok(Json(SuccessResponse::new(
         service.revert_to_version(article_id, version_id).await?,
     )))
