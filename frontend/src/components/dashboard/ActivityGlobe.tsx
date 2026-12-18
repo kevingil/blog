@@ -181,6 +181,12 @@ export function ActivityGlobe({
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    // The drawing buffer is sized in device pixels. The canvas itself has to
+    // stay the size of this pane, or a retina screen shows only one corner
+    // and the globe sits off to the side.
+    renderer.domElement.style.width = "100%";
+    renderer.domElement.style.height = "100%";
+    renderer.domElement.style.display = "block";
     mount.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
