@@ -1,18 +1,23 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Auth } from "@/client";
+import { Auth, Oauth } from "@/client";
 import { generatedData } from "@/services/generatedClient";
-import { VITE_API_BASE_URL } from "@/services/constants";
-import type { McpTokenResponse } from "@/client/types.gen";
+import type { McpTokenResponse, ProtectedResourceMetadata } from "@/client/types.gen";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-
-const mcpUrl = `${VITE_API_BASE_URL.replace(/\/$/, "")}/mcp`;
 
 export function McpSetup() {
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Server URL from the API: PUBLIC_API_URL with /mcp appended.
+  const resource = useQuery({
+    queryKey: ["mcp-resource"],
+    queryFn: () =>
+      generatedData<ProtectedResourceMetadata>(Oauth.oauthProtectedResourceMcp()),
+  });
+  const mcpUrl = resource.data?.resource;
 
   const tokens = useQuery({
     queryKey: ["mcp-tokens"],
@@ -39,15 +44,21 @@ export function McpSetup() {
       <CardHeader>
         <CardTitle>MCP</CardTitle>
         <CardDescription>
-          Connect an agent to this site. The server is {mcpUrl}.
+          Connect an agent to this site.
+          {mcpUrl ? ` The server is ${mcpUrl}.` : null}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4 text-sm">
         <p>
-          Add <code className="text-xs">{mcpUrl}</code> as a remote MCP server in Claude, Codex,
-          Cursor, or any client that supports OAuth. The client registers itself, opens this site
-          in your browser, and you approve the connection here. There are no tokens to paste.
+          Add{" "}
+          {mcpUrl ? <code className="text-xs">{mcpUrl}</code> : "the server URL"}{" "}
+          as a remote MCP server in Claude, Codex, Cursor, or any client that supports OAuth. The
+          client registers itself, opens this site in your browser, and you approve the connection
+          here. There are no tokens to paste.
         </p>
+        {resource.isError ? (
+          <p className="text-destructive">Could not read the MCP server URL.</p>
+        ) : null}
         {error ? <p className="text-destructive">{error}</p> : null}
         <ul className="divide-y divide-border rounded-md border border-border">
           {active.map((token) => (
