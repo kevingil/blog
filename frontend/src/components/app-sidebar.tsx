@@ -17,10 +17,7 @@ import {
   Sidebar,
   SidebarContent,
   SidebarHeader,
-  SidebarTrigger,
-  useSidebar,
 } from "@/components/ui/sidebar"
-import { useLocation, useNavigate } from "@tanstack/react-router"
 import { useInfiniteQuery } from "@tanstack/react-query"
 import { getArticles } from "@/services/blog"
 import { useAuth } from "@/services/auth/auth"
@@ -178,26 +175,10 @@ const navigationData = {
   ],
 }
 
-function isWritingPath(pathname: string) {
-  return pathname === "/dashboard/blog/new"
-}
-
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
-  const { state } = useSidebar()
   const { user } = useAuth()
   const dashboardTitle = user?.name?.trim() || user?.email || ""
-  const location = useLocation()
-  const navigate = useNavigate()
-  const isWriting = isWritingPath(location.pathname)
 
-  const startWriting = () => {
-    if (isWriting) {
-      window.dispatchEvent(new Event("writing-session-reset"))
-      return
-    }
-    void navigate({ to: "/dashboard/blog/new" })
-  }
-  
   // Fetch articles for the sidebar with infinite scrolling
   const {
     data,
@@ -219,20 +200,13 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
 
   return (
     <Sidebar collapsible="icon" {...props}>
-      <SidebarHeader className="gap-2 px-2 pt-3 pb-1 group-data-[collapsible=icon]:px-1">
-        <div className="flex h-10 items-center gap-1.5 group-data-[collapsible=icon]:justify-center">
-          <SidebarTrigger className="size-8 shrink-0 text-sidebar-foreground/80 hover:bg-sidebar-accent" />
-          {state === "expanded" && (
-            <button
-              type="button"
-              onClick={startWriting}
-              className="min-w-0 truncate font-wordmark text-[1.35rem] leading-none tracking-tight text-sidebar-foreground"
-            >
-              {dashboardTitle}
-            </button>
-          )}
-        </div>
-      </SidebarHeader>
+      {dashboardTitle ? (
+        <SidebarHeader className="px-2 pt-3 pb-1 group-data-[collapsible=icon]:hidden">
+          <p className="flex h-10 min-w-0 items-center truncate font-wordmark text-[1.35rem] leading-none tracking-tight text-sidebar-foreground">
+            {dashboardTitle}
+          </p>
+        </SidebarHeader>
+      ) : null}
       <SidebarContent>
         <NavMain items={navigationData.navMain} />
         <NavDocuments 
