@@ -36,7 +36,7 @@ use uuid::Uuid;
 
 const SECRET: &str = "mcp-server-test-secret";
 const VERIFIER: &str = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
-const PUBLIC_BASE: &str = "http://localhost:8080";
+const PUBLIC_BASE: &str = "https://api.example.test";
 type TestResult<T = ()> = Result<T, Box<dyn Error + Send + Sync>>;
 
 #[derive(Default)]
@@ -357,7 +357,7 @@ async fn post(
     let mut builder = Request::builder()
         .method("POST")
         .uri("/mcp")
-        .header("host", "localhost")
+        .header("host", "relay.example.test:8443")
         .header("content-type", "application/json")
         .header("accept", "application/json, text/event-stream");
     if let Some(bearer) = bearer {
