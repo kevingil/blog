@@ -42,7 +42,7 @@ function Login() {
       setError(
         isApiError(err) && err.status === 429
           ? 'Too many sign-in attempts. Try again in a few minutes.'
-          : 'Invalid email or password. If you have signed in with Google or email before, use those buttons above.',
+          : 'Invalid email or password. If you have signed in with WorkOS before, use Continue above.',
       );
     } finally {
       setPending(null);
@@ -84,12 +84,12 @@ function Login() {
             type="button"
             className="w-full flex justify-center items-center h-12 px-4 border border-transparent rounded-full shadow-sm text-sm font-medium text-white bg-primary hover:bg-primary/80 focus:outline-none"
             disabled={busy}
-            onClick={() => startProvider('Google')}
+            onClick={() => startProvider('authkit')}
           >
-            {pending === 'Google' ? (
+            {pending === 'authkit' ? (
               <Loader2 className="animate-spin h-4 w-4" />
             ) : (
-              'Continue with Google'
+              'Continue'
             )}
           </Button>
           <Button
@@ -97,12 +97,12 @@ function Login() {
             variant="outline"
             className="w-full flex justify-center items-center h-12 rounded-full text-sm font-medium"
             disabled={busy}
-            onClick={() => startProvider('authkit')}
+            onClick={() => startProvider('Google')}
           >
-            {pending === 'authkit' ? (
+            {pending === 'Google' ? (
               <Loader2 className="animate-spin h-4 w-4" />
             ) : (
-              'Continue with email'
+              'Continue with Google'
             )}
           </Button>
           <p className="text-center text-sm text-muted-foreground">
