@@ -243,6 +243,23 @@ impl ArticleService {
         Ok(self.articles.find_by_slug(slug).await?.id)
     }
 
+    /// Route and API keys are article ids. A stored slug still resolves so an
+    /// older link can be redirected to that id.
+    pub async fn resolve_id(&self, key: &str) -> Result<Uuid, AppError> {
+        let key = key.trim();
+        if key.is_empty() {
+            return Err(AppError::InvalidInput("article id is required".to_owned()));
+        }
+        if let Ok(id) = Uuid::parse_str(key) {
+            match self.articles.find_by_id(id).await {
+                Ok(article) => return Ok(article.id),
+                Err(AppError::NotFound) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        self.get_id_by_slug(key).await
+    }
+
     pub async fn list(
         &self,
         page: i64,
@@ -374,7 +391,7 @@ impl ArticleService {
     ) -> Result<Article, AppError> {
         let now = Utc::now();
         let mut article = new_article(
-            self.unique_slug(title, None).await?,
+            self.unique_slug(title).await?,
             title.to_owned(),
             String::new(),
             String::new(),
@@ -459,7 +476,7 @@ impl ArticleService {
         let tag_ids = self.tags.ensure_exists(&request.tags).await?;
         let now = Utc::now();
         let mut article = new_article(
-            self.unique_slug(&request.title, None).await?,
+            self.unique_slug(&request.title).await?,
             request.title.clone(),
             request.content.clone(),
             request.image_url.clone(),
@@ -523,7 +540,7 @@ impl ArticleService {
         validate_article_fields(&title, &excerpt, "", &[])?;
         let now = Utc::now();
         let mut article = new_article(
-            self.unique_slug(&title, None).await?,
+            self.unique_slug(&title).await?,
             title.clone(),
             excerpt.clone(),
             String::new(),
@@ -567,9 +584,6 @@ impl ArticleService {
         }
         validate_update(&request)?;
         let tag_ids = self.tags.ensure_exists(&request.tags).await?;
-        if article.draft_title != request.title {
-            article.slug = self.unique_slug(&request.title, Some(article_id)).await?;
-        }
         let resolved = resolve_image(
             self.uploads.as_deref(),
             request.image_upload_id,
@@ -844,14 +858,34 @@ impl ArticleService {
         ))
     }
 
-    async fn unique_slug(&self, title: &str, exclude_id: Option<Uuid>) -> Result<String, AppError> {
+    /// Placeholder until the slug column is removed. The title is normalized
+    /// once, then a numeric suffix keeps the value unique so later edits do
+    /// not have to rewrite it.
+    async fn unique_slug(&self, title: &str) -> Result<String, AppError> {
         let base = generate_slug(title);
-        if self.articles.slug_exists(&base, exclude_id).await? {
-            Ok(format!("{base}-{}", &Uuid::new_v4().to_string()[..8]))
-        } else {
-            Ok(base)
+        for digits in [6_usize, 6, 6, 8, 12] {
+            let candidate = format!("{base}-{}", random_digits(digits));
+            if !self.articles.slug_exists(&candidate, None).await? {
+                return Ok(candidate);
+            }
+        }
+        Err(AppError::Conflict(
+            "could not allocate an article slug".to_owned(),
+        ))
+    }
+}
+
+fn random_digits(count: usize) -> String {
+    let mut value = Uuid::new_v4().as_u128();
+    let mut digits = String::with_capacity(count);
+    for _ in 0..count {
+        digits.push(char::from(b'0' + (value % 10) as u8));
+        value /= 10;
+        if value == 0 {
+            value = Uuid::new_v4().as_u128();
         }
     }
+    digits
 }
 
 fn new_article(
