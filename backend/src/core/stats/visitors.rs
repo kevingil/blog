@@ -1,7 +1,10 @@
+use chrono::NaiveDate;
+
 use crate::error::AppError;
 
 const DEFAULT_LIMIT: i64 = 25;
 const MAX_LIMIT: i64 = 100;
+const MAX_QUERY_LEN: usize = 200;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VisitorSort {
@@ -17,13 +20,17 @@ pub enum SortDirection {
     Desc,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VisitorListRequest {
     pub sort: VisitorSort,
     pub direction: SortDirection,
     pub page: i64,
     pub limit: i64,
     pub offset: i64,
+    /// UTC day. When set, only visitors with an open that day are listed.
+    pub on: Option<NaiveDate>,
+    /// Trimmed search text. Matches place, path, title, and visitor id.
+    pub query: Option<String>,
 }
 
 impl VisitorSort {
@@ -47,6 +54,8 @@ impl VisitorListRequest {
         limit: Option<i64>,
         sort: Option<&str>,
         order: Option<&str>,
+        date: Option<&str>,
+        query: Option<&str>,
     ) -> Result<Self, AppError> {
         let page = page.unwrap_or(1);
         if page < 1 {
@@ -67,6 +76,8 @@ impl VisitorListRequest {
             page,
             limit,
             offset,
+            on: parse_date(date)?,
+            query: parse_query(query)?,
         })
     }
 }
@@ -84,6 +95,25 @@ fn parse_sort(value: Option<&str>) -> Result<VisitorSort, AppError> {
     }
 }
 
+fn parse_date(value: Option<&str>) -> Result<Option<NaiveDate>, AppError> {
+    match value.map(str::trim).filter(|value| !value.is_empty()) {
+        None => Ok(None),
+        Some(value) => NaiveDate::parse_from_str(value, "%Y-%m-%d")
+            .map(Some)
+            .map_err(|_| AppError::InvalidInput("date must be YYYY-MM-DD".to_owned())),
+    }
+}
+
+fn parse_query(value: Option<&str>) -> Result<Option<String>, AppError> {
+    match value.map(str::trim).filter(|value| !value.is_empty()) {
+        None => Ok(None),
+        Some(value) if value.chars().count() > MAX_QUERY_LEN => Err(AppError::InvalidInput(
+            format!("search must be at most {MAX_QUERY_LEN} characters"),
+        )),
+        Some(value) => Ok(Some(value.to_owned())),
+    }
+}
+
 fn parse_direction(value: Option<&str>) -> Result<SortDirection, AppError> {
     match value.map(str::trim).filter(|value| !value.is_empty()) {
         None | Some("desc") => Ok(SortDirection::Desc),
@@ -96,11 +126,14 @@ fn parse_direction(value: Option<&str>) -> Result<SortDirection, AppError> {
 
 #[cfg(test)]
 mod tests {
+    use chrono::NaiveDate;
+
     use super::{SortDirection, VisitorListRequest, VisitorSort};
 
     #[test]
     fn defaults_to_top_visitors() {
-        let request = VisitorListRequest::parse(None, None, None, None).expect("default query");
+        let request =
+            VisitorListRequest::parse(None, None, None, None, None, None).expect("default query");
         assert_eq!(request.sort, VisitorSort::Visits);
         assert_eq!(request.direction, SortDirection::Desc);
         assert_eq!(request.page, 1);
@@ -114,8 +147,9 @@ mod tests {
 
     #[test]
     fn repeat_visitors_sort_by_distinct_days() {
-        let request = VisitorListRequest::parse(Some(2), Some(10), Some("days"), Some("asc"))
-            .expect("days query");
+        let request =
+            VisitorListRequest::parse(Some(2), Some(10), Some("days"), Some("asc"), None, None)
+                .expect("days query");
         assert_eq!(request.sort, VisitorSort::Days);
         assert_eq!(request.direction, SortDirection::Asc);
         assert_eq!(request.offset, 10);
@@ -127,10 +161,36 @@ mod tests {
 
     #[test]
     fn rejects_unknown_sort_and_bad_paging() {
-        assert!(VisitorListRequest::parse(None, None, Some("country"), None).is_err());
-        assert!(VisitorListRequest::parse(Some(0), None, None, None).is_err());
-        assert!(VisitorListRequest::parse(None, Some(0), None, None).is_err());
-        assert!(VisitorListRequest::parse(None, Some(101), None, None).is_err());
-        assert!(VisitorListRequest::parse(None, None, None, Some("sideways")).is_err());
+        assert!(VisitorListRequest::parse(None, None, Some("country"), None, None, None).is_err());
+        assert!(VisitorListRequest::parse(Some(0), None, None, None, None, None).is_err());
+        assert!(VisitorListRequest::parse(None, Some(0), None, None, None, None).is_err());
+        assert!(VisitorListRequest::parse(None, Some(101), None, None, None, None).is_err());
+        assert!(VisitorListRequest::parse(None, None, None, Some("sideways"), None, None).is_err());
+        assert!(
+            VisitorListRequest::parse(None, None, None, None, Some("18-12-2026"), None).is_err()
+        );
+        assert!(
+            VisitorListRequest::parse(None, None, None, None, None, Some(&"x".repeat(201)))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn accepts_a_utc_day_and_a_search() {
+        let request = VisitorListRequest::parse(
+            None,
+            None,
+            Some("last_seen"),
+            None,
+            Some(" 2026-12-18 "),
+            Some("  san francisco "),
+        )
+        .expect("filtered query");
+        assert_eq!(
+            request.on,
+            Some(NaiveDate::from_ymd_opt(2026, 12, 18).unwrap())
+        );
+        assert_eq!(request.query.as_deref(), Some("san francisco"));
+        assert_eq!(request.sort, VisitorSort::LastSeen);
     }
 }

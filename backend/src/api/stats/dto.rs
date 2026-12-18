@@ -234,6 +234,10 @@ pub struct VisitorListQuery {
     pub sort: Option<String>,
     /// `asc` or `desc`. Defaults to `desc`.
     pub order: Option<String>,
+    /// Case-insensitive match on place, path, title, or visitor id.
+    pub q: Option<String>,
+    /// UTC calendar day, `YYYY-MM-DD`. Only visitors with an open that day.
+    pub date: Option<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
