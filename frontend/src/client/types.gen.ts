@@ -4440,6 +4440,14 @@ export type ListVisitorsData = {
          * `asc` or `desc`. Defaults to `desc`.
          */
         order?: string;
+        /**
+         * Case-insensitive match on place, path, title, or visitor id.
+         */
+        q?: string;
+        /**
+         * UTC calendar day, `YYYY-MM-DD`. Only visitors with an open that day.
+         */
+        date?: string;
     };
     url: '/stats/visitors';
 };

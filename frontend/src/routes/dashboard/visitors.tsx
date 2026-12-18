@@ -3,6 +3,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
   Sheet,
   SheetContent,
@@ -41,12 +42,20 @@ type VisitorSearch = {
   sort: VisitorSort;
   order: VisitorOrder;
   page: number;
+  q?: string;
+  date?: string;
 };
+
+function dateIsUtcDay(value: string) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value);
+}
 
 function visitorSearch(search: Record<string, unknown>): VisitorSearch {
   const sort = search.sort;
   const order = search.order;
   const page = Number(search.page);
+  const q = typeof search.q === "string" ? search.q.trim() : "";
+  const date = typeof search.date === "string" ? search.date : "";
   return {
     sort:
       sort === "visits" || sort === "days" || sort === "first_seen" || sort === "last_seen"
@@ -54,6 +63,8 @@ function visitorSearch(search: Record<string, unknown>): VisitorSearch {
         : "visits",
     order: order === "asc" ? "asc" : "desc",
     page: Number.isInteger(page) && page > 0 ? page : 1,
+    ...(q ? { q } : {}),
+    ...(dateIsUtcDay(date) ? { date } : {}),
   };
 }
 
@@ -92,19 +103,41 @@ function VisitorsPage() {
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [queryDraft, setQueryDraft] = useState(search.q ?? "");
 
   useEffect(() => {
     setPageTitle("Visitors");
   }, [setPageTitle]);
 
+  useEffect(() => {
+    setQueryDraft(search.q ?? "");
+  }, [search.q]);
+
+  useEffect(() => {
+    const handle = window.setTimeout(() => {
+      const next = queryDraft.trim();
+      if (next === (search.q ?? "")) return;
+      void navigate({
+        search: {
+          ...search,
+          page: 1,
+          ...(next ? { q: next } : { q: undefined }),
+        },
+      });
+    }, 250);
+    return () => window.clearTimeout(handle);
+  }, [navigate, queryDraft, search]);
+
   const { data, error, isLoading } = useQuery({
-    queryKey: ["visitors", search.sort, search.order, search.page],
+    queryKey: ["visitors", search.sort, search.order, search.page, search.q ?? "", search.date ?? ""],
     queryFn: () =>
       listVisitors({
         page: search.page,
         limit: PAGE_SIZE,
         sort: search.sort,
         order: search.order,
+        q: search.q,
+        date: search.date,
       }),
   });
 
@@ -114,12 +147,34 @@ function VisitorsPage() {
   function sortBy(column: VisitorSort) {
     const order: VisitorOrder =
       search.sort === column && search.order === "desc" ? "asc" : "desc";
-    void navigate({ search: { sort: column, order, page: 1 } });
+    void navigate({ search: { ...search, sort: column, order, page: 1 } });
   }
 
   function setPage(page: number) {
     void navigate({ search: { ...search, page } });
   }
+
+  function showRecent() {
+    void navigate({ search: { ...search, sort: "last_seen", order: "desc", page: 1 } });
+  }
+
+  function showMostViews() {
+    void navigate({ search: { ...search, sort: "visits", order: "desc", page: 1 } });
+  }
+
+  function setDate(date: string) {
+    void navigate({
+      search: {
+        ...search,
+        page: 1,
+        ...(date ? { date } : { date: undefined }),
+      },
+    });
+  }
+
+  const recent = search.sort === "last_seen" && search.order === "desc";
+  const mostViews = search.sort === "visits" && search.order === "desc";
+  const filtered = Boolean(search.q || search.date);
 
   return (
     <section className="flex h-full min-h-0 flex-col gap-3 overflow-auto p-3 md:p-4">
@@ -132,6 +187,33 @@ function VisitorsPage() {
           <p className="text-xs text-muted-foreground">
             {isLoading ? "Loading visitors" : count(total, "reader", "readers")}. Days are distinct UTC dates with an open.
           </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Input
+            value={queryDraft}
+            onChange={(event) => setQueryDraft(event.target.value)}
+            placeholder="Search place, path, or id"
+            aria-label="Search visitors"
+            className="h-8 w-56 rounded-none border-border bg-card px-2 text-xs shadow-none md:text-xs"
+          />
+          <Input
+            type="date"
+            value={search.date ?? ""}
+            onChange={(event) => setDate(event.target.value)}
+            aria-label="Opens on this UTC date"
+            className="h-8 w-36 rounded-none border-border bg-card px-2 text-xs shadow-none md:text-xs"
+          />
+          <Button type="button" size="sm" variant={recent ? "default" : "outline"} onClick={showRecent}>
+            Recent
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={mostViews ? "default" : "outline"}
+            onClick={showMostViews}
+          >
+            Most views
+          </Button>
         </div>
       </div>
       {error ? <p className="text-sm text-destructive">Visitors did not load.</p> : null}
@@ -195,10 +277,10 @@ function VisitorsPage() {
                 <TableCell className="text-muted-foreground">{when(visitor.last_seen)}</TableCell>
               </TableRow>
             ))}
-            {!isLoading && (data?.visitors.length ?? 0) === 0 ? (
+            {!isLoading && !error && (data?.visitors.length ?? 0) === 0 ? (
               <TableRow>
                 <TableCell colSpan={6} className="text-muted-foreground">
-                  No visitors yet.
+                  {filtered ? "No visitors match." : "No visitors yet."}
                 </TableCell>
               </TableRow>
             ) : null}
