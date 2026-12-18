@@ -179,7 +179,7 @@ impl AccountRepository for MemoryAccounts {
 
 struct Harness {
     router: Router,
-    static_token: String,
+    personal_token: String,
     oauth_token: String,
     drafts: Arc<Mutex<Vec<Value>>>,
     forbidden_hits: Arc<AtomicUsize>,
@@ -204,10 +204,23 @@ async fn harness() -> TestResult<Harness> {
         organization_id: None,
     };
     accounts.create(&admin).await?;
-    let static_token = auth_service
-        .create_mcp_token(admin.id, "cursor")
-        .await?
-        .plaintext;
+    // A row left from the retired personal-token route: no OAuth client, no expiry.
+    let personal_token = format!("mcp_{}", "cd".repeat(32));
+    accounts
+        .insert_mcp_token(&NewMcpAccessToken {
+            id: Uuid::new_v4(),
+            account_id: admin.id,
+            name: "cursor".to_owned(),
+            token_hash: mcp_token_hash(&personal_token),
+            token_prefix: personal_token[..12].to_owned(),
+            created_at: Utc::now(),
+            oauth_client_id: None,
+            client_name: None,
+            expires_at: None,
+            refresh_token_hash: None,
+            refresh_expires_at: None,
+        })
+        .await?;
 
     let client_id = "client-1".to_owned();
     let redirect = "http://127.0.0.1:3000/callback".to_owned();
@@ -233,10 +246,10 @@ async fn harness() -> TestResult<Harness> {
         .access_token;
 
     let auth = AuthState::with_public_base_url(auth_service, PUBLIC_BASE);
-    let (api, drafts, forbidden_hits) = content_api(static_token.clone());
+    let (api, drafts, forbidden_hits) = content_api(oauth_token.clone());
     Ok(Harness {
         router: mcp_router(auth, api),
-        static_token,
+        personal_token,
         oauth_token,
         drafts,
         forbidden_hits,
@@ -485,9 +498,22 @@ async fn unauthenticated_mcp_post_challenges_with_resource_metadata() -> TestRes
 
     let unknown = format!("mcp_{}", "ab".repeat(32));
     let (status, header, body) = post(
-        harness.router,
+        harness.router.clone(),
         rpc(1, "initialize", json!({})),
         Some(&unknown),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
+    assert_eq!(
+        header.as_deref(),
+        Some(resource_metadata_header(PUBLIC_BASE).as_str())
+    );
+
+    // A personal token is refused even though its row is live: OAuth only.
+    let (status, header, body) = post(
+        harness.router,
+        rpc(1, "initialize", json!({})),
+        Some(&harness.personal_token),
     )
     .await?;
     assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
@@ -499,7 +525,7 @@ async fn unauthenticated_mcp_post_challenges_with_resource_metadata() -> TestRes
 }
 
 #[tokio::test]
-async fn static_and_oauth_tokens_list_search_and_hide_excluded_paths() -> TestResult {
+async fn oauth_token_lists_searches_and_hides_excluded_paths() -> TestResult {
     let harness = harness().await?;
     let (status, _, initialized) = post(
         harness.router.clone(),
@@ -512,7 +538,7 @@ async fn static_and_oauth_tokens_list_search_and_hide_excluded_paths() -> TestRe
                 "clientInfo": {"name": "blog-test", "version": "0"}
             }),
         ),
-        Some(&harness.static_token),
+        Some(&harness.oauth_token),
     )
     .await?;
     assert_eq!(status, StatusCode::OK, "{initialized}");
@@ -529,7 +555,7 @@ async fn static_and_oauth_tokens_list_search_and_hide_excluded_paths() -> TestRe
     let (status, _, listed) = post(
         harness.router.clone(),
         rpc(2, "tools/list", json!({})),
-        Some(&harness.static_token),
+        Some(&harness.oauth_token),
     )
     .await?;
     assert_eq!(status, StatusCode::OK, "{listed}");
@@ -563,7 +589,7 @@ async fn static_and_oauth_tokens_list_search_and_hide_excluded_paths() -> TestRe
                 "tools/call",
                 json!({"name": "search", "arguments": {"query": query}}),
             ),
-            Some(&harness.static_token),
+            Some(&harness.oauth_token),
         )
         .await?;
         assert_eq!(status, StatusCode::OK, "{query}: {called}");
@@ -580,22 +606,6 @@ async fn static_and_oauth_tokens_list_search_and_hide_excluded_paths() -> TestRe
         }
     }
 
-    let (status, _, oauth_initialized) = post(
-        harness.router,
-        rpc(
-            1,
-            "initialize",
-            json!({
-                "protocolVersion": "2025-11-25",
-                "capabilities": {},
-                "clientInfo": {"name": "claude", "version": "0"}
-            }),
-        ),
-        Some(&harness.oauth_token),
-    )
-    .await?;
-    assert_eq!(status, StatusCode::OK, "{oauth_initialized}");
-    assert_eq!(result_of(&oauth_initialized)?["serverInfo"]["name"], "blog");
     Ok(())
 }
 
@@ -646,7 +656,7 @@ async fn execute_creates_a_draft_and_reads_it_back() -> TestResult {
         }
         return { title: created.body.data.title, titles };
     "#;
-    let (status, payload) = execute(harness.router, &harness.static_token, code).await?;
+    let (status, payload) = execute(harness.router, &harness.oauth_token, code).await?;
     assert_eq!(status, StatusCode::OK, "{payload}");
     let (is_error, text) = tool_text(&payload)?;
     assert!(!is_error, "{text}");
@@ -677,8 +687,7 @@ async fn execute_rejects_a_disallowed_path_without_dispatching() -> TestResult {
         r#"return await blog.request({ method: "POST", path: "/blog/../auth/me" });"#,
         r#"return await blog.request({ method: "GET", path: "/insights/topics" });"#,
     ] {
-        let (status, payload) =
-            execute(harness.router.clone(), &harness.static_token, code).await?;
+        let (status, payload) = execute(harness.router.clone(), &harness.oauth_token, code).await?;
         assert_eq!(status, StatusCode::OK, "{code}: {payload}");
         let (is_error, text) = tool_text(&payload)?;
         assert!(is_error, "{code}: {text}");
@@ -698,7 +707,7 @@ async fn execute_interrupts_an_infinite_loop() -> TestResult {
     let started = Instant::now();
     let (status, payload) = tokio::time::timeout(
         StdDuration::from_secs(30),
-        execute(harness.router, &harness.static_token, "while (true) {}"),
+        execute(harness.router, &harness.oauth_token, "while (true) {}"),
     )
     .await
     .map_err(|_| "infinite loop was not interrupted within 30 seconds")??;
@@ -719,7 +728,7 @@ async fn execute_stops_a_memory_bomb() -> TestResult {
     let harness = harness().await?;
     let (status, payload) = execute(
         harness.router,
-        &harness.static_token,
+        &harness.oauth_token,
         r#""x".repeat(32 * 1024 * 1024)"#,
     )
     .await?;
@@ -735,7 +744,7 @@ async fn execute_returns_a_javascript_exception() -> TestResult {
     let harness = harness().await?;
     let (status, payload) = execute(
         harness.router,
-        &harness.static_token,
+        &harness.oauth_token,
         r#"throw new Error("boom");"#,
     )
     .await?;

@@ -406,7 +406,7 @@
         "tags": [
           "auth"
         ],
-        "description": "Lists the authenticated admin's MCP access tokens, including OAuth-issued tokens and their client name. The plaintext and the hash are omitted. Requires a JWT session.",
+        "description": "Lists the authenticated admin's OAuth-issued MCP access tokens and their client name. The plaintext and the hash are omitted. Requires a JWT session.",
         "operationId": "authListMcpTokens",
         "responses": {
           "200": {
@@ -431,80 +431,6 @@
           },
           "403": {
             "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AuthErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AuthErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ]
-      },
-      "post": {
-        "tags": [
-          "auth"
-        ],
-        "description": "Creates an MCP access token for the authenticated admin. The plaintext token is returned once. Requires a JWT session; an MCP token cannot call this route.",
-        "operationId": "authCreateMcpToken",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateMcpTokenRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SuccessResponse_McpTokenCreatedResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AuthErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AuthErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "The JWT session is not an admin",
             "content": {
               "application/json": {
                 "schema": {
@@ -8834,19 +8760,6 @@
           }
         }
       },
-      "CreateMcpTokenRequest": {
-        "type": "object",
-        "required": [
-          "name"
-        ],
-        "properties": {
-          "name": {
-            "type": "string",
-            "maxLength": 100,
-            "minLength": 1
-          }
-        }
-      },
       "CreateSourceRequest": {
         "type": "object",
         "required": [
@@ -10164,63 +10077,6 @@
           }
         }
       },
-      "McpTokenCreatedResponse": {
-        "type": "object",
-        "description": "Create response. `token` is the bearer secret and is not returned again.",
-        "required": [
-          "id",
-          "name",
-          "token",
-          "tokenPrefix",
-          "createdAt"
-        ],
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "name": {
-            "type": "string"
-          },
-          "token": {
-            "type": "string"
-          },
-          "tokenPrefix": {
-            "type": "string"
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "lastUsedAt": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "revokedAt": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "clientName": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "expiresAt": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          }
-        }
-      },
       "McpTokenResponse": {
         "type": "object",
         "description": "MCP access token metadata. The plaintext and the hash are not included.",
@@ -10264,7 +10120,7 @@
               "string",
               "null"
             ],
-            "description": "OAuth client name. Null for a token created at `POST /auth/mcp-tokens`."
+            "description": "OAuth client that holds the token."
           },
           "expiresAt": {
             "type": [
@@ -13032,71 +12888,6 @@
           }
         }
       },
-      "SuccessResponse_McpTokenCreatedResponse": {
-        "type": "object",
-        "required": [
-          "data"
-        ],
-        "properties": {
-          "data": {
-            "type": "object",
-            "description": "Create response. `token` is the bearer secret and is not returned again.",
-            "required": [
-              "id",
-              "name",
-              "token",
-              "tokenPrefix",
-              "createdAt"
-            ],
-            "properties": {
-              "id": {
-                "type": "string",
-                "format": "uuid"
-              },
-              "name": {
-                "type": "string"
-              },
-              "token": {
-                "type": "string"
-              },
-              "tokenPrefix": {
-                "type": "string"
-              },
-              "createdAt": {
-                "type": "string",
-                "format": "date-time"
-              },
-              "lastUsedAt": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "format": "date-time"
-              },
-              "revokedAt": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "format": "date-time"
-              },
-              "clientName": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "expiresAt": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "format": "date-time"
-              }
-            }
-          }
-        }
-      },
       "SuccessResponse_McpTokenResponse": {
         "type": "object",
         "required": [
@@ -13146,7 +12937,7 @@
                   "string",
                   "null"
                 ],
-                "description": "OAuth client name. Null for a token created at `POST /auth/mcp-tokens`."
+                "description": "OAuth client that holds the token."
               },
               "expiresAt": {
                 "type": [
@@ -14885,7 +14676,7 @@
                     "string",
                     "null"
                   ],
-                  "description": "OAuth client name. Null for a token created at `POST /auth/mcp-tokens`."
+                  "description": "OAuth client that holds the token."
                 },
                 "expiresAt": {
                   "type": [

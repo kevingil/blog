@@ -32,6 +32,7 @@ export const FooterSection = () => {
                 {link.label}
               </Link>
             ))}
+            <a href="/privacy/" className={linkClass}>Privacy Policy</a>
           </nav>
 
           <div className="flex flex-col gap-2.5">

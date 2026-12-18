@@ -1081,14 +1081,7 @@ fn auth_openapi_enumerates_operations_content_types_security_and_errors() -> Tes
         document["paths"]["/auth/register"]["post"]["security"],
         json!([{}, {"bearerAuth": []}])
     );
-    assert_eq!(
-        document["paths"]["/auth/mcp-tokens"]["post"]["operationId"],
-        "authCreateMcpToken"
-    );
-    assert_eq!(
-        document["paths"]["/auth/mcp-tokens"]["post"]["tags"][0],
-        "auth"
-    );
+    assert!(document["paths"]["/auth/mcp-tokens"]["post"].is_null());
     assert_eq!(
         document["paths"]["/auth/mcp-tokens"]["get"]["operationId"],
         "authListMcpTokens"
@@ -1138,9 +1131,7 @@ fn auth_openapi_enumerates_operations_content_types_security_and_errors() -> Tes
     assert!(listed["tokenPrefix"].is_object());
     assert!(listed.get("token").is_none());
     assert!(listed.get("tokenHash").is_none());
-    let created = &document["components"]["schemas"]["McpTokenCreatedResponse"]["properties"];
-    assert!(created["token"].is_object());
-    assert!(created.get("tokenHash").is_none());
+    assert!(document["components"]["schemas"]["McpTokenCreatedResponse"].is_null());
     assert!(
         document["paths"]["/auth/account"]["put"]["requestBody"]["content"]["multipart/form-data"]
             .is_object()
@@ -1168,11 +1159,6 @@ fn auth_openapi_enumerates_operations_content_types_security_and_errors() -> Tes
             "/auth/account",
             "delete",
             &["200", "400", "401", "403", "404", "500"][..],
-        ),
-        (
-            "/auth/mcp-tokens",
-            "post",
-            &["201", "400", "401", "403", "500"][..],
         ),
         ("/auth/mcp-tokens", "get", &["200", "401", "403", "500"][..]),
         (

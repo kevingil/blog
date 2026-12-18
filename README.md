@@ -32,7 +32,7 @@ bash .agents/start.sh
 
 ## MCP
 
-`/mcp` accepts an admin bearer token from `POST /auth/mcp-tokens` (plaintext once, prefix `mcp_`) or an OAuth access token for the same resource. `search` finds articles, pages, projects, sources, and storage operations in the OpenAPI document. `execute` runs a short async JavaScript snippet whose `blog.request` calls one of those routes in-process. The demo harness, token rules, and the OpenCode config are in [docs/mcp.md](docs/mcp.md).
+`/mcp` signs in with OAuth only: a client registers, an admin approves it in the browser, and the client gets an access token for that resource. There are no personal tokens to paste. `search` finds articles, pages, projects, sources, and storage operations in the OpenAPI document. `execute` runs a short async JavaScript snippet whose `blog.request` calls one of those routes in-process. The demo harness, OAuth flow, and the OpenCode config are in [docs/mcp.md](docs/mcp.md).
 
 ![OpenCode transcript searching the blog API and creating a draft](docs/images/mcp-code-mode-opencode.png)
 

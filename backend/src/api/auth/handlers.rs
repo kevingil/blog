@@ -16,9 +16,9 @@ use crate::{
     api::{
         auth::{
             dto::{
-                AccountResponse, AuthErrorResponse, CreateMcpTokenRequest, DeleteAccountRequest,
-                LoginRequest, LoginResponse, McpTokenCreatedResponse, McpTokenResponse,
-                MessageResponse, RegisterRequest, UpdateAccountRequest, Validate, ValidationIssue,
+                AccountResponse, AuthErrorResponse, DeleteAccountRequest, LoginRequest,
+                LoginResponse, McpTokenResponse, MessageResponse, RegisterRequest,
+                UpdateAccountRequest, Validate, ValidationIssue,
             },
             state::{AuthState, bearer_token},
         },
@@ -484,44 +484,11 @@ async fn parse_body<T: DeserializeOwned>(
 }
 
 #[utoipa::path(
-    post,
-    path = "/auth/mcp-tokens",
-    operation_id = "authCreateMcpToken",
-    tag = "auth",
-    description = "Creates an MCP access token for the authenticated admin. The plaintext token is returned once. Requires a JWT session; an MCP token cannot call this route.",
-    security(("bearerAuth" = [])),
-    request_body = CreateMcpTokenRequest,
-    responses(
-        (status = 201, body = SuccessResponse<McpTokenCreatedResponse>),
-        (status = 400, body = AuthErrorResponse),
-        (status = 401, body = AuthErrorResponse),
-        (status = 403, body = AuthErrorResponse,
-            description = "The JWT session is not an admin"),
-        (status = 500, body = AuthErrorResponse)
-    )
-)]
-pub async fn create_mcp_token(
-    State(state): State<AuthState>,
-    request: Request,
-) -> AuthResult<(StatusCode, Json<SuccessResponse<McpTokenCreatedResponse>>)> {
-    let account = admin_session(request.headers(), &state).await?;
-    let body: CreateMcpTokenRequest = parse_json_and_validate(request).await?;
-    let issued = state
-        .service()
-        .create_mcp_token(account.id, &body.name)
-        .await?;
-    Ok((
-        StatusCode::CREATED,
-        Json(SuccessResponse::new(issued.into())),
-    ))
-}
-
-#[utoipa::path(
     get,
     path = "/auth/mcp-tokens",
     operation_id = "authListMcpTokens",
     tag = "auth",
-    description = "Lists the authenticated admin's MCP access tokens, including OAuth-issued tokens and their client name. The plaintext and the hash are omitted. Requires a JWT session.",
+    description = "Lists the authenticated admin's OAuth-issued MCP access tokens and their client name. The plaintext and the hash are omitted. Requires a JWT session.",
     security(("bearerAuth" = [])),
     responses(
         (status = 200, body = SuccessResponse<Vec<McpTokenResponse>>),

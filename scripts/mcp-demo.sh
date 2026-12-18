@@ -318,18 +318,71 @@ jwt="$(node -e 'const body=JSON.parse(process.argv[1]); if (body.data.user.role 
 unset HTTP_BODY
 echo "logged in as admin"
 
-http POST /auth/mcp-tokens '{"name":"opencode-demo"}' "$jwt"
-if [ "$HTTP_CODE" -ne 200 ] && [ "$HTTP_CODE" -ne 201 ]; then
-  echo "mcp token mint failed with HTTP $HTTP_CODE" >&2
-  printf '%s\n' "$HTTP_BODY" | head -c 400 >&2
-  echo >&2
-  exit 1
-fi
-mcp_token="$(node -e 'process.stdout.write(JSON.parse(process.argv[1]).data.token)' "$HTTP_BODY")"
-unset HTTP_BODY
+# MCP sign-in is OAuth only. Run the same flow a client would: register,
+# approve as the signed-in admin, and exchange the code with PKCE.
+mcp_token="$(node - "$base" "$jwt" <<'NODE'
+const crypto = require("node:crypto");
+const [base, jwt] = process.argv.slice(2);
+const redirect = "http://127.0.0.1:9/callback";
+async function json(path, init, label) {
+  const response = await fetch(base + path, init);
+  const text = await response.text();
+  if (!response.ok) {
+    console.error(`${label} failed with HTTP ${response.status}: ${text.slice(0, 400)}`);
+    process.exit(1);
+  }
+  return JSON.parse(text);
+}
+(async () => {
+  const client = await json("/oauth/register", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      client_name: "opencode-demo",
+      redirect_uris: [redirect],
+      grant_types: ["authorization_code", "refresh_token"],
+      response_types: ["code"],
+      token_endpoint_auth_method: "none",
+    }),
+  }, "oauth client registration");
+  const verifier = crypto.randomBytes(32).toString("base64url");
+  const challenge = crypto.createHash("sha256").update(verifier).digest("base64url");
+  const decision = await json("/oauth/authorize/decision", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${jwt}` },
+    body: JSON.stringify({
+      response_type: "code",
+      client_id: client.client_id,
+      redirect_uri: redirect,
+      code_challenge: challenge,
+      code_challenge_method: "S256",
+      state: "mcp-demo",
+      decision: "approve",
+    }),
+  }, "oauth approval");
+  const code = new URL(decision.data?.redirectTo ?? decision.redirectTo).searchParams.get("code");
+  if (!code) {
+    console.error("oauth approval returned no code");
+    process.exit(1);
+  }
+  const token = await json("/oauth/token", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "authorization_code",
+      code,
+      redirect_uri: redirect,
+      client_id: client.client_id,
+      code_verifier: verifier,
+    }).toString(),
+  }, "oauth token exchange");
+  process.stdout.write(token.access_token);
+})();
+NODE
+)"
 case "$mcp_token" in
-  mcp_*) echo "minted mcp token (${#mcp_token} characters)" ;;
-  *) echo "minted token did not use the mcp_ prefix" >&2; exit 1 ;;
+  mcp_*) echo "signed in over OAuth (access token ${#mcp_token} characters)" ;;
+  *) echo "oauth access token did not use the mcp_ prefix" >&2; exit 1 ;;
 esac
 
 trace=""
