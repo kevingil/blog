@@ -16,6 +16,8 @@ Deploy from the repository root:
 flyctl deploy --remote-only --ha=false
 ```
 
+Pushes to `main` run that same command from [`.github/workflows/fly-deploy.yml`](../.github/workflows/fly-deploy.yml). The workflow authenticates with the repository secret `FLY_API_TOKEN`, a deploy token limited to `kevingil-blog`. `--ha=false` keeps the single Machine. Without it, `flyctl deploy` creates a spare.
+
 Production settings:
 
 | Setting | Value |
@@ -48,7 +50,7 @@ If pre-deploy succeeds but the API exits with `error performing TLS handshake`, 
 
 ## Frontend
 
-The public API origin is `https://kevingil-blog.fly.dev`. Set `PUBLIC_API_URL` to that origin and bake the same origin into the frontend `VITE_*` variables. Use public hostnames, not internal service hosts. Frontend `VITE_*` values are public and baked into the build; rebuild it after changing them and configure its host to rewrite SPA deep links to `index.html`. Set `VITE_GA_MEASUREMENT_ID` in the Cloudflare build environment when the deployed site should load Google Analytics. The tag is omitted unless that value is a GA4 measurement ID, so local builds, Compose, and forks stay quiet. The login page sends everyone through the hosted AuthKit page, which lists whichever sign-in methods are enabled in WorkOS. The "Continue with Google" button needs Google OAuth configured in the production WorkOS environment with your own Google client credentials; until then WorkOS answers it with `{"message":"Not Found"}`.
+The public API origin is `https://api.kevingil.com`. `PUBLIC_API_URL` in `fly.toml` is that origin. Bake the same origin into the frontend `VITE_*` variables. Use public hostnames, not internal service hosts. Frontend `VITE_*` values are public and baked into the build; rebuild it after changing them and configure its host to rewrite SPA deep links to `index.html`. Set `VITE_GA_MEASUREMENT_ID` in the Cloudflare build environment when the deployed site should load Google Analytics. The tag is omitted unless that value is a GA4 measurement ID, so local builds, Compose, and forks stay quiet. The login page sends everyone through the hosted AuthKit page, which lists whichever sign-in methods are enabled in WorkOS. The "Continue with Google" button needs Google OAuth configured in the production WorkOS environment with your own Google client credentials; until then WorkOS answers it with `{"message":"Not Found"}`.
 
 The Cloudflare Workers frontend uses [`frontend/wrangler.jsonc`](../frontend/wrangler.jsonc) to serve Vite's `dist` directory with `assets.not_found_handling: "single-page-application"`. This serves `index.html` for direct navigation to React routes such as `/projects?page=1`. Requests under `/assets/*` run [`frontend/worker/index.js`](../frontend/worker/index.js) first, which returns 404 for a hashed file that no longer exists instead of `index.html`. A tab still running an earlier build then gets a load error for its missing route chunk, and `frontend/src/main.tsx` reloads the page once on Vite's `vite:preloadError` to pick up the current build. In Cloudflare Builds, use `frontend` as the root directory, `bun run build` as the build command, and `npx wrangler deploy` as the deploy command. Redeploy the frontend after changing this configuration.
 
