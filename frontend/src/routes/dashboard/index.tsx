@@ -1,7 +1,8 @@
 import { useEffect, useMemo } from 'react';
-import { createFileRoute } from '@tanstack/react-router';
+import { createFileRoute, Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
-import { getDashboard, type ReaderActivity } from '@/services/stats';
+import { getDashboard, listVisitors, type ReaderActivity, type VisitorSummary } from '@/services/stats';
+import { cn } from '@/lib/utils';
 import { useAdminDashboard } from '@/services/dashboard/dashboard';
 import { ActivityGlobe, type GlobeHop, type GlobeMark } from '@/components/dashboard/ActivityGlobe';
 import { Kpis, compared } from '@/components/dashboard/board/Kpis';
@@ -37,18 +38,28 @@ function count(value: number, one: string, many: string) {
   return `${value.toLocaleString()} ${value === 1 ? one : many}`;
 }
 
-function screenName(name: string) {
-  if (name === 'small') return 'Small screen';
-  if (name === 'medium') return 'Medium screen';
-  if (name === 'wide') return 'Wide screen';
-  return name;
+function seenToday(value: string, now = new Date()) {
+  const seen = new Date(value);
+  if (Number.isNaN(seen.getTime())) return false;
+  return (
+    seen.getUTCFullYear() === now.getUTCFullYear() &&
+    seen.getUTCMonth() === now.getUTCMonth() &&
+    seen.getUTCDate() === now.getUTCDate()
+  );
 }
+
+const visitorSearch = { sort: 'last_seen', order: 'desc', page: 1 } as const;
 
 function ActivityPage() {
   const { setPageTitle } = useAdminDashboard();
   const { data, error } = useQuery({
     queryKey: ['dashboard-stats'],
     queryFn: getDashboard,
+    refetchInterval: 8_000,
+  });
+  const { data: visitors } = useQuery({
+    queryKey: ['dashboard-visitors-today'],
+    queryFn: () => listVisitors({ page: 1, limit: 25, sort: 'last_seen', order: 'desc' }),
     refetchInterval: 8_000,
   });
 
@@ -101,13 +112,15 @@ function ActivityPage() {
     live: event.live,
   }));
 
+  const today = (visitors?.visitors ?? []).filter((visitor) => seenToday(visitor.last_seen));
+
   const summary = data?.summary;
 
   return (
     <section className="flex h-full min-h-0 flex-col gap-3 overflow-auto p-3 md:p-4">
       {error ? <p className="text-sm text-destructive">Activity did not load.</p> : null}
 
-      {/* Now: the map, with today's pulse on the left and the live feed on the right. */}
+      {/* Now: the map, with today's pulse on the left and today's visitors on the right. */}
       <div className="relative h-[260px] shrink-0 overflow-hidden border border-border bg-[#070b10] md:h-[340px] lg:h-[420px]">
         {/* The globe centres in the space the side panels leave open. */}
         <div className="absolute inset-y-0 left-0 right-0 lg:left-[20.5rem] 2xl:right-[18.5rem]">
@@ -122,29 +135,10 @@ function ActivityPage() {
         ) : (
           <p className="absolute left-3 top-3 z-10 text-sm text-muted-foreground">Loading activity</p>
         )}
-        {latest.length > 0 ? (
-          <div className="absolute inset-y-3 right-3 z-10 hidden w-[17rem] flex-col border border-border/60 bg-[#070b10]/75 backdrop-blur-sm 2xl:flex">
-            <h2 className="border-b border-border/60 px-3 py-2 text-xs text-muted-foreground">Latest opens</h2>
-            <ol className="min-h-0 flex-1 overflow-hidden py-1">
-              {latest.slice(0, 9).map((row) => (
-                <li key={row.key} className="grid grid-cols-[0.5rem_1fr_auto] items-baseline gap-2 px-3 py-1 text-xs">
-                  <span
-                    className={
-                      row.live
-                        ? 'size-1.5 self-center rounded-full bg-[#f6f1e6]'
-                        : 'size-1.5 self-center rounded-full bg-muted-foreground/30'
-                    }
-                  />
-                  <span className="min-w-0">
-                    <span className="block truncate">{row.title}</span>
-                    <span className="block truncate text-muted-foreground">{row.meta}</span>
-                  </span>
-                  <span className="tabular-nums text-muted-foreground">{row.primary}</span>
-                </li>
-              ))}
-            </ol>
-          </div>
-        ) : null}
+        <VisitorsToday
+          visitors={today}
+          className="absolute inset-y-3 right-3 z-10 hidden w-[17rem] 2xl:flex"
+        />
       </div>
       {summary ? <Kpis summary={summary} className="lg:hidden" /> : null}
       <div className="lg:hidden">
@@ -187,29 +181,92 @@ function ActivityPage() {
             secondary: count(row.readers, 'reader', 'readers'),
           }))}
         />
-        <div className="flex min-w-0 flex-col gap-3">
-          <Rank
-            title="Sources today"
-            empty="No opens today."
-            rows={(data?.sources ?? []).map((row) => ({
-              key: row.name,
-              title: row.name,
-              primary: `${row.opens}`,
-            }))}
-          />
-          <Rank
-            title="Screens today"
-            empty="No screen sizes yet."
-            rows={(data?.screens ?? []).map((row) => ({
-              key: row.name,
-              title: screenName(row.name),
-              primary: `${row.opens}`,
-            }))}
-          />
-        </div>
+        <LatestOpens rows={latest} className="min-h-0" />
       </div>
 
-      <Rank title="Latest opens" className="2xl:hidden" empty="Nothing has opened yet." rows={latest} />
+      <VisitorsToday visitors={today} className="2xl:hidden" />
     </section>
+  );
+}
+
+function LatestOpens({
+  rows,
+  className,
+}: {
+  rows: Array<{
+    key: string;
+    title: string;
+    meta: string;
+    primary: string;
+    live: boolean;
+  }>;
+  className?: string;
+}) {
+  return (
+    <div className={cn('flex min-w-0 flex-col border border-border bg-card', className)}>
+      <h2 className="border-b border-border px-3 py-2 text-sm">Latest opens</h2>
+      {rows.length === 0 ? (
+        <p className="px-3 py-3 text-sm text-muted-foreground">Nothing has opened yet.</p>
+      ) : (
+        <ol className="min-h-0 flex-1 overflow-auto py-1">
+          {rows.map((row) => (
+            <li key={row.key} className="grid grid-cols-[0.5rem_1fr_auto] items-baseline gap-2 px-3 py-1.5 text-sm">
+              <span
+                className={
+                  row.live
+                    ? 'size-1.5 self-center rounded-full bg-[#f6f1e6]'
+                    : 'size-1.5 self-center rounded-full bg-muted-foreground/30'
+                }
+              />
+              <span className="min-w-0">
+                <span className="block truncate">{row.title}</span>
+                <span className="block truncate text-xs text-muted-foreground">{row.meta}</span>
+              </span>
+              <span className="tabular-nums text-xs text-muted-foreground">{row.primary}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+}
+
+function VisitorsToday({
+  visitors,
+  className,
+}: {
+  visitors: VisitorSummary[];
+  className?: string;
+}) {
+  return (
+    <Link
+      to="/dashboard/visitors"
+      search={visitorSearch}
+      className={cn(
+        'flex min-w-0 flex-col border border-border/60 bg-[#070b10]/75 backdrop-blur-sm outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        className,
+      )}
+    >
+      <h2 className="border-b border-border/60 px-3 py-2 text-xs text-muted-foreground underline decoration-dotted underline-offset-2">
+        Visitors today
+      </h2>
+      {visitors.length === 0 ? (
+        <p className="px-3 py-3 text-xs text-muted-foreground">No visitors today.</p>
+      ) : (
+        <ol className="min-h-0 flex-1 overflow-hidden py-1">
+          {visitors.slice(0, 9).map((visitor) => (
+            <li key={visitor.id} className="grid grid-cols-[1fr_auto] items-baseline gap-2 px-3 py-1 text-xs">
+              <span className="min-w-0">
+                <span className="block truncate">{visitor.place || visitor.id.slice(0, 8)}</span>
+                <span className="block truncate text-muted-foreground">
+                  {visitor.last_path ? pageLabel(visitor.last_path, visitor.last_path) : 'No page'}
+                </span>
+              </span>
+              <span className="tabular-nums text-muted-foreground">{clock(visitor.last_seen)}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </Link>
   );
 }
