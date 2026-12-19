@@ -1,12 +1,16 @@
 import { HeroSection } from "@/components/home/hero";
 import { useQuery } from '@tanstack/react-query';
 import { getArticles } from '@/services/blog';
-import { ArticleRow, ArticleRowsSkeleton, articleMeta } from '@/components/blog/ArticleRow';
+import { ArticleRow, ArticleRowsSkeleton, articleMeta, glassCardClass } from '@/components/blog/ArticleRow';
 import { Link } from '@tanstack/react-router';
 import { createFileRoute } from '@tanstack/react-router';
 import { cn } from "@/lib/utils";
 import GithubIcon from "@/components/icons/github-icon";
 import LinkedInIcon from "@/components/icons/linkedin-icon";
+import { useEffect, useState, type ReactNode } from 'react';
+
+/** Scroll distance over which the home articles glass fades fully in. */
+const ARTICLES_GLASS_FADE_PX = 120;
 
 export const Route = createFileRoute('/_publicLayout/')({
   component: HomePage,
@@ -41,6 +45,57 @@ function SectionHeader({ label, seeAllHref, seeAllLabel = "See all" }: { label: 
   );
 }
 
+function useScrollGlassProgress() {
+  const [progress, setProgress] = useState(0);
+
+  useEffect(() => {
+    const onScroll = () => {
+      setProgress(Math.min(1, Math.max(0, window.scrollY / ARTICLES_GLASS_FADE_PX)));
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    onScroll();
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  return progress;
+}
+
+function ArticlesGlass({ children }: { children: ReactNode }) {
+  const progress = useScrollGlassProgress();
+  const atTop = progress === 0;
+  const fullyOn = progress >= 1;
+
+  return (
+    <div
+      className={cn(
+        "relative overflow-hidden rounded-lg border",
+        fullyOn ? glassCardClass : "border-transparent",
+      )}
+      style={
+        fullyOn
+          ? undefined
+          : {
+              backgroundColor: atTop
+                ? "transparent"
+                : `color-mix(in oklab, var(--color-card) ${Math.round(60 * progress)}%, transparent)`,
+              borderColor: atTop
+                ? "transparent"
+                : `color-mix(in oklab, var(--color-border) ${Math.round(60 * progress)}%, transparent)`,
+              backdropFilter: atTop ? "none" : `blur(${12 * progress}px)`,
+              WebkitBackdropFilter: atTop ? "none" : `blur(${12 * progress}px)`,
+              boxShadow: atTop
+                ? "none"
+                : `0 10px 15px -3px rgb(0 0 0 / ${0.1 * progress}), 0 4px 6px -4px rgb(0 0 0 / ${0.1 * progress})`,
+              transition:
+                "background-color 0.35s cubic-bezier(0.4, 0, 0.2, 1), border-color 0.35s cubic-bezier(0.4, 0, 0.2, 1), backdrop-filter 0.35s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.35s cubic-bezier(0.4, 0, 0.2, 1)",
+            }
+      }
+    >
+      {children}
+    </div>
+  );
+}
+
 function ArticlesSection() {
   const { data, isLoading } = useQuery({
     queryKey: ['home-articles'],
@@ -53,17 +108,19 @@ function ArticlesSection() {
     <section className="mx-auto w-full max-w-3xl px-2 sm:px-0">
       <SectionHeader label="Articles" seeAllHref="/blog" />
 
-      {isLoading ? (
-        <ArticleRowsSkeleton />
-      ) : articles.length === 0 ? (
-        <div className="text-center py-16 text-muted-foreground text-sm">No articles yet.</div>
-      ) : (
-        <div className="border-t border-border/50">
-          {articles.map((article) => (
-            <ArticleRow key={article.article.id} data={articleMeta(article)} />
-          ))}
-        </div>
-      )}
+      <ArticlesGlass>
+        {isLoading ? (
+          <ArticleRowsSkeleton />
+        ) : articles.length === 0 ? (
+          <div className="text-center py-16 text-muted-foreground text-sm">No articles yet.</div>
+        ) : (
+          <div className="border-t border-border/50">
+            {articles.map((article) => (
+              <ArticleRow key={article.article.id} data={articleMeta(article)} />
+            ))}
+          </div>
+        )}
+      </ArticlesGlass>
     </section>
   );
 }
