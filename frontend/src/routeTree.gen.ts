@@ -22,6 +22,7 @@ import { Route as DashboardSettingsImport } from './routes/dashboard/settings'
 import { Route as DashboardSecurityImport } from './routes/dashboard/security'
 import { Route as DashboardProfileImport } from './routes/dashboard/profile'
 import { Route as PublicLayoutSignupImport } from './routes/_publicLayout/signup'
+import { Route as PublicLayoutPrivacyImport } from './routes/_publicLayout/privacy'
 import { Route as PublicLayoutLoginImport } from './routes/_publicLayout/login'
 import { Route as PublicLayoutAboutImport } from './routes/_publicLayout/about'
 import { Route as DashboardTasksIndexImport } from './routes/dashboard/tasks/index'
@@ -42,10 +43,10 @@ import { Route as DashboardBlogNewImport } from './routes/dashboard/blog/new'
 import { Route as PublicLayoutProjectsProjectIdImport } from './routes/_publicLayout/projects/$projectId'
 import { Route as PublicLayoutOauthConsentImport } from './routes/_publicLayout/oauth.consent'
 import { Route as PublicLayoutLoginCallbackImport } from './routes/_publicLayout/login_.callback'
-import { Route as PublicLayoutBlogBlogSlugImport } from './routes/_publicLayout/blog/$blogSlug'
+import { Route as PublicLayoutBlogArticleIdImport } from './routes/_publicLayout/blog/$articleId'
 import { Route as DashboardProjectsEditProjectIdImport } from './routes/dashboard/projects/edit.$projectId'
 import { Route as DashboardPagesEditPageIdImport } from './routes/dashboard/pages/edit.$pageId'
-import { Route as DashboardBlogEditBlogSlugImport } from './routes/dashboard/blog/edit.$blogSlug'
+import { Route as DashboardBlogEditArticleIdImport } from './routes/dashboard/blog/edit.$articleId'
 
 // Create/Update Routes
 
@@ -111,6 +112,12 @@ const DashboardProfileRoute = DashboardProfileImport.update({
 const PublicLayoutSignupRoute = PublicLayoutSignupImport.update({
   id: '/signup',
   path: '/signup',
+  getParentRoute: () => PublicLayoutRoute,
+} as any)
+
+const PublicLayoutPrivacyRoute = PublicLayoutPrivacyImport.update({
+  id: '/privacy',
+  path: '/privacy',
   getParentRoute: () => PublicLayoutRoute,
 } as any)
 
@@ -237,9 +244,9 @@ const PublicLayoutLoginCallbackRoute = PublicLayoutLoginCallbackImport.update({
   getParentRoute: () => PublicLayoutRoute,
 } as any)
 
-const PublicLayoutBlogBlogSlugRoute = PublicLayoutBlogBlogSlugImport.update({
-  id: '/blog/$blogSlug',
-  path: '/blog/$blogSlug',
+const PublicLayoutBlogArticleIdRoute = PublicLayoutBlogArticleIdImport.update({
+  id: '/blog/$articleId',
+  path: '/blog/$articleId',
   getParentRoute: () => PublicLayoutRoute,
 } as any)
 
@@ -256,9 +263,9 @@ const DashboardPagesEditPageIdRoute = DashboardPagesEditPageIdImport.update({
   getParentRoute: () => DashboardRoute,
 } as any)
 
-const DashboardBlogEditBlogSlugRoute = DashboardBlogEditBlogSlugImport.update({
-  id: '/blog/edit/$blogSlug',
-  path: '/blog/edit/$blogSlug',
+const DashboardBlogEditArticleIdRoute = DashboardBlogEditArticleIdImport.update({
+  id: '/blog/edit/$articleId',
+  path: '/blog/edit/$articleId',
   getParentRoute: () => DashboardRoute,
 } as any)
 
@@ -299,6 +306,13 @@ declare module '@tanstack/react-router' {
       path: '/login'
       fullPath: '/login'
       preLoaderRoute: typeof PublicLayoutLoginImport
+      parentRoute: typeof PublicLayoutImport
+    }
+    '/_publicLayout/privacy': {
+      id: '/_publicLayout/privacy'
+      path: '/privacy'
+      fullPath: '/privacy'
+      preLoaderRoute: typeof PublicLayoutPrivacyImport
       parentRoute: typeof PublicLayoutImport
     }
     '/_publicLayout/signup': {
@@ -357,11 +371,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DashboardIndexImport
       parentRoute: typeof DashboardImport
     }
-    '/_publicLayout/blog/$blogSlug': {
-      id: '/_publicLayout/blog/$blogSlug'
-      path: '/blog/$blogSlug'
-      fullPath: '/blog/$blogSlug'
-      preLoaderRoute: typeof PublicLayoutBlogBlogSlugImport
+    '/_publicLayout/blog/$articleId': {
+      id: '/_publicLayout/blog/$articleId'
+      path: '/blog/$articleId'
+      fullPath: '/blog/$articleId'
+      preLoaderRoute: typeof PublicLayoutBlogArticleIdImport
       parentRoute: typeof PublicLayoutImport
     }
     '/_publicLayout/login_/callback': {
@@ -490,11 +504,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DashboardTasksIndexImport
       parentRoute: typeof DashboardImport
     }
-    '/dashboard/blog/edit/$blogSlug': {
-      id: '/dashboard/blog/edit/$blogSlug'
-      path: '/blog/edit/$blogSlug'
-      fullPath: '/dashboard/blog/edit/$blogSlug'
-      preLoaderRoute: typeof DashboardBlogEditBlogSlugImport
+    '/dashboard/blog/edit/$articleId': {
+      id: '/dashboard/blog/edit/$articleId'
+      path: '/blog/edit/$articleId'
+      fullPath: '/dashboard/blog/edit/$articleId'
+      preLoaderRoute: typeof DashboardBlogEditArticleIdImport
       parentRoute: typeof DashboardImport
     }
     '/dashboard/pages/edit/$pageId': {
@@ -519,9 +533,10 @@ declare module '@tanstack/react-router' {
 interface PublicLayoutRouteChildren {
   PublicLayoutAboutRoute: typeof PublicLayoutAboutRoute
   PublicLayoutLoginRoute: typeof PublicLayoutLoginRoute
+  PublicLayoutPrivacyRoute: typeof PublicLayoutPrivacyRoute
   PublicLayoutSignupRoute: typeof PublicLayoutSignupRoute
   PublicLayoutIndexRoute: typeof PublicLayoutIndexRoute
-  PublicLayoutBlogBlogSlugRoute: typeof PublicLayoutBlogBlogSlugRoute
+  PublicLayoutBlogArticleIdRoute: typeof PublicLayoutBlogArticleIdRoute
   PublicLayoutLoginCallbackRoute: typeof PublicLayoutLoginCallbackRoute
   PublicLayoutOauthConsentRoute: typeof PublicLayoutOauthConsentRoute
   PublicLayoutProjectsProjectIdRoute: typeof PublicLayoutProjectsProjectIdRoute
@@ -532,9 +547,10 @@ interface PublicLayoutRouteChildren {
 const PublicLayoutRouteChildren: PublicLayoutRouteChildren = {
   PublicLayoutAboutRoute: PublicLayoutAboutRoute,
   PublicLayoutLoginRoute: PublicLayoutLoginRoute,
+  PublicLayoutPrivacyRoute: PublicLayoutPrivacyRoute,
   PublicLayoutSignupRoute: PublicLayoutSignupRoute,
   PublicLayoutIndexRoute: PublicLayoutIndexRoute,
-  PublicLayoutBlogBlogSlugRoute: PublicLayoutBlogBlogSlugRoute,
+  PublicLayoutBlogArticleIdRoute: PublicLayoutBlogArticleIdRoute,
   PublicLayoutLoginCallbackRoute: PublicLayoutLoginCallbackRoute,
   PublicLayoutOauthConsentRoute: PublicLayoutOauthConsentRoute,
   PublicLayoutProjectsProjectIdRoute: PublicLayoutProjectsProjectIdRoute,
@@ -566,7 +582,7 @@ interface DashboardRouteChildren {
   DashboardProjectsIndexRoute: typeof DashboardProjectsIndexRoute
   DashboardSourcesIndexRoute: typeof DashboardSourcesIndexRoute
   DashboardTasksIndexRoute: typeof DashboardTasksIndexRoute
-  DashboardBlogEditBlogSlugRoute: typeof DashboardBlogEditBlogSlugRoute
+  DashboardBlogEditArticleIdRoute: typeof DashboardBlogEditArticleIdRoute
   DashboardPagesEditPageIdRoute: typeof DashboardPagesEditPageIdRoute
   DashboardProjectsEditProjectIdRoute: typeof DashboardProjectsEditProjectIdRoute
 }
@@ -591,7 +607,7 @@ const DashboardRouteChildren: DashboardRouteChildren = {
   DashboardProjectsIndexRoute: DashboardProjectsIndexRoute,
   DashboardSourcesIndexRoute: DashboardSourcesIndexRoute,
   DashboardTasksIndexRoute: DashboardTasksIndexRoute,
-  DashboardBlogEditBlogSlugRoute: DashboardBlogEditBlogSlugRoute,
+  DashboardBlogEditArticleIdRoute: DashboardBlogEditArticleIdRoute,
   DashboardPagesEditPageIdRoute: DashboardPagesEditPageIdRoute,
   DashboardProjectsEditProjectIdRoute: DashboardProjectsEditProjectIdRoute,
 }
@@ -606,6 +622,7 @@ export interface FileRoutesByFullPath {
   '/not-found': typeof NotFoundRoute
   '/about': typeof PublicLayoutAboutRoute
   '/login': typeof PublicLayoutLoginRoute
+  '/privacy': typeof PublicLayoutPrivacyRoute
   '/signup': typeof PublicLayoutSignupRoute
   '/dashboard/profile': typeof DashboardProfileRoute
   '/dashboard/security': typeof DashboardSecurityRoute
@@ -614,7 +631,7 @@ export interface FileRoutesByFullPath {
   '/dashboard/visitors': typeof DashboardVisitorsRoute
   '/': typeof PublicLayoutIndexRoute
   '/dashboard/': typeof DashboardIndexRoute
-  '/blog/$blogSlug': typeof PublicLayoutBlogBlogSlugRoute
+  '/blog/$articleId': typeof PublicLayoutBlogArticleIdRoute
   '/login/callback': typeof PublicLayoutLoginCallbackRoute
   '/oauth/consent': typeof PublicLayoutOauthConsentRoute
   '/projects/$projectId': typeof PublicLayoutProjectsProjectIdRoute
@@ -633,7 +650,7 @@ export interface FileRoutesByFullPath {
   '/dashboard/projects': typeof DashboardProjectsIndexRoute
   '/dashboard/sources': typeof DashboardSourcesIndexRoute
   '/dashboard/tasks': typeof DashboardTasksIndexRoute
-  '/dashboard/blog/edit/$blogSlug': typeof DashboardBlogEditBlogSlugRoute
+  '/dashboard/blog/edit/$articleId': typeof DashboardBlogEditArticleIdRoute
   '/dashboard/pages/edit/$pageId': typeof DashboardPagesEditPageIdRoute
   '/dashboard/projects/edit/$projectId': typeof DashboardProjectsEditProjectIdRoute
 }
@@ -642,6 +659,7 @@ export interface FileRoutesByTo {
   '/not-found': typeof NotFoundRoute
   '/about': typeof PublicLayoutAboutRoute
   '/login': typeof PublicLayoutLoginRoute
+  '/privacy': typeof PublicLayoutPrivacyRoute
   '/signup': typeof PublicLayoutSignupRoute
   '/dashboard/profile': typeof DashboardProfileRoute
   '/dashboard/security': typeof DashboardSecurityRoute
@@ -650,7 +668,7 @@ export interface FileRoutesByTo {
   '/dashboard/visitors': typeof DashboardVisitorsRoute
   '/': typeof PublicLayoutIndexRoute
   '/dashboard': typeof DashboardIndexRoute
-  '/blog/$blogSlug': typeof PublicLayoutBlogBlogSlugRoute
+  '/blog/$articleId': typeof PublicLayoutBlogArticleIdRoute
   '/login/callback': typeof PublicLayoutLoginCallbackRoute
   '/oauth/consent': typeof PublicLayoutOauthConsentRoute
   '/projects/$projectId': typeof PublicLayoutProjectsProjectIdRoute
@@ -669,7 +687,7 @@ export interface FileRoutesByTo {
   '/dashboard/projects': typeof DashboardProjectsIndexRoute
   '/dashboard/sources': typeof DashboardSourcesIndexRoute
   '/dashboard/tasks': typeof DashboardTasksIndexRoute
-  '/dashboard/blog/edit/$blogSlug': typeof DashboardBlogEditBlogSlugRoute
+  '/dashboard/blog/edit/$articleId': typeof DashboardBlogEditArticleIdRoute
   '/dashboard/pages/edit/$pageId': typeof DashboardPagesEditPageIdRoute
   '/dashboard/projects/edit/$projectId': typeof DashboardProjectsEditProjectIdRoute
 }
@@ -681,6 +699,7 @@ export interface FileRoutesById {
   '/not-found': typeof NotFoundRoute
   '/_publicLayout/about': typeof PublicLayoutAboutRoute
   '/_publicLayout/login': typeof PublicLayoutLoginRoute
+  '/_publicLayout/privacy': typeof PublicLayoutPrivacyRoute
   '/_publicLayout/signup': typeof PublicLayoutSignupRoute
   '/dashboard/profile': typeof DashboardProfileRoute
   '/dashboard/security': typeof DashboardSecurityRoute
@@ -689,7 +708,7 @@ export interface FileRoutesById {
   '/dashboard/visitors': typeof DashboardVisitorsRoute
   '/_publicLayout/': typeof PublicLayoutIndexRoute
   '/dashboard/': typeof DashboardIndexRoute
-  '/_publicLayout/blog/$blogSlug': typeof PublicLayoutBlogBlogSlugRoute
+  '/_publicLayout/blog/$articleId': typeof PublicLayoutBlogArticleIdRoute
   '/_publicLayout/login_/callback': typeof PublicLayoutLoginCallbackRoute
   '/_publicLayout/oauth/consent': typeof PublicLayoutOauthConsentRoute
   '/_publicLayout/projects/$projectId': typeof PublicLayoutProjectsProjectIdRoute
@@ -708,7 +727,7 @@ export interface FileRoutesById {
   '/dashboard/projects/': typeof DashboardProjectsIndexRoute
   '/dashboard/sources/': typeof DashboardSourcesIndexRoute
   '/dashboard/tasks/': typeof DashboardTasksIndexRoute
-  '/dashboard/blog/edit/$blogSlug': typeof DashboardBlogEditBlogSlugRoute
+  '/dashboard/blog/edit/$articleId': typeof DashboardBlogEditArticleIdRoute
   '/dashboard/pages/edit/$pageId': typeof DashboardPagesEditPageIdRoute
   '/dashboard/projects/edit/$projectId': typeof DashboardProjectsEditProjectIdRoute
 }
@@ -721,6 +740,7 @@ export interface FileRouteTypes {
     | '/not-found'
     | '/about'
     | '/login'
+    | '/privacy'
     | '/signup'
     | '/dashboard/profile'
     | '/dashboard/security'
@@ -729,7 +749,7 @@ export interface FileRouteTypes {
     | '/dashboard/visitors'
     | '/'
     | '/dashboard/'
-    | '/blog/$blogSlug'
+    | '/blog/$articleId'
     | '/login/callback'
     | '/oauth/consent'
     | '/projects/$projectId'
@@ -748,7 +768,7 @@ export interface FileRouteTypes {
     | '/dashboard/projects'
     | '/dashboard/sources'
     | '/dashboard/tasks'
-    | '/dashboard/blog/edit/$blogSlug'
+    | '/dashboard/blog/edit/$articleId'
     | '/dashboard/pages/edit/$pageId'
     | '/dashboard/projects/edit/$projectId'
   fileRoutesByTo: FileRoutesByTo
@@ -756,6 +776,7 @@ export interface FileRouteTypes {
     | '/not-found'
     | '/about'
     | '/login'
+    | '/privacy'
     | '/signup'
     | '/dashboard/profile'
     | '/dashboard/security'
@@ -764,7 +785,7 @@ export interface FileRouteTypes {
     | '/dashboard/visitors'
     | '/'
     | '/dashboard'
-    | '/blog/$blogSlug'
+    | '/blog/$articleId'
     | '/login/callback'
     | '/oauth/consent'
     | '/projects/$projectId'
@@ -783,7 +804,7 @@ export interface FileRouteTypes {
     | '/dashboard/projects'
     | '/dashboard/sources'
     | '/dashboard/tasks'
-    | '/dashboard/blog/edit/$blogSlug'
+    | '/dashboard/blog/edit/$articleId'
     | '/dashboard/pages/edit/$pageId'
     | '/dashboard/projects/edit/$projectId'
   id:
@@ -793,6 +814,7 @@ export interface FileRouteTypes {
     | '/not-found'
     | '/_publicLayout/about'
     | '/_publicLayout/login'
+    | '/_publicLayout/privacy'
     | '/_publicLayout/signup'
     | '/dashboard/profile'
     | '/dashboard/security'
@@ -801,7 +823,7 @@ export interface FileRouteTypes {
     | '/dashboard/visitors'
     | '/_publicLayout/'
     | '/dashboard/'
-    | '/_publicLayout/blog/$blogSlug'
+    | '/_publicLayout/blog/$articleId'
     | '/_publicLayout/login_/callback'
     | '/_publicLayout/oauth/consent'
     | '/_publicLayout/projects/$projectId'
@@ -820,7 +842,7 @@ export interface FileRouteTypes {
     | '/dashboard/projects/'
     | '/dashboard/sources/'
     | '/dashboard/tasks/'
-    | '/dashboard/blog/edit/$blogSlug'
+    | '/dashboard/blog/edit/$articleId'
     | '/dashboard/pages/edit/$pageId'
     | '/dashboard/projects/edit/$projectId'
   fileRoutesById: FileRoutesById
@@ -858,9 +880,10 @@ export const routeTree = rootRoute
       "children": [
         "/_publicLayout/about",
         "/_publicLayout/login",
+        "/_publicLayout/privacy",
         "/_publicLayout/signup",
         "/_publicLayout/",
-        "/_publicLayout/blog/$blogSlug",
+        "/_publicLayout/blog/$articleId",
         "/_publicLayout/login_/callback",
         "/_publicLayout/oauth/consent",
         "/_publicLayout/projects/$projectId",
@@ -890,7 +913,7 @@ export const routeTree = rootRoute
         "/dashboard/projects/",
         "/dashboard/sources/",
         "/dashboard/tasks/",
-        "/dashboard/blog/edit/$blogSlug",
+        "/dashboard/blog/edit/$articleId",
         "/dashboard/pages/edit/$pageId",
         "/dashboard/projects/edit/$projectId"
       ]
@@ -904,6 +927,10 @@ export const routeTree = rootRoute
     },
     "/_publicLayout/login": {
       "filePath": "_publicLayout/login.tsx",
+      "parent": "/_publicLayout"
+    },
+    "/_publicLayout/privacy": {
+      "filePath": "_publicLayout/privacy.tsx",
       "parent": "/_publicLayout"
     },
     "/_publicLayout/signup": {
@@ -938,8 +965,8 @@ export const routeTree = rootRoute
       "filePath": "dashboard/index.tsx",
       "parent": "/dashboard"
     },
-    "/_publicLayout/blog/$blogSlug": {
-      "filePath": "_publicLayout/blog/$blogSlug.tsx",
+    "/_publicLayout/blog/$articleId": {
+      "filePath": "_publicLayout/blog/$articleId.tsx",
       "parent": "/_publicLayout"
     },
     "/_publicLayout/login_/callback": {
@@ -1014,8 +1041,8 @@ export const routeTree = rootRoute
       "filePath": "dashboard/tasks/index.tsx",
       "parent": "/dashboard"
     },
-    "/dashboard/blog/edit/$blogSlug": {
-      "filePath": "dashboard/blog/edit.$blogSlug.tsx",
+    "/dashboard/blog/edit/$articleId": {
+      "filePath": "dashboard/blog/edit.$articleId.tsx",
       "parent": "/dashboard"
     },
     "/dashboard/pages/edit/$pageId": {

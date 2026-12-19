@@ -80,11 +80,12 @@ export async function getPopularTags(): Promise<{ tags: string[] }> {
 }
 
 // Article CRUD operations
-export async function getArticle(slug: string): Promise<ArticleListItem | null> {
+export async function getArticle(articleId: string): Promise<ArticleListItem | null> {
   try {
-    // Public endpoint - skip auth
+    // Public endpoint - skip auth. The path still accepts a stored slug so an
+    // old address can load before the page redirects to the article id.
     return await generatedData<ArticleListItem>(
-      Articles.getArticleData({ path: { slug } }),
+      Articles.getArticleData({ path: { slug: articleId } }),
     );
   } catch (error: any) {
     if (error.status === 404) {
@@ -124,7 +125,7 @@ export async function createArticle(article: {
   }));
 }
 
-export async function updateArticle(slug: string, article: {
+export async function updateArticle(articleId: string, article: {
   title: string;       // Updates draft_title
   content: string;     // Updates draft_content
   image_url?: string;  // Updates draft_image_url
@@ -137,7 +138,7 @@ export async function updateArticle(slug: string, article: {
   // external_url null clears the link. Omitting it would leave the saved link alone.
   return generatedData<ArticleListItem>(
     Articles.updateArticle({
-      path: { slug },
+      path: { slug: articleId },
       body: article as Parameters<typeof Articles.updateArticle>[0]['body'],
     }),
   );
@@ -185,11 +186,12 @@ export async function updateArticleWithContext(articleId: string): Promise<{ con
   return { content: article.draft_content, success: true };
 }
 
-export async function getArticleData(slug: string): Promise<ArticleData | null> {
+export async function getArticleData(articleId: string): Promise<ArticleData | null> {
   try {
-    // Public endpoint - skip auth
+    // Public endpoint - skip auth. A stored slug still loads so the page can
+    // redirect that URL to the article id.
     return await generatedData<ArticleData>(
-      Articles.getArticleData({ path: { slug } }),
+      Articles.getArticleData({ path: { slug: articleId } }),
     );
   } catch (error: any) {
     if (error.status === 404) {
@@ -219,32 +221,32 @@ export async function deleteArticle(id: string): Promise<{ success: boolean }> {
  * Publish the current draft - copies draft_* fields to published_* fields.
  * Optionally pass a publishedAt date to override the default (now).
  */
-export async function publishArticle(slug: string, publishedAt?: Date): Promise<ArticleListItem> {
+export async function publishArticle(articleId: string, publishedAt?: Date): Promise<ArticleListItem> {
   const body = publishedAt
     ? { published_at: Math.floor(publishedAt.getTime() / 1000) }
     : undefined;
   return generatedData<ArticleListItem>(
-    Articles.publishArticle({ path: { slug }, body }),
+    Articles.publishArticle({ path: { slug: articleId }, body }),
   );
 }
 
 /**
  * Unpublish an article - clears published_* fields and published_at
  */
-export async function unpublishArticle(slug: string): Promise<ArticleListItem> {
+export async function unpublishArticle(articleId: string): Promise<ArticleListItem> {
   // Protected endpoint - requires auth
   return generatedData<ArticleListItem>(
-    Articles.unpublishArticle({ path: { slug } }),
+    Articles.unpublishArticle({ path: { slug: articleId } }),
   );
 }
 
 /**
  * List all versions for an article
  */
-export async function listArticleVersions(slug: string): Promise<ArticleVersionListResponse> {
+export async function listArticleVersions(articleId: string): Promise<ArticleVersionListResponse> {
   // Protected endpoint - requires auth
   const data = await generatedData<GeneratedArticleVersionListResponse>(
-    Articles.listArticleVersions({ path: { slug } }),
+    Articles.listArticleVersions({ path: { slug: articleId } }),
   );
   return {
     versions: data.versions as ArticleVersion[],
@@ -266,9 +268,9 @@ export async function getArticleVersion(versionId: string): Promise<ArticleVersi
 /**
  * Revert to a previous version - creates a new draft from that version
  */
-export async function revertToVersion(slug: string, versionId: string): Promise<ArticleListItem> {
+export async function revertToVersion(articleId: string, versionId: string): Promise<ArticleListItem> {
   // Protected endpoint - requires auth
   return generatedData<ArticleListItem>(
-    Articles.revertArticleToVersion({ path: { slug, versionId } }),
+    Articles.revertArticleToVersion({ path: { slug: articleId, versionId } }),
   );
 }

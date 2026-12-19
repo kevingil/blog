@@ -5,7 +5,7 @@ import { createFileRoute } from '@tanstack/react-router';
 import { useEffect } from 'react';
 import { useAdminDashboard } from '@/services/dashboard/dashboard';
 
-export const Route = createFileRoute('/dashboard/blog/edit/$blogSlug')({
+export const Route = createFileRoute('/dashboard/blog/edit/$articleId')({
   component: EditArticlePage,
   validateSearch: (search: Record<string, unknown>): { requestId?: string } => ({
     requestId: typeof search.requestId === 'string' ? search.requestId : undefined,

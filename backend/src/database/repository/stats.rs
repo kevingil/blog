@@ -1,7 +1,9 @@
 use chrono::NaiveDate;
 use diesel::{
-    sql_types::{BigInt, Bool, Date, Double, Integer, Nullable, Text, Timestamptz, Uuid as SqlUuid},
     QueryableByName,
+    sql_types::{
+        BigInt, Bool, Date, Double, Integer, Nullable, Text, Timestamptz, Uuid as SqlUuid,
+    },
 };
 use diesel_async::RunQueryDsl;
 use uuid::Uuid;
@@ -127,6 +129,45 @@ pub struct BoardData {
 #[derive(Clone)]
 pub struct DieselStatsRepository {
     pool: PgPool,
+}
+
+/// Shared by the count and the page query. `$1` is an optional UTC date and
+/// `$2` is an optional `ILIKE` pattern. `counted_visitor` has no primary key,
+/// so this filters the view instead of grouping its columns.
+const VISITOR_LIST_FILTER: &str = r#"
+($1::date IS NULL OR EXISTS (
+    SELECT 1
+    FROM counted_event day_event
+    WHERE day_event.visitor_id = v.id
+      AND (day_event.seen_at AT TIME ZONE 'UTC')::date = $1
+))
+AND ($2::text IS NULL OR (
+    COALESCE(v.place, '') ILIKE $2 ESCAPE '\'
+    OR COALESCE(v.last_path, '') ILIKE $2 ESCAPE '\'
+    OR v.id::text ILIKE $2 ESCAPE '\'
+    OR EXISTS (
+        SELECT 1
+        FROM counted_event match_event
+        WHERE match_event.visitor_id = v.id
+          AND (
+            match_event.path ILIKE $2 ESCAPE '\'
+            OR COALESCE(match_event.title, '') ILIKE $2 ESCAPE '\'
+            OR COALESCE(match_event.place, '') ILIKE $2 ESCAPE '\'
+          )
+    )
+))
+"#;
+
+fn like_contains(value: &str) -> String {
+    let mut pattern = String::from('%');
+    for ch in value.chars() {
+        if matches!(ch, '\\' | '%' | '_') {
+            pattern.push('\\');
+        }
+        pattern.push(ch);
+    }
+    pattern.push('%');
+    pattern
 }
 
 impl DieselStatsRepository {
@@ -674,9 +715,19 @@ impl DieselStatsRepository {
         order_by: &'static str,
         limit: i64,
         offset: i64,
+        on: Option<NaiveDate>,
+        query: Option<&str>,
     ) -> Result<(Vec<VisitorSummaryRow>, i64), AppError> {
         let mut connection = self.connection().await?;
-        let total = diesel::sql_query("SELECT COUNT(*)::bigint AS total FROM counted_visitor")
+        let pattern = query.map(like_contains);
+        // counted_visitor is a view, so grouping by v.id does not make the other
+        // visitor columns functionally dependent. Aggregate the events first.
+        let total_sql = format!(
+            "SELECT COUNT(*)::bigint AS total FROM counted_visitor v WHERE {VISITOR_LIST_FILTER}"
+        );
+        let total = diesel::sql_query(total_sql)
+            .bind::<Nullable<Date>, _>(on)
+            .bind::<Nullable<Text>, _>(pattern.clone())
             .get_result::<TotalCount>(&mut connection)
             .await
             .map_err(AppError::database)?
@@ -691,16 +742,25 @@ impl DieselStatsRepository {
                 v.latitude,
                 v.longitude,
                 v.place,
-                COUNT(e.id)::bigint AS visits,
-                COUNT(DISTINCT (e.seen_at AT TIME ZONE 'UTC')::date)::bigint AS days
+                COALESCE(agg.visits, 0)::bigint AS visits,
+                COALESCE(agg.days, 0)::bigint AS days
             FROM counted_visitor v
-            LEFT JOIN counted_event e ON e.visitor_id = v.id
-            GROUP BY v.id
+            LEFT JOIN (
+                SELECT
+                    visitor_id,
+                    COUNT(id)::bigint AS visits,
+                    COUNT(DISTINCT (seen_at AT TIME ZONE 'UTC')::date)::bigint AS days
+                FROM counted_event
+                GROUP BY visitor_id
+            ) agg ON agg.visitor_id = v.id
+            WHERE {VISITOR_LIST_FILTER}
             ORDER BY {order_by}
-            LIMIT $1 OFFSET $2
+            LIMIT $3 OFFSET $4
             "#
         );
         let visitors = diesel::sql_query(sql)
+            .bind::<Nullable<Date>, _>(on)
+            .bind::<Nullable<Text>, _>(pattern)
             .bind::<BigInt, _>(limit)
             .bind::<BigInt, _>(offset)
             .load::<VisitorSummaryQuery>(&mut connection)
@@ -1106,4 +1166,14 @@ impl From<VisitorEventQuery> for VisitorEventRow {
 struct StaffRow {
     #[diesel(sql_type = Bool)]
     staff: bool,
+}
+
+#[cfg(test)]
+mod visitor_list_pattern_tests {
+    use super::like_contains;
+
+    #[test]
+    fn escapes_like_metacharacters() {
+        assert_eq!(like_contains(r"100%_a\b"), r"%100\%\_a\\b%");
+    }
 }

@@ -220,6 +220,8 @@ impl StatsService {
                 request.sort.order_by(request.direction),
                 request.limit,
                 request.offset,
+                request.on,
+                request.query.as_deref(),
             )
             .await?;
         Ok(VisitorList {

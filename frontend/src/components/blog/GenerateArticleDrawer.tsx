@@ -46,7 +46,8 @@ export function GenerateArticleDrawer({ children }: GenerateArticleDrawerProps) 
       }
       const { article, request_id } = await generateArticle(prompt, title);
       navigate({
-        to: `/dashboard/blog/edit/${article.slug}`,
+        to: '/dashboard/blog/edit/$articleId',
+        params: { articleId: article.id },
         search: { requestId: request_id },
       });
     } catch (err) {

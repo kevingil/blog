@@ -229,6 +229,8 @@ pub async fn list_visitors(
         query.limit,
         query.sort.as_deref(),
         query.order.as_deref(),
+        query.date.as_deref(),
+        query.q.as_deref(),
     )?;
     let page = state.service().visitors(request).await?;
     Ok(Json(SuccessResponse::new(VisitorListResponse {

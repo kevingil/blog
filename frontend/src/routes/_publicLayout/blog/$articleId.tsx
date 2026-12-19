@@ -18,7 +18,7 @@ import { VITE_API_BASE_URL } from "@/services/constants";
 import { recordVisit } from "@/lib/visits";
 import { ArticleRow, ArticleRowsSkeleton, formatArticleDate } from "@/components/blog/ArticleRow";
 
-export const Route = createFileRoute('/_publicLayout/blog/$blogSlug')({
+export const Route = createFileRoute('/_publicLayout/blog/$articleId')({
   component: Page,
 });
 
@@ -51,7 +51,7 @@ function RecommendedArticlesSkeleton() {
 }
 
 export default function Page() {
-  const { blogSlug } = useParams({ from: '/_publicLayout/blog/$blogSlug' });
+  const { articleId } = useParams({ from: '/_publicLayout/blog/$articleId' });
   const router = useRouter();
   const [articleData, setArticleData] = useState<ArticleData | null>(null);
   const searchParams = new URLSearchParams(window.location.search);
@@ -67,7 +67,7 @@ export default function Page() {
   useEffect(() => {
     console.log("previewDraft", previewDraft);
     const loadData = async () => {
-      const data = await getArticleData(blogSlug);
+      const data = await getArticleData(articleId);
       setArticleData(data);
       if (!data) {
         redirect({ to: '/not-found' });
@@ -79,15 +79,15 @@ export default function Page() {
       }
     };
     loadData();
-  }, [blogSlug]);
+  }, [articleId]);
 
   useEffect(() => {
     const id = articleData?.article.id;
-    if (!id || id === blogSlug) return;
+    if (!id || id === articleId) return;
     const next = `/blog/${id}${window.location.search}${window.location.hash}`;
     router.history.replace(next);
     recordVisit(`/blog/${id}`);
-  }, [articleData, blogSlug, router]);
+  }, [articleData, articleId, router]);
 
   const externalUrl = externalArticleUrl(articleData?.article);
 
@@ -125,7 +125,7 @@ export default function Page() {
   return (
     <div className="container mx-auto py-8" ref={articleRef}>
       <Suspense fallback={<ArticleSkeleton />}>
-        <ArticleContent slug={blogSlug} articleData={articleData} />
+        <ArticleContent articleData={articleData} />
       </Suspense>
 
       <section className={cn(
@@ -134,14 +134,14 @@ export default function Page() {
       )}>
         <h2 className="mb-4 text-xs font-semibold uppercase tracking-widest text-muted-foreground">Other Articles</h2>
         <Suspense fallback={<RecommendedArticlesSkeleton />}>
-          <RecommendedArticles slug={blogSlug} articleData={articleData} />
+          <RecommendedArticles articleData={articleData} />
         </Suspense>
       </section>
     </div>
   );
 }
 
-function ArticleContent({ slug, articleData }: { slug: string, articleData: ArticleData | null }) {
+function ArticleContent({ articleData }: { articleData: ArticleData | null }) {
   const article = articleData?.article;
   const [isAnimated, setIsAnimated] = useState(false);
   const searchParams = new URLSearchParams(window.location.search);
@@ -263,7 +263,7 @@ function ArticleContent({ slug, articleData }: { slug: string, articleData: Arti
   );
 }
 
-function RecommendedArticles({ slug, articleData }: { slug: string, articleData: ArticleData | null }) {
+function RecommendedArticles({ articleData }: { articleData: ArticleData | null }) {
   const [recommendedArticles, setRecommendedArticles] = useState<RecommendedArticle[] | null>(null);
   const content = articleData?.article;
   
@@ -277,7 +277,7 @@ function RecommendedArticles({ slug, articleData }: { slug: string, articleData:
       setRecommendedArticles(data);
     };
     loadData();
-  }, [slug, content]);
+  }, [content]);
   
   if (!recommendedArticles) return <RecommendedArticlesSkeleton />;
   if (recommendedArticles.length === 0) {
@@ -296,7 +296,6 @@ function RecommendedArticles({ slug, articleData }: { slug: string, articleData:
               image: imageUrl ? { ...article.image, url: imageUrl } : null,
               dateStr: formatArticleDate(article.published_at),
               plain: '',
-              slug: article.slug,
               id: article.id,
               externalUrl: externalArticleUrl(article),
               tags: [],

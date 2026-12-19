@@ -16,7 +16,7 @@ use blog_backend::{
         source::{SourceState, router as source_router},
     },
     core::{
-        article::{ArticleRepository, ArticleService, generate_slug},
+        article::{ArticleRepository, ArticleSearchOptions, ArticleService, generate_slug},
         auth::{Account, AccountId, AccountRepository, AuthService},
         source::{
             ArticleLookupPort, EmbeddingPort, FetchExtractPort, ScrapedContent, SourceService,
@@ -208,11 +208,16 @@ async fn article_http_routes_use_constructor_injected_postgres_services() -> Tes
         StatusCode::INTERNAL_SERVER_ERROR,
         "{rejected_generation}"
     );
+    let (orphans, _) = articles
+        .search(ArticleSearchOptions {
+            query: generation_title.clone(),
+            page: 1,
+            per_page: 10,
+            published_only: false,
+        })
+        .await?;
     assert!(
-        articles
-            .find_by_slug(&generate_slug(&generation_title))
-            .await
-            .is_err(),
+        orphans.is_empty(),
         "a rejected generation request must not leave an orphan draft"
     );
 
@@ -265,6 +270,14 @@ async fn article_http_routes_use_constructor_injected_postgres_services() -> Tes
         .as_str()
         .ok_or_else(|| io::Error::other("created article slug missing"))?
         .to_owned();
+    let slug_base = generate_slug(&title);
+    assert!(
+        slug.strip_prefix(&format!("{slug_base}-"))
+            .is_some_and(|suffix| {
+                !suffix.is_empty() && suffix.chars().all(|character| character.is_ascii_digit())
+            }),
+        "new articles keep a stable slug with a numeric suffix, got {slug}"
+    );
     assert_eq!(created["data"]["author"]["name"], "Article HTTP Author");
     assert_eq!(created["data"]["tags"].as_array().map(Vec::len), Some(2));
 
@@ -525,7 +538,7 @@ async fn article_http_routes_use_constructor_injected_postgres_services() -> Tes
     let (status, updated) = call(
         router.clone(),
         Method::POST,
-        &format!("/blog/articles/{slug}/update"),
+        &format!("/blog/articles/{article_id}/update"),
         json!({
             "title": "Updated HTTP Article",
             "content": "The updated database-backed article body.",
@@ -541,7 +554,7 @@ async fn article_http_routes_use_constructor_injected_postgres_services() -> Tes
     let updated_slug = updated["data"]["article"]["slug"]
         .as_str()
         .ok_or_else(|| io::Error::other("updated slug missing"))?;
-    assert_eq!(updated_slug, "updated-http-article");
+    assert_eq!(updated_slug, slug);
 
     let (status, published) = call(
         router.clone(),

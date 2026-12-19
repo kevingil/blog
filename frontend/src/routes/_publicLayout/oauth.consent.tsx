@@ -1,7 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { createFileRoute, useRouter } from '@tanstack/react-router';
-import { Loader2, PlugZap } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
+import { glassCardClass } from '@/components/blog/ArticleRow';
+import { ClientMark } from '@/components/oauth/ClientMark';
 import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
+import { consentReturnLabel, recognizeOauthClient } from '@/lib/oauth-clients';
 import { useAuth } from '@/services/auth/auth';
 import {
   OAUTH_PARAMS,
@@ -37,8 +41,15 @@ function OauthConsent() {
   const [clientName, setClientName] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [pending, setPending] = useState<'approve' | 'deny' | null>(null);
+  const [ready, setReady] = useState(false);
 
   const framed = typeof window !== 'undefined' && window.top !== window.self;
+  const client = recognizeOauthClient({
+    clientName,
+    redirectUri: request.redirect_uri,
+    clientId: request.client_id,
+  });
+  const returnsTo = consentReturnLabel(request.redirect_uri);
 
   useEffect(() => {
     if (framed) return;
@@ -55,10 +66,13 @@ function OauthConsent() {
           window.location.assign(preview.redirectTo);
         } else {
           setClientName(preview.clientName);
+          setReady(true);
         }
       })
       .catch((err) => {
-        if (active) setError(err instanceof ConsentError ? err.message : 'This request is not valid.');
+        if (!active) return;
+        setError(err instanceof ConsentError ? err.message : 'This request is not valid.');
+        setReady(true);
       });
     return () => {
       active = false;
@@ -86,9 +100,13 @@ function OauthConsent() {
   // One click grants access, so never let another site frame this page.
   if (framed) {
     return (
-      <p className="py-16 text-center text-sm text-red-500">
-        Open this page directly in your browser to approve MCP access.
-      </p>
+      <ConsentStage>
+        <ConsentCard>
+          <p className="text-sm text-red-500">
+            Open this page directly in your browser to approve MCP access.
+          </p>
+        </ConsentCard>
+      </ConsentStage>
     );
   }
 
@@ -97,43 +115,66 @@ function OauthConsent() {
   }
 
   return (
-    <div className="flex flex-col items-center justify-center py-16 px-4">
-      <div className="w-full max-w-md space-y-6 text-center">
-        <PlugZap className="mx-auto h-10 w-10 text-primary" />
-        <h1 className="text-2xl font-semibold">Approve MCP access</h1>
-        {error && <p className="text-sm text-red-500">{error}</p>}
-        {!clientName && !error && (
+    <ConsentStage>
+      <ConsentCard>
+        {!ready && !error ? (
           <p className="flex items-center justify-center gap-2 text-sm text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin" />
             Checking the request
           </p>
-        )}
-        {clientName && (
-          <>
-            <p className="text-sm">
-              <span className="font-medium">{clientName}</span> wants to read and edit this
-              blog&apos;s content as <span className="font-medium">{user?.email}</span>.
+        ) : (
+          <div className="text-center">
+            <ClientMark id={client.id} />
+            <h1 className="mt-6 font-wordmark text-4xl leading-none tracking-tight">{client.name}</h1>
+            {client.registeredName ? (
+              <p className="mt-2 text-sm text-muted-foreground">Registered as {client.registeredName}</p>
+            ) : null}
+            <p className="mt-5 text-sm leading-relaxed text-foreground/90">
+              Grants read and edit access to articles, pages, and projects
+              {user?.email ? (
+                <>
+                  {' '}
+                  as <span className="font-medium text-foreground">{user.email}</span>
+                </>
+              ) : null}
+              .
             </p>
-            {request.redirect_uri && (
-              <p className="text-xs text-muted-foreground break-all">
-                It will return to {request.redirect_uri}
+            {returnsTo ? (
+              <p className="mt-4 text-sm text-muted-foreground">
+                Returns to <span className="text-foreground/80">{returnsTo}</span>
               </p>
-            )}
-            <div className="flex justify-center gap-3">
-              <Button onClick={() => void decide('approve')} disabled={pending !== null}>
-                {pending === 'approve' ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Approve'}
-              </Button>
-              <Button
-                variant="outline"
-                onClick={() => void decide('deny')}
-                disabled={pending !== null}
-              >
-                {pending === 'deny' ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Deny'}
-              </Button>
-            </div>
-          </>
+            ) : null}
+            {request.redirect_uri && request.redirect_uri !== returnsTo ? (
+              <p className="mt-1 break-all text-xs text-muted-foreground/80">{request.redirect_uri}</p>
+            ) : null}
+            {error ? <p className="mt-4 text-sm text-red-500">{error}</p> : null}
+            {clientName ? (
+              <div className="mt-8 grid grid-cols-2 gap-3">
+                <Button onClick={() => void decide('approve')} disabled={pending !== null}>
+                  {pending === 'approve' ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Approve'}
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={() => void decide('deny')}
+                  disabled={pending !== null}
+                >
+                  {pending === 'deny' ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Deny'}
+                </Button>
+              </div>
+            ) : null}
+          </div>
         )}
-      </div>
-    </div>
+      </ConsentCard>
+    </ConsentStage>
+  );
+}
+
+function ConsentStage({ children }: { children: ReactNode }) {
+  return <div className="flex flex-1 items-center justify-center py-16">{children}</div>;
+}
+
+function ConsentCard({ children }: { children: ReactNode }) {
+  return (
+    <div className={cn('w-full max-w-[26rem] px-8 py-10 sm:px-10', glassCardClass)}>{children}</div>
   );
 }

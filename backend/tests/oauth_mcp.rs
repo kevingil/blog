@@ -649,7 +649,12 @@ async fn oauth_metadata_registration_and_pkce_issue_a_revocable_token() -> TestR
         Some(&bearer(&access_token)),
     )
     .await?;
-    assert_eq!(minted.status, StatusCode::UNAUTHORIZED, "{}", minted.text);
+    assert_eq!(
+        minted.status,
+        StatusCode::METHOD_NOT_ALLOWED,
+        "{}",
+        minted.text
+    );
     let listed = call(
         router.clone(),
         Method::GET,

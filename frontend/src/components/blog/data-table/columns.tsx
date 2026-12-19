@@ -53,17 +53,19 @@ export const createColumns = (
           )}
           <div className="min-w-0">
             <Link
-              to="/dashboard/blog/edit/$blogSlug"
-              params={{ blogSlug: article.slug || "" }}
+              to="/dashboard/blog/edit/$articleId"
+              params={{ articleId: article.id }}
               className="block truncate text-sm font-medium hover:underline"
             >
               {article.draft_title}
             </Link>
-            <div className="truncate text-[0.7rem] text-muted-foreground">
-              /{article.slug}
-              {externalUrl ? " · external" : ""}
-              {hasDraftChanges(article) ? " · modified" : ""}
-            </div>
+            {externalUrl || hasDraftChanges(article) ? (
+              <div className="truncate text-[0.7rem] text-muted-foreground">
+                {[externalUrl ? "external" : null, hasDraftChanges(article) ? "modified" : null]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </div>
+            ) : null}
           </div>
         </div>
       );
@@ -197,8 +199,8 @@ export const createColumns = (
             )}
             <DropdownMenuItem asChild>
               <Link
-                to="/dashboard/blog/edit/$blogSlug"
-                params={{ blogSlug: article.slug || "" }}
+                to="/dashboard/blog/edit/$articleId"
+                params={{ articleId: article.id }}
               >
                 <Pencil className="mr-2 h-4 w-4" />
                 Edit

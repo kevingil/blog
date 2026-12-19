@@ -9,8 +9,8 @@ use blog_backend::{
     core::{
         article::{
             Article, ArticleListOptions, ArticleRepository, ArticleSearchOptions, ArticleService,
-            ArticleVersion, CreateArticle, CreateExternalArticle, ExternalImage, ExternalImageCache,
-            ExternalPage, ExternalPagePort, UpdateArticle, generate_slug,
+            ArticleVersion, CreateArticle, CreateExternalArticle, ExternalImage,
+            ExternalImageCache, ExternalPage, ExternalPagePort, UpdateArticle, generate_slug,
         },
         auth::{Account, AccountId, AccountRepository},
         tag::{Tag, TagRepository},
@@ -522,6 +522,20 @@ async fn get_by_id_and_slug_enrich_articles_with_author_and_tags() {
     assert_eq!(by_id.author.name, "Test Author");
     assert_eq!(by_id.tags.len(), 2);
     assert_eq!(by_slug, by_id);
+    assert_eq!(
+        service
+            .resolve_id("test-article")
+            .await
+            .expect("resolve slug"),
+        article_id
+    );
+    assert_eq!(
+        service
+            .resolve_id(&article_id.to_string())
+            .await
+            .expect("resolve id"),
+        article_id
+    );
     assert!(matches!(
         service.get_by_id(Uuid::new_v4()).await,
         Err(AppError::NotFound)
@@ -556,8 +570,7 @@ async fn create_validates_fields_creates_tags_and_uses_a_unique_slug() {
         })
         .await
         .expect("create article");
-    assert!(created.article.slug.starts_with("duplicate-title-"));
-    assert_ne!(created.article.slug, "duplicate-title");
+    assert!(stable_slug(&created.article.slug, "duplicate-title"));
     assert_eq!(created.tags.len(), 2);
     assert_eq!(tags.tags.lock().expect("tags lock").len(), 2);
 
@@ -576,7 +589,7 @@ async fn create_validates_fields_creates_tags_and_uses_a_unique_slug() {
         .expect("empty article");
     assert_eq!(empty.article.draft_title, "");
     assert_eq!(empty.article.draft_content, "");
-    assert_eq!(empty.article.slug, "untitled");
+    assert!(stable_slug(&empty.article.slug, "untitled"));
 
     let emptied = service
         .update(
@@ -759,7 +772,7 @@ async fn update_publish_unpublish_and_delete_preserve_lifecycle() {
         )
         .await
         .expect("update");
-    assert_eq!(updated.article.slug, "updated-title");
+    assert_eq!(updated.article.slug, "initial-title");
     assert!(updated.article.published_at.is_some());
     let versions = service
         .list_versions(id)
@@ -1117,6 +1130,13 @@ fn update_request_distinguishes_a_missing_external_link_from_a_cleared_one() {
     );
 }
 
+fn stable_slug(slug: &str, base: &str) -> bool {
+    slug.strip_prefix(&format!("{base}-"))
+        .is_some_and(|suffix| {
+            !suffix.is_empty() && suffix.chars().all(|character| character.is_ascii_digit())
+        })
+}
+
 #[test]
 fn slug_generation_matches_go_normalization() {
     assert_eq!(generate_slug("Hello,   WORLD!"), "hello-world");
@@ -1143,11 +1163,7 @@ fn article_openapi_exposes_stable_operations() {
         ("put", "/blog/{id}/update", "updateArticleWithContext"),
         ("post", "/blog/articles/{slug}/update", "updateArticle"),
         ("post", "/blog/articles", "createArticle"),
-        (
-            "post",
-            "/blog/articles/external",
-            "createExternalArticle",
-        ),
+        ("post", "/blog/articles/external", "createExternalArticle"),
         ("delete", "/blog/articles/{slug}", "deleteArticle"),
         ("post", "/blog/articles/{slug}/publish", "publishArticle"),
         (

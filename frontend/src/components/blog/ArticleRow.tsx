@@ -10,7 +10,6 @@ export type ArticleRowData = {
   image: ImageRenditions | null | undefined;
   dateStr: string;
   plain: string;
-  slug: string;
   id: string;
   externalUrl: string | null | undefined;
   tags: string[];
@@ -34,7 +33,6 @@ export function articleMeta(article: ArticleListItem): ArticleRowData {
     image: getDisplayImage(article.article) as ImageAsset | null,
     dateStr: formatArticleDate(article.article.published_at),
     plain,
-    slug: article.article.slug as string,
     id: article.article.id,
     externalUrl: externalArticleUrl(article.article),
     tags: cleanTagNames((article.tags ?? []).map((tag) => tag.name)),
@@ -69,10 +67,9 @@ function ArticleTags({ tags }: { tags: string[] }) {
 }
 
 export function ArticleRow({ data }: { data: ArticleRowData }) {
-  const { title, image, dateStr, plain, slug, id, externalUrl, tags } = data;
+  const { title, image, dateStr, plain, id, externalUrl, tags } = data;
   return (
     <ArticleHref
-      slug={slug}
       id={id}
       externalUrl={externalUrl}
       className="group flex items-center gap-4 border-b border-border/50 px-2 py-3 transition-colors hover:bg-foreground/[0.03]"

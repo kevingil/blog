@@ -89,8 +89,7 @@ export function NavDocuments({
       });
       if (
         articleToDelete &&
-        articleToDelete.article.slug &&
-        location.pathname.includes(articleToDelete.article.slug)
+        location.pathname.includes(articleToDelete.article.id)
       ) {
         navigate({ to: "/dashboard/blog" });
       }
@@ -163,7 +162,7 @@ export function NavDocuments({
         )}
         <SidebarMenu className="scrollbar-subtle flex-1 overflow-y-auto min-h-0">
           {visibleArticles.map((articleItem) => {
-              const editUrl = `/dashboard/blog/edit/${articleItem.article.slug || ''}`
+              const editUrl = `/dashboard/blog/edit/${articleItem.article.id}`
               const published = isPublished(articleItem.article)
               const meta = formatArticleMeta(articleItem.article)
               return (
@@ -178,7 +177,7 @@ export function NavDocuments({
                       title={articleItem.article.draft_title}
                       className="px-2"
                       onClick={() => {
-                        queryClient.invalidateQueries({ queryKey: ['article', articleItem.article.slug] })
+                        queryClient.invalidateQueries({ queryKey: ['article', articleItem.article.id] })
                       }}
                     >
                       <span className="flex min-w-0 flex-1 flex-col gap-0.5">

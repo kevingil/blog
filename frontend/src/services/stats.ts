@@ -182,6 +182,8 @@ export function listVisitors(params: {
   limit: number;
   sort: VisitorSort;
   order: VisitorOrder;
+  q?: string;
+  date?: string;
 }): Promise<VisitorList> {
   return generatedData<VisitorList>(
     Stats.listVisitors({
@@ -190,6 +192,8 @@ export function listVisitors(params: {
         limit: params.limit,
         sort: params.sort,
         order: params.order,
+        ...(params.q ? { q: params.q } : {}),
+        ...(params.date ? { date: params.date } : {}),
       },
     }),
   );

@@ -132,8 +132,7 @@ fn bearer(token: &str) -> String {
 }
 
 #[tokio::test]
-async fn mcp_access_tokens_authenticate_until_revoked_and_survive_session_revocation() -> TestResult
-{
+async fn personal_mcp_tokens_are_retired_and_token_routes_need_an_admin_session() -> TestResult {
     let pool = test_pool()?;
     let accounts = Arc::new(DieselAccountRepository::new(pool.clone()));
     let articles = Arc::new(DieselArticleRepository::new(pool.clone()));
@@ -189,17 +188,6 @@ async fn mcp_access_tokens_authenticate_until_revoked_and_survive_session_revoca
     accounts.create(&member).await?;
     let member_jwt = bearer(&auth_service.issue_token(&member)?);
 
-    let (status, missing) = call(
-        router.clone(),
-        Method::POST,
-        "/auth/mcp-tokens",
-        json!({"name": "cursor"}).to_string(),
-        None,
-    )
-    .await?;
-    assert_eq!(status, StatusCode::UNAUTHORIZED, "{missing}");
-    assert_eq!(missing["code"], "UNAUTHORIZED");
-
     let (status, listed_missing) = call(
         router.clone(),
         Method::GET,
@@ -220,216 +208,73 @@ async fn mcp_access_tokens_authenticate_until_revoked_and_survive_session_revoca
     .await?;
     assert_eq!(status, StatusCode::UNAUTHORIZED, "{revoked_missing}");
 
-    let (status, forbidden) = call(
-        router.clone(),
-        Method::POST,
-        "/auth/mcp-tokens",
-        json!({"name": "cursor"}).to_string(),
-        Some(&member_jwt),
-    )
-    .await?;
-    assert_eq!(status, StatusCode::FORBIDDEN, "{forbidden}");
-    assert_eq!(forbidden["code"], "FORBIDDEN");
-
-    let (status, created) = call(
-        router.clone(),
-        Method::POST,
-        "/auth/mcp-tokens",
-        json!({"name": "cursor"}).to_string(),
-        Some(&admin_jwt),
-    )
-    .await?;
-    assert_eq!(status, StatusCode::CREATED, "{created}");
-    let plaintext = created["data"]["token"]
-        .as_str()
-        .ok_or_else(|| io::Error::other("create response omitted the plaintext token"))?
-        .to_owned();
-    assert!(plaintext.starts_with("mcp_"));
-    assert_eq!(plaintext.len(), 68);
-    assert_eq!(created.to_string().matches(&plaintext).count(), 1);
-    let token_id = Uuid::parse_str(
-        created["data"]["id"]
-            .as_str()
-            .ok_or_else(|| io::Error::other("create response omitted id"))?,
-    )?;
-    let prefix = created["data"]["tokenPrefix"]
-        .as_str()
-        .ok_or_else(|| io::Error::other("create response omitted tokenPrefix"))?;
-    assert_eq!(prefix, &plaintext[..prefix.len()]);
-    assert_eq!(prefix.len(), 12);
-    let hash = mcp_token_hash(&plaintext);
-    assert!(!created.to_string().contains(&hash));
-
-    let (stored_hash, stored_prefix, last_used_at, revoked_at) =
-        stored_token(&pool, token_id).await?;
-    assert_eq!(stored_hash, hash);
-    assert_ne!(stored_hash, plaintext);
-    assert!(!stored_hash.contains(&plaintext));
-    assert_eq!(stored_prefix, prefix);
-    assert!(last_used_at.is_none());
-    assert!(revoked_at.is_none());
-
-    let (status, listed) = call(
+    let (status, listed_member) = call(
         router.clone(),
         Method::GET,
         "/auth/mcp-tokens",
         Body::empty(),
-        Some(&admin_jwt),
+        Some(&member_jwt),
     )
     .await?;
-    assert_eq!(status, StatusCode::OK, "{listed}");
-    let listed_text = listed.to_string();
-    assert!(!listed_text.contains(&plaintext));
-    assert!(!listed_text.contains(&hash));
-    let item = listed["data"]
-        .as_array()
-        .and_then(|items| {
-            items
-                .iter()
-                .find(|item| item["id"].as_str() == Some(&token_id.to_string()))
-        })
-        .ok_or_else(|| io::Error::other("list omitted the created token"))?;
-    assert!(item.get("token").is_none());
-    assert!(item.get("tokenHash").is_none());
-    assert!(item.get("token_hash").is_none());
-    assert_eq!(item["tokenPrefix"], prefix);
-    assert_eq!(item["name"], "cursor");
-    assert!(item["clientName"].is_null());
-    assert!(item["expiresAt"].is_null());
-    assert!(item["revokedAt"].is_null());
+    assert_eq!(status, StatusCode::FORBIDDEN, "{listed_member}");
 
-    let mcp = bearer(&plaintext);
+    // Minting a personal token is gone: MCP sign-in is OAuth only.
     let (status, minted) = call(
         router.clone(),
         Method::POST,
         "/auth/mcp-tokens",
-        json!({"name": "from-token"}).to_string(),
-        Some(&mcp),
+        json!({"name": "cursor"}).to_string(),
+        Some(&admin_jwt),
     )
     .await?;
-    assert_eq!(status, StatusCode::UNAUTHORIZED, "{minted}");
-    let (status, listed_with_token) = call(
-        router.clone(),
-        Method::GET,
-        "/auth/mcp-tokens",
-        Body::empty(),
-        Some(&mcp),
-    )
-    .await?;
-    assert_eq!(status, StatusCode::UNAUTHORIZED, "{listed_with_token}");
-    let (status, draft_missing) = call(
-        router.clone(),
-        Method::POST,
-        "/blog/drafts",
-        json!({"title": "Missing credential", "markdown": "no"}).to_string(),
-        None,
-    )
-    .await?;
-    assert_eq!(status, StatusCode::UNAUTHORIZED, "{draft_missing}");
-    assert_eq!(draft_missing["code"], "UNAUTHORIZED");
+    assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED, "{minted}");
 
-    let draft_title = format!("MCP draft {}", Uuid::new_v4());
+    // A live row left from the retired route (no OAuth client) does not authenticate.
+    let plaintext = format!("mcp_{}", "ef".repeat(32));
+    let token_id = Uuid::new_v4();
+    {
+        let mut connection = pool.get().await.map_err(io::Error::other)?;
+        diesel::insert_into(mcp_access_token::table)
+            .values((
+                mcp_access_token::id.eq(token_id),
+                mcp_access_token::account_id.eq(admin_id.0),
+                mcp_access_token::name.eq("cursor"),
+                mcp_access_token::token_hash.eq(mcp_token_hash(&plaintext)),
+                mcp_access_token::token_prefix.eq(&plaintext[..12]),
+            ))
+            .execute(&mut connection)
+            .await?;
+    }
+    let (_, _, last_used_at, revoked_at) = stored_token(&pool, token_id).await?;
+    assert!(last_used_at.is_none());
+    assert!(revoked_at.is_none());
+
     let (status, draft) = call(
         router.clone(),
         Method::POST,
         "/blog/drafts",
-        json!({"title": draft_title, "markdown": "Written with an MCP token."}).to_string(),
-        Some(&mcp),
+        json!({"title": format!("Personal {}", Uuid::new_v4()), "markdown": "no"}).to_string(),
+        Some(&bearer(&plaintext)),
     )
     .await?;
-    assert_eq!(status, StatusCode::CREATED, "{draft}");
-    assert_eq!(
-        draft["data"]["article"]["author_id"],
-        json!(admin_id.0.to_string())
-    );
-    assert_eq!(draft["data"]["author"]["id"], json!(admin_id.0.to_string()));
-    assert!(draft["data"]["article"]["published_at"].is_null());
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{draft}");
+    assert_eq!(draft["code"], "UNAUTHORIZED");
     let (_, _, last_used_at, _) = stored_token(&pool, token_id).await?;
-    assert!(last_used_at.is_some());
+    assert!(last_used_at.is_none());
+    assert!(auth_service.authenticate_bearer(&plaintext).await.is_err());
 
-    // Linking to WorkOS rewrites the credential stamp, which ends JWT sessions.
-    let workos_stamp = format!("!workos:{}", Uuid::new_v4());
-    assert!(
-        accounts
-            .update_password_if_current(admin_id, &admin.password_hash, &workos_stamp)
-            .await?
-    );
-    let (status, old_jwt) = call(
-        router.clone(),
-        Method::POST,
-        "/blog/drafts",
-        json!({"title": format!("Old JWT {}", Uuid::new_v4()), "markdown": "no"}).to_string(),
-        Some(&admin_jwt),
-    )
-    .await?;
-    assert_eq!(status, StatusCode::UNAUTHORIZED, "{old_jwt}");
-
-    let (status, after_revocation) = call(
-        router.clone(),
-        Method::POST,
-        "/blog/drafts",
-        json!({"title": format!("After revocation {}", Uuid::new_v4()), "markdown": "still"})
-            .to_string(),
-        Some(&mcp),
-    )
-    .await?;
-    assert_eq!(status, StatusCode::CREATED, "{after_revocation}");
-    assert_eq!(
-        after_revocation["data"]["article"]["author_id"],
-        json!(admin_id.0.to_string())
-    );
-
+    // The admin still sees and can revoke it.
     let (status, revoked) = call(
         router.clone(),
         Method::DELETE,
         &format!("/auth/mcp-tokens/{token_id}"),
         Body::empty(),
         Some(&admin_jwt),
-    )
-    .await?;
-    assert_eq!(status, StatusCode::UNAUTHORIZED, "{revoked}");
-
-    let relinked = Account {
-        password_hash: workos_stamp,
-        ..admin.clone()
-    };
-    let refreshed = bearer(&auth_service.issue_token(&relinked)?);
-    let (status, revoked) = call(
-        router.clone(),
-        Method::DELETE,
-        &format!("/auth/mcp-tokens/{token_id}"),
-        Body::empty(),
-        Some(&refreshed),
     )
     .await?;
     assert_eq!(status, StatusCode::OK, "{revoked}");
-    assert!(revoked["data"].get("token").is_none());
     assert!(revoked["data"]["revokedAt"].is_string());
     assert!(!revoked.to_string().contains(&plaintext));
-    assert!(!revoked.to_string().contains(&hash));
-    let (_, _, _, revoked_at) = stored_token(&pool, token_id).await?;
-    assert!(revoked_at.is_some());
-
-    let (status, revoked_use) = call(
-        router.clone(),
-        Method::POST,
-        "/blog/drafts",
-        json!({"title": format!("Revoked {}", Uuid::new_v4()), "markdown": "no"}).to_string(),
-        Some(&mcp),
-    )
-    .await?;
-    assert_eq!(status, StatusCode::UNAUTHORIZED, "{revoked_use}");
-    assert_eq!(revoked_use["code"], "UNAUTHORIZED");
-
-    let (status, revoke_with_token) = call(
-        router.clone(),
-        Method::DELETE,
-        &format!("/auth/mcp-tokens/{token_id}"),
-        Body::empty(),
-        Some(&mcp),
-    )
-    .await?;
-    assert_eq!(status, StatusCode::UNAUTHORIZED, "{revoke_with_token}");
 
     Ok(())
 }

@@ -1,6 +1,8 @@
 # Media: uploads, renditions, and delivery
 
-Postgres is the inventory; object storage (R2 in production, MinIO locally) holds the bytes. Readers load images from the site at `https://kevingil.com/media/<key>`, never from the bucket's `pub-….r2.dev` URL.
+The uploads browser and editor image picker list files directly from object storage (R2 in production, MinIO locally). They show existing images even when Postgres has no matching `upload_files` row. Postgres adds the upload ID, dimensions, blurhash, and rendition URLs when available.
+
+Existing article covers and body images can still load from their original URLs before backfill. Keep the old public bucket URL working until you have rewritten the stored URLs and verified that both covers and inline images load from `https://kevingil.com/media/<key>`.
 
 ## Three renditions, one blurhash
 
@@ -62,15 +64,14 @@ run() { ./scripts/with-env.sh env/production.env \
   cargo run --release --locked --manifest-path backend/Cargo.toml --bin backfill-media -- "$@"; }
 OLD=https://pub-77540a26e0ed46cb9cd842883ee82a7f.r2.dev
 
-run --old-prefix "$OLD"                          # 1. dry run: report what would change
-run --pass variants --limit 5 --apply            # 2. try renditions on five images
-run --old-prefix "$OLD" --apply                  # 3. everything
-```
-
+run --old-prefix "$OLD"                          # 1. Preview both passes and review the counts.
+run --pass urls --old-prefix "$OLD" --apply      # 2. Rewrite all matching URLs.
+run --pass variants --limit 5 --apply            # 3. Check five images in the uploads browser.
+run --pass variants --apply                      # 4. Process remaining images and check failures.
 ```
 
 - `--pass urls` rewrites the legacy prefix to `S3_URL_PREFIX` in one transaction across `upload_files.public_url`, article, article version, page, and project image fields and markdown bodies, `account.profile_image`, `organization.logo_url`, and `imagen_request.output_url`. Pass `--old-prefix` once per legacy prefix.
 - `--pass variants` lists the whole bucket (skipping `.variants/`), and for each image without renditions builds the blurhash and renditions and records them. Images uploaded before `upload_files` existed get a row. `--force` rebuilds everything, `--key-prefix` narrows to one folder, `--limit` stops early. Ctrl-C stops after the current image.
-- Run the URL pass first, so rows the variants pass creates already use the new prefix.
+- Run the URL pass first so stored article URLs match the new upload URLs when the variants pass links images to articles. `--limit` only applies to variants.
 
 Rollback: the URL pass can be reversed by running it again with the prefixes swapped (`--old-prefix https://kevingil.com/media` and `S3_URL_PREFIX=https://pub-….r2.dev`). Renditions are extra objects and columns; leaving them in place is harmless.

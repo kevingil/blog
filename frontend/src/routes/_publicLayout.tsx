@@ -29,7 +29,7 @@ function PublicLayout() {
         {/* "system" renders dark, as before. */}
         <SpiralGalaxy theme={theme === "light" ? "light" : "dark"} />
         <Navbar />
-        <main className="w-full max-w-7xl mx-auto px-2 sm:px-6 z-[1]" data-vaul-drawer-wrapper="">
+        <main className="z-[1] mx-auto flex w-full max-w-7xl flex-1 flex-col px-2 sm:px-6" data-vaul-drawer-wrapper="">
           <Outlet />
         </main>
         <FooterSection />

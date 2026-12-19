@@ -267,8 +267,8 @@ function SourcesPage() {
                   {/* Article Link */}
                   <div className="border-t pt-2 mt-2">
                     <Link
-                      to="/dashboard/blog/edit/$blogSlug"
-                      params={{ blogSlug: source.article_slug }}
+                      to="/dashboard/blog/edit/$articleId"
+                      params={{ articleId: source.article_id }}
                       className="text-xs text-primary hover:underline flex items-center gap-1"
                       onClick={(e) => e.stopPropagation()}
                     >
@@ -435,8 +435,8 @@ function SourcesPage() {
                 <p className="text-sm text-muted-foreground">
                   <span className="font-medium">Article:</span>{' '}
                   <Link
-                    to="/dashboard/blog/edit/$blogSlug"
-                    params={{ blogSlug: selectedSource.article_slug }}
+                    to="/dashboard/blog/edit/$articleId"
+                    params={{ articleId: selectedSource.article_id }}
                     className="text-primary hover:underline"
                   >
                     {selectedSource.article_title || 'Untitled Article'}
