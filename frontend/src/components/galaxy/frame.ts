@@ -1,4 +1,6 @@
 import { ANIMATION, CAMERA, GALAXY, STAR_HALO, type GalaxyLayout, type ThemeMode } from './config';
+import { JOURNEY, journeyAt, mix, pulledLayout, type Journey } from './journey';
+import { MILKY_WAY } from './milkyway';
 import { toLightMode, type Rgb } from './palette';
 import type { Particle } from './particles';
 import type { Random } from './random';
@@ -30,6 +32,8 @@ export interface FrameState {
   width: number;
   height: number;
   theme: ThemeMode;
+  /** Page scroll, 0 at the top and 1 at the footer. Defaults to the opening view. */
+  scroll?: number;
 }
 
 export interface ScreenPoint {
@@ -59,17 +63,32 @@ const SIN_INCLINATION = Math.sin(-GALAXY.inclination);
 const COS_ORIENTATION = Math.cos(GALAXY.orientation);
 const SIN_ORIENTATION = Math.sin(GALAXY.orientation);
 
+const MW_COS_INC = Math.cos(-MILKY_WAY.inclination);
+const MW_SIN_INC = Math.sin(-MILKY_WAY.inclination);
+
+/** Focal length that matches Andromeda's opening perspective at zoom 1. */
+const MW_FOCAL = 920;
+
 /** Neutral ink for gas in light mode, where colour would look garish. */
 const LIGHT_MODE_GAS_INK: Rgb = [0.24, 0.22, 0.22];
 /** Dust lanes in light mode: a slightly warmer, darker ink. */
 const LIGHT_MODE_DUST_INK: Rgb = [0.26, 0.18, 0.14];
 
+function journeyOf(state: FrameState): Journey {
+  return journeyAt(state.scroll ?? 0);
+}
+
 /**
  * Places a particle on screen: differential rotation in the galaxy plane,
  * pointer tilt, the fixed inclination and position angle, then perspective.
+ * After the opening view, Andromeda shrinks as the camera pulls away.
  */
 export function projectParticle(particle: Particle, state: FrameState): ScreenPoint {
-  const { time, layout, width } = state;
+  if (particle.system === 'milkyway') return projectMilkyWay(particle, state);
+
+  const { time, width } = state;
+  const journey = journeyOf(state);
+  const layout = pulledLayout(state.layout.zoom, state.layout.offsetX, state.layout.offsetY, state.height, journey.zoomOut);
   const angle = particle.angle + particle.angularSpeed * time * ANIMATION.rotationSpeed;
   let x = particle.radius * Math.cos(angle);
   let y = particle.radius * Math.sin(angle);
@@ -100,10 +119,60 @@ export function projectParticle(particle: Particle, state: FrameState): ScreenPo
   const screenY = yawedX * SIN_ORIENTATION + inclinedY * COS_ORIENTATION;
 
   const scale = (CAMERA.distance / (CAMERA.distance + depth)) * layout.zoom;
-  return {
+  const point = {
     // The galaxy is mirrored horizontally on screen.
     x: width / 2 - screenX * scale + layout.offsetX,
     y: layout.offsetY + screenY * scale,
+    scale,
+    depth,
+  };
+
+  if (particle.kind === 'background' && journey.zoomOut > 0) {
+    return blendSky(particle, point, state, journey.zoomOut);
+  }
+  return point;
+}
+
+/**
+ * Field stars stay a full sky as Andromeda shrinks. At rest they keep the
+ * opening projection; as the camera pulls back they ease onto a sky map.
+ */
+function blendSky(particle: Particle, galaxy: ScreenPoint, state: FrameState, zoomOut: number): ScreenPoint {
+  const skyX = state.width * 0.5 + particle.x * (state.width / 2800);
+  const skyY = state.height * 0.5 + particle.y * (state.height / 1900);
+  return {
+    x: mix(galaxy.x, skyX, zoomOut),
+    y: mix(galaxy.y, skyY, zoomOut),
+    scale: mix(galaxy.scale, 1, zoomOut),
+    depth: galaxy.depth,
+  };
+}
+
+/**
+ * Milky Way camera: starts far outside the disk, then flies in to the solar
+ * neighbourhood, still looking toward Andromeda (out of the plane).
+ */
+function projectMilkyWay(particle: Particle, state: FrameState): ScreenPoint {
+  const journey = journeyOf(state);
+  const approach = journey.milkyWay;
+  const camDist = mix(JOURNEY.milkyWayFar, MILKY_WAY.sunRadius, approach);
+  const camHeight = mix(220, MILKY_WAY.cameraHeight, approach);
+
+  // Camera sits on +X, above the plane, looking toward -X / Andromeda.
+  const localX = particle.x - camDist;
+  const localY = particle.y;
+  const localZ = particle.z - camHeight;
+
+  const pitchedY = localY * MW_COS_INC - localZ * MW_SIN_INC;
+  const pitchedZ = localY * MW_SIN_INC + localZ * MW_COS_INC;
+
+  // View: camera looks along -X, so depth is how far ahead the particle is.
+  const depth = -localX;
+  const safeDepth = Math.max(40, depth);
+  const scale = (MW_FOCAL / safeDepth) * mix(0.9, 1, approach);
+  return {
+    x: state.width / 2 + pitchedY * scale + state.pitch * 40,
+    y: state.height * mix(0.62, 0.42, approach) - pitchedZ * scale + state.yaw * 30,
     scale,
     depth,
   };
@@ -178,22 +247,26 @@ export function writeFrame(
 ): FrameCounts {
   const { time, theme, width, height } = state;
   const light = theme === 'light';
+  const journey = journeyOf(state);
   let count = 0;
   let soft = 0;
   let emissive = 0;
 
   for (const particle of particles) {
+    if (particle.system === 'milkyway' && journey.milkyWay <= 0) continue;
     // Cheap test first: most dust and young stars are dark at any moment.
     const wave = waveFactor(particle, time);
     if (particle.brightness * wave < MIN_ALPHA) continue;
 
     const point = projectParticle(particle, state);
+    if (particle.system === 'milkyway' && point.depth < 40) continue;
     const sprite = spriteFor(particle);
     const isStar = sprite === SPRITE.star || sprite === SPRITE.armStar || sprite === SPRITE.nucleus;
     const isGasOrDust = sprite === SPRITE.cloud || sprite === SPRITE.dustLane;
 
     let size = particle.size * point.scale;
     let alpha = particle.brightness * wave * Math.min(1, point.scale);
+    if (particle.system === 'milkyway') alpha *= journey.milkyWay;
     let halo = 0;
 
     const [baseR, baseG, baseB] = particle.color;
@@ -224,6 +297,11 @@ export function writeFrame(
       // The sprite holds the halo; the core keeps the star's own size.
       halo = STAR_HALO.min + STAR_HALO.perBrightness * clamp01(alpha);
       size *= halo;
+    }
+    if (particle.system === 'milkyway') {
+      // Nearby disk particles would otherwise swell into bokeh discs.
+      const cap = isStar ? 11 : sprite === SPRITE.cloud || sprite === SPRITE.dustLane ? 56 : 8;
+      size = Math.min(size, cap);
     }
     if (!isOnScreen(point, size / 2, width, height)) continue;
 
