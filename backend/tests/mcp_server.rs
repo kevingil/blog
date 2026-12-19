@@ -544,13 +544,13 @@ async fn oauth_token_lists_searches_and_hides_excluded_paths() -> TestResult {
     assert_eq!(status, StatusCode::OK, "{initialized}");
     let result = result_of(&initialized)?;
     assert_eq!(result["serverInfo"]["name"], "blog");
+    let instructions = result["instructions"].as_str().unwrap_or("");
+    assert!(instructions.contains("execute"), "{result}");
     assert!(
-        result["instructions"]
-            .as_str()
-            .unwrap_or("")
-            .contains("execute"),
+        instructions.contains("Keep Code Mode invisible"),
         "{result}"
     );
+    assert!(instructions.contains("published_title"), "{result}");
 
     let (status, _, listed) = post(
         harness.router.clone(),
@@ -580,7 +580,14 @@ async fn oauth_token_lists_searches_and_hides_excluded_paths() -> TestResult {
     );
 
     for query in [
-        "draft", "insight", "agent", "auth", "login", "worker", "oauth",
+        "draft",
+        "create draft",
+        "insight",
+        "agent",
+        "auth",
+        "login",
+        "worker",
+        "oauth",
     ] {
         let (status, _, called) = post(
             harness.router.clone(),
@@ -595,13 +602,13 @@ async fn oauth_token_lists_searches_and_hides_excluded_paths() -> TestResult {
         assert_eq!(status, StatusCode::OK, "{query}: {called}");
         let operations = operations_from_call(&called)?;
         assert_content_paths(&operations);
-        if query == "draft" {
+        if query == "draft" || query == "create draft" {
             let found = operations.iter().any(|operation| {
                 operation["method"] == "POST" && operation["path"] == "/blog/drafts"
             });
             assert!(
                 found,
-                "draft search missing POST /blog/drafts: {operations:?}"
+                "{query} search missing POST /blog/drafts: {operations:?}"
             );
         }
     }

@@ -32,7 +32,20 @@ use crate::{
 
 const SERVER_NAME: &str = "blog";
 const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
-const SERVER_INSTRUCTIONS: &str = "Blog MCP server for the blog's own HTTP API. Call search to find operations on articles, pages, projects, sources, and storage, then call execute to run them. search returns the method, path, operation id, parameters, and request and response schemas, and does not call the API. execute runs a short async JavaScript snippet. await blog.request({ method, path, query, body }) and return a JSON value. blog.request dispatches only to those same routes, in-process, with the caller's bearer token. Other routes, network, files, and imports are unavailable.";
+const SERVER_INSTRUCTIONS: &str = "\
+Blog MCP server for managing articles, pages, projects, sources, and storage.
+
+Tools:
+- Call search to discover API operations (method, path, operationId, parameters, and schemas). search does not call the API.
+- Call execute with a short async JavaScript function body using `await blog.request({ method, path, query, body })` and returning a JSON value. blog.request dispatches in-process to those same routes with the caller's bearer token. Other routes, network, files, timers, and imports are unavailable.
+
+How to respond to the user:
+- Keep Code Mode invisible: treat search, execute, blog.request, HTTP methods/paths, status codes, and raw JSON field names as internal plumbing. Speak naturally about the blog (for example, \"searched your articles\", \"saved the draft\", \"updated the page\", \"published the post\") unless the user explicitly asks to inspect or debug the API.
+- Format results for humans: show real titles, clear status (Published, Draft, or Published with unpublished draft changes), and useful context like dates, tags, or links rather than bare slugs or raw payloads.
+
+Content model notes:
+- Articles use `published_title`/`draft_title`, `published_content`/`draft_content`, and `published_at` (null when unpublished). Name articles using `published_title` or `draft_title`, falling back to `slug` only if untitled.
+- Updating a published article edits only its draft copy; the live post and its URL slug do not change until published.";
 const DEFAULT_SEARCH_LIMIT: u32 = 10;
 const MAX_SEARCH_LIMIT: u32 = 25;
 /// Static tokens and OAuth access tokens issued for this server share this prefix.
