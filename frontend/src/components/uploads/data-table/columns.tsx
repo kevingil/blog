@@ -19,6 +19,7 @@ import { ArrowUpDown, MoreHorizontal, Folder, File, Trash2, Copy } from "lucide-
 import { FileData, FolderData } from "@/services/storage";
 import { GenerateBlurhash } from "@/components/media/GenerateBlurhash";
 import { VITE_PUBLIC_S3_URL_PREFIX } from "@/services/constants";
+import { BlurhashImage } from "@/components/media/BlurhashImage";
 import { previewSrc, webSrc } from "@/lib/media";
 
 export type UploadItem = 
@@ -55,12 +56,12 @@ export const createColumns = (actions: ColumnActions): ColumnDef<UploadItem>[] =
       
       if (item.is_image) {
         return (
-          <img
+          <BlurhashImage
             src={previewSrc(item, `${VITE_PUBLIC_S3_URL_PREFIX}/${item.key}`)}
-            className="w-10 h-10 rounded object-cover"
             alt={item.key}
-            loading="lazy"
-            decoding="async"
+            blurhash={item.blurhash}
+            className="h-10 w-10 rounded"
+            imgClassName="h-10 w-10 rounded object-cover"
           />
         );
       }
