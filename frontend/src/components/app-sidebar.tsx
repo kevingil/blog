@@ -17,6 +17,7 @@ import {
   Sidebar,
   SidebarContent,
   SidebarHeader,
+  SidebarTrigger,
 } from "@/components/ui/sidebar"
 import { useInfiniteQuery } from "@tanstack/react-query"
 import { getArticles } from "@/services/blog"
@@ -200,13 +201,14 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
 
   return (
     <Sidebar collapsible="icon" {...props}>
-      {dashboardTitle ? (
-        <SidebarHeader className="px-2 pt-3 pb-1 group-data-[collapsible=icon]:hidden">
-          <p className="flex h-10 min-w-0 items-center truncate font-wordmark text-[1.35rem] leading-none tracking-tight text-sidebar-foreground">
+      <SidebarHeader className="flex-row items-center gap-1 px-2 pt-3 pb-1 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0">
+        {dashboardTitle ? (
+          <p className="flex h-10 min-w-0 flex-1 items-center truncate font-wordmark text-[1.35rem] leading-none tracking-tight text-sidebar-foreground group-data-[collapsible=icon]:hidden">
             {dashboardTitle}
           </p>
-        </SidebarHeader>
-      ) : null}
+        ) : null}
+        <SidebarTrigger className="ml-auto shrink-0 group-data-[collapsible=icon]:ml-0" />
+      </SidebarHeader>
       <SidebarContent>
         <NavMain items={navigationData.navMain} />
         <NavDocuments 
