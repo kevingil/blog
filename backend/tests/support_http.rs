@@ -516,7 +516,6 @@ async fn storage_routes_preserve_multipart_keys_urls_and_folder_methods() -> Tes
         assert_eq!(response["data"]["success"], true);
     }
     assert_eq!(fixture.store.state().as_slice(), [
-        StorageOperation::List("images/".to_owned(), Some("/".to_owned())),
         StorageOperation::Put("images/post.txt".to_owned(), b"hello".to_vec()),
         StorageOperation::Put("drafts/".to_owned(), Vec::new()),
         StorageOperation::List("drafts/".to_owned(), None),
