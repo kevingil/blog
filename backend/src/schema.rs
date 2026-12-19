@@ -556,7 +556,6 @@ diesel::table! {
 
 diesel::table! {
     use diesel::sql_types::*;
-    use pgvector::sql_types::*;
 
     upload_files (id) {
         id -> Uuid,
@@ -583,6 +582,16 @@ diesel::table! {
         preview_width -> Nullable<Int4>,
         preview_height -> Nullable<Int4>,
         variants_generated_at -> Nullable<Timestamptz>,
+        archived_at -> Nullable<Timestamptz>,
+    }
+}
+
+diesel::table! {
+    use diesel::sql_types::*;
+    use pgvector::sql_types::*;
+
+    upload_file_metadata (upload_file_id) {
+        upload_file_id -> Uuid,
         alt_text -> Nullable<Text>,
         description -> Nullable<Text>,
         tags -> Array<Text>,
@@ -593,7 +602,6 @@ diesel::table! {
         tags_edited -> Bool,
         enrichment_attempts -> Int4,
         enrichment_failed_at -> Nullable<Timestamptz>,
-        archived_at -> Nullable<Timestamptz>,
     }
 }
 
@@ -613,6 +621,7 @@ diesel::joinable!(mcp_access_token -> oauth_client (oauth_client_id));
 diesel::joinable!(oauth_authorization_code -> account (account_id));
 diesel::joinable!(oauth_authorization_code -> oauth_client (client_id));
 diesel::joinable!(upload_files -> account (created_by));
+diesel::joinable!(upload_file_metadata -> upload_files (upload_file_id));
 diesel::joinable!(upload_file_refs -> upload_files (upload_file_id));
 diesel::joinable!(article -> account (author_id));
 diesel::joinable!(article_source_link -> article (article_id));
@@ -664,6 +673,7 @@ diesel::allow_tables_to_appear_in_same_query!(
     task_run,
     task_run_event,
     task_run_step,
+    upload_file_metadata,
     upload_file_refs,
     upload_files,
     user_insight_status,
