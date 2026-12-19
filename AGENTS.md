@@ -8,7 +8,7 @@ This file is the shared setup entry point (Cursor, Claude Code, Codex, and human
 
 ## Images
 
-Postgres (`upload_files`) is the inventory and object storage holds the bytes. Every raster upload keeps the original plus a `web` rendition (long edge 1600px) and a `preview` rendition (long edge 480px) under `.variants/<rendition>/<key>`, all sharing one blurhash. Write uploads through `StorageService::put_recorded` so renditions are made; never write image objects to the bucket directly. In the frontend, load `previewSrc` in grids and rows, `webSrc` on pages, and the original only when a reader opens or downloads it (`frontend/src/lib/media.ts`). Readers fetch from `https://kevingil.com/media/<key>` through the site Worker, not the bucket URL. Keys under `private/` are never served publicly.
+Postgres (`upload_files`) is the inventory and object storage holds the bytes. The uploads browser lists and sorts that table; it does not list the bucket. `backfill-media --pass inventory` records objects that are already in the bucket. Every raster upload keeps the original plus a `web` rendition (long edge 1600px) and a `preview` rendition (long edge 480px) under `.variants/<rendition>/<key>`, all sharing one blurhash. Write uploads through `StorageService::put_recorded` so renditions are made; never write image objects to the bucket directly. In the frontend, load `previewSrc` in grids and rows, `webSrc` on pages, and the original only when a reader opens or downloads it (`frontend/src/lib/media.ts`). Readers fetch from `https://kevingil.com/media/<key>` through the site Worker, not the bucket URL. Keys under `private/` are never served publicly.
 
 ## Run the whole stack
 
