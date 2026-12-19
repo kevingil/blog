@@ -32,6 +32,8 @@ function PublicLayout() {
         <main className="z-[1] mx-auto flex w-full max-w-7xl flex-1 flex-col px-2 sm:px-6" data-vaul-drawer-wrapper="">
           <Outlet />
         </main>
+        {/* Gives short pages enough travel for the galaxy pull-back. */}
+        <div className="h-[55vh] shrink-0" aria-hidden="true" />
         <FooterSection />
       </Suspense>
     </div>

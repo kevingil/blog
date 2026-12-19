@@ -117,6 +117,80 @@ export const FRAGMENT_SHADER = /* glsl */ `
   }
 `;
 
+export const BODY_FRAGMENT_SHADER = /* glsl */ `
+  precision mediump float;
+
+  uniform vec2 u_resolution;
+  uniform float u_pixelRatio;
+  uniform vec3 u_earth;
+  uniform vec3 u_sun;
+  uniform vec3 u_sunDir;
+  uniform sampler2D u_earthMap;
+  uniform float u_hasMap;
+  uniform float u_light;
+
+  const float PI = 3.14159265;
+
+  vec3 earthAlbedo(vec3 normal) {
+    float lat = asin(clamp(normal.y, -1.0, 1.0));
+    float lon = atan(normal.x, normal.z);
+    vec2 uv = vec2(lon / (2.0 * PI) + 0.5, 0.5 - lat / PI);
+    vec3 sampled = texture2D(u_earthMap, uv).rgb;
+    if (u_hasMap > 0.5) return sampled;
+    float land = smoothstep(0.15, 0.45, sampled.g);
+    return mix(vec3(0.05, 0.12, 0.28), vec3(0.18, 0.32, 0.16), land);
+  }
+
+  void main() {
+    vec2 pixel = vec2(gl_FragCoord.x / u_pixelRatio, u_resolution.y - gl_FragCoord.y / u_pixelRatio);
+    vec4 color = vec4(0.0);
+
+    float sunR = u_sun.z;
+    if (sunR > 0.5) {
+      float d = length(pixel - u_sun.xy);
+      float core = exp(-d * d / (2.0 * sunR * sunR));
+      float glow = exp(-d / (sunR * 7.5));
+      float corona = exp(-d / (sunR * 18.0));
+      vec3 sunColor = vec3(1.0, 0.92, 0.72) * core + vec3(1.0, 0.78, 0.42) * glow * 0.55 + vec3(1.0, 0.7, 0.35) * corona * 0.18;
+      float sunA = clamp(core + glow * 0.45 + corona * 0.2, 0.0, 1.0);
+      if (u_light > 0.5) {
+        sunColor = vec3(0.85, 0.55, 0.12);
+        sunA *= 0.85;
+      }
+      color = vec4(sunColor, sunA);
+    }
+
+    float radius = u_earth.z;
+    if (radius > 1.0) {
+      vec2 delta = pixel - u_earth.xy;
+      float r = length(delta);
+      float atmoOuter = radius * 1.07;
+      if (r <= atmoOuter) {
+        if (r > radius) {
+          float rim = smoothstep(atmoOuter, radius, r);
+          vec3 air = u_light > 0.5 ? vec3(0.35, 0.5, 0.78) : vec3(0.42, 0.64, 1.0);
+          float airA = rim * 0.55;
+          color = vec4(mix(color.rgb, air, airA), max(color.a, airA));
+        } else {
+          float z = sqrt(max(0.0, radius * radius - r * r));
+          vec3 normal = normalize(vec3(delta.x, -delta.y, z));
+          vec3 albedo = earthAlbedo(normal);
+          float ndotl = dot(normal, normalize(u_sunDir));
+          float day = smoothstep(-0.1, 0.22, ndotl);
+          vec3 lit = albedo * mix(0.07, 1.08, day);
+          lit += albedo * vec3(1.0, 0.78, 0.42) * (1.0 - day) * 0.12;
+          float limb = pow(1.0 - max(normal.z, 0.0), 2.1);
+          lit += vec3(0.32, 0.52, 0.92) * limb * 0.42;
+          color = vec4(lit, 1.0);
+        }
+      }
+    }
+
+    if (color.a < 0.004) discard;
+    gl_FragColor = color;
+  }
+`;
+
 /** Draws a full-screen triangle that samples an offscreen layer. */
 export const COMPOSITE_VERTEX_SHADER = /* glsl */ `
   attribute vec2 a_corner;
@@ -137,3 +211,6 @@ export const COMPOSITE_FRAGMENT_SHADER = /* glsl */ `
     gl_FragColor = texture2D(u_layer, v_uv);
   }
 `;
+
+/** Same fullscreen triangle as the composite pass. */
+export const BODY_VERTEX_SHADER = COMPOSITE_VERTEX_SHADER;

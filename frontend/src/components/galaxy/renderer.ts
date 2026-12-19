@@ -1,6 +1,14 @@
 import { BACKGROUND, SOFT_LAYER_SCALE, type ThemeMode } from './config';
 import { FLOATS_PER_VERTEX, type FrameCounts } from './frame';
-import { COMPOSITE_FRAGMENT_SHADER, COMPOSITE_VERTEX_SHADER, FRAGMENT_SHADER, VERTEX_SHADER } from './shaders';
+import type { ScreenBody } from './journey';
+import {
+  BODY_FRAGMENT_SHADER,
+  BODY_VERTEX_SHADER,
+  COMPOSITE_FRAGMENT_SHADER,
+  COMPOSITE_VERTEX_SHADER,
+  FRAGMENT_SHADER,
+  VERTEX_SHADER,
+} from './shaders';
 
 const BYTES_PER_VERTEX = FLOATS_PER_VERTEX * Float32Array.BYTES_PER_ELEMENT;
 
@@ -23,6 +31,8 @@ export interface DrawParams {
   cssWidth: number;
   cssHeight: number;
   pixelRatio: number;
+  earth?: ScreenBody;
+  sun?: ScreenBody;
 }
 
 /** An offscreen colour target that is later stretched over the screen. */
@@ -55,6 +65,9 @@ export class GalaxyRenderer {
     private readonly quad: WebGLBuffer,
     private readonly glowLayer: Layer,
     private readonly dustLayer: Layer,
+    private readonly bodies: WebGLProgram | null,
+    private readonly earthMap: WebGLTexture,
+    private earthMapReady: boolean,
   ) {}
 
   /** Returns `null` when WebGL is unavailable or the shaders fail to build. */
@@ -67,11 +80,20 @@ export class GalaxyRenderer {
 
     const program = linkProgram(gl, VERTEX_SHADER, FRAGMENT_SHADER);
     const composite = linkProgram(gl, COMPOSITE_VERTEX_SHADER, COMPOSITE_FRAGMENT_SHADER);
+    const bodies = linkProgram(gl, BODY_VERTEX_SHADER, BODY_FRAGMENT_SHADER);
     const buffer = gl.createBuffer();
     const quad = gl.createBuffer();
     const glowLayer = createLayer(gl);
     const dustLayer = createLayer(gl);
-    if (!program || !composite || !buffer || !quad || !glowLayer || !dustLayer) return null;
+    const earthMap = gl.createTexture();
+    if (!program || !composite || !buffer || !quad || !glowLayer || !dustLayer || !earthMap) return null;
+
+    gl.bindTexture(gl.TEXTURE_2D, earthMap);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([20, 40, 80, 255]));
 
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
     gl.bufferData(gl.ARRAY_BUFFER, maxVertices * BYTES_PER_VERTEX, gl.DYNAMIC_DRAW);
@@ -85,7 +107,30 @@ export class GalaxyRenderer {
     const [, maxPointSize] = gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE) as Float32Array;
 
     gl.enable(gl.BLEND);
-    return new GalaxyRenderer(gl, program, buffer, uniforms, maxPointSize, composite, quad, glowLayer, dustLayer);
+    return new GalaxyRenderer(
+      gl,
+      program,
+      buffer,
+      uniforms,
+      maxPointSize,
+      composite,
+      quad,
+      glowLayer,
+      dustLayer,
+      bodies,
+      earthMap,
+      false,
+    );
+  }
+
+  /** Uploads the equirectangular Earth map. Safe to call again after a context restore. */
+  setEarthMap(image: TexImageSource): void {
+    const { gl } = this;
+    if (gl.isContextLost()) return;
+    gl.bindTexture(gl.TEXTURE_2D, this.earthMap);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+    this.earthMapReady = true;
   }
 
   draw(vertices: Float32Array, counts: FrameCounts, params: DrawParams): void {
@@ -136,6 +181,51 @@ export class GalaxyRenderer {
     // Dark mode: dust removes light per channel, more blue than red, so lanes
     // look reddish-brown. Light mode: it is more ink.
     this.drawLayer(this.dustLayer, light ? gl.ONE : gl.ZERO, light ? gl.ONE_MINUS_SRC_ALPHA : gl.ONE_MINUS_SRC_COLOR);
+
+    this.drawBodies(params, light);
+  }
+
+  private drawBodies(params: DrawParams, light: boolean): void {
+    const earth = params.earth;
+    const sun = params.sun;
+    if (!this.bodies) return;
+    if ((!earth || earth.visible <= 0.01) && (!sun || sun.visible <= 0.01)) return;
+
+    const { gl } = this;
+    gl.useProgram(this.bodies);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
+    const location = gl.getAttribLocation(this.bodies, 'a_corner');
+    gl.enableVertexAttribArray(location);
+    gl.vertexAttribPointer(location, 2, gl.FLOAT, false, 0, 0);
+
+    const earthVisible = earth && earth.visible > 0.01 ? earth : { x: 0, y: 0, radius: 0, visible: 0 };
+    const sunVisible = sun && sun.visible > 0.01 ? sun : { x: 0, y: 0, radius: 0, visible: 0 };
+    const sunDirX = sunVisible.x - earthVisible.x;
+    const sunDirY = earthVisible.y - sunVisible.y;
+    const sunDirZ = 0.55;
+
+    gl.uniform2f(gl.getUniformLocation(this.bodies, 'u_resolution'), params.cssWidth, params.cssHeight);
+    gl.uniform1f(gl.getUniformLocation(this.bodies, 'u_pixelRatio'), params.pixelRatio);
+    gl.uniform3f(
+      gl.getUniformLocation(this.bodies, 'u_earth'),
+      earthVisible.x,
+      earthVisible.y,
+      earthVisible.visible > 0.01 ? earthVisible.radius : 0,
+    );
+    gl.uniform3f(
+      gl.getUniformLocation(this.bodies, 'u_sun'),
+      sunVisible.x,
+      sunVisible.y,
+      sunVisible.visible > 0.01 ? sunVisible.radius * Math.min(1, sunVisible.visible * 1.4) : 0,
+    );
+    gl.uniform3f(gl.getUniformLocation(this.bodies, 'u_sunDir'), sunDirX, sunDirY, sunDirZ);
+    gl.uniform1f(gl.getUniformLocation(this.bodies, 'u_hasMap'), this.earthMapReady ? 1 : 0);
+    gl.uniform1f(gl.getUniformLocation(this.bodies, 'u_light'), light ? 1 : 0);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.earthMap);
+    gl.uniform1i(gl.getUniformLocation(this.bodies, 'u_earthMap'), 0);
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
   /** Frees GPU resources. Leaves the context itself alive so the canvas can be reused. */
@@ -146,6 +236,8 @@ export class GalaxyRenderer {
     gl.deleteBuffer(this.quad);
     gl.deleteProgram(this.program);
     gl.deleteProgram(this.composite);
+    if (this.bodies) gl.deleteProgram(this.bodies);
+    gl.deleteTexture(this.earthMap);
     for (const layer of [this.glowLayer, this.dustLayer]) {
       gl.deleteFramebuffer(layer.framebuffer);
       gl.deleteTexture(layer.texture);

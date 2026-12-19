@@ -17,7 +17,7 @@ const labelClass = "text-xs font-semibold uppercase tracking-widest text-muted-f
 /** Quiet footer in the same style as the home page: no card, thin dividers, muted text. */
 export const FooterSection = () => {
   return (
-    <footer id="footer" className="z-10 mx-auto mt-auto w-full max-w-7xl px-4 pt-24 sm:px-6">
+    <footer id="footer" className="public-footer z-10 mx-auto mt-auto flex min-h-[50vh] w-full max-w-7xl flex-col justify-end px-4 pt-24 sm:px-6">
       <div className="border-t border-border/50 py-10">
         <div className="grid grid-cols-2 gap-10 sm:grid-cols-3">
           <div className="col-span-2 space-y-2 sm:col-span-1">
