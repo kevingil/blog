@@ -14,6 +14,8 @@ import { listProjects, deleteProject } from '@/services/projects';
 import { useState, useEffect } from 'react';
 import { Plus, Trash2, Pencil } from 'lucide-react';
 import { useAdminDashboard } from '@/services/dashboard/dashboard';
+import { BlurhashImage } from '@/components/media/BlurhashImage';
+import { previewSrc } from '@/lib/media';
 
 export const Route = createFileRoute('/dashboard/projects/')({
   component: ProjectsPage,
@@ -62,7 +64,13 @@ function ProjectsPage() {
               <div key={p.id} className="flex items-center justify-between p-4 gap-4">
                 <div className="flex items-start gap-4">
                   {p.image_url ? (
-                    <img src={p.image_url} alt={p.title} className="w-16 h-16 rounded object-cover" />
+                    <BlurhashImage
+                      src={previewSrc(p.image, p.image_url)}
+                      alt={p.title}
+                      blurhash={p.image?.blurhash}
+                      className="w-16 h-16 rounded"
+                      imgClassName="h-full w-full rounded object-cover"
+                    />
                   ) : (
                     <div className="w-16 h-16 rounded bg-muted" />
                   )}
