@@ -14,7 +14,6 @@ use serde::{Deserialize, Serialize};
 use crate::{
     core::{
         article::{Article, ArticleContextWriter, ArticleEmbeddingProvider},
-        insight,
         ml::{
             EmbeddingPort as MlEmbeddingPort, TextGenerationPort,
             llm::{
@@ -463,13 +462,6 @@ impl ArticleContextWriter for OpenAiClient {
             &article.draft_content,
         )
         .await
-    }
-}
-
-#[async_trait]
-impl insight::EmbeddingPort for OpenAiClient {
-    async fn generate_embedding(&self, text: &str) -> Result<Vec<f32>, AppError> {
-        OpenAiClient::generate_embedding(self, text).await
     }
 }
 

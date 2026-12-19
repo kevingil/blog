@@ -15,9 +15,7 @@ use crate::{
         article::ArticleState,
         auth::AuthState,
         book::BookState,
-        datasource::DataSourceState,
         image::ImageState,
-        insight::InsightState,
         organization::OrganizationState,
         page::PageState,
         profile::ProfileState,
@@ -25,9 +23,7 @@ use crate::{
         source::SourceState,
         stats::StatsState,
         storage::StorageState,
-        taskrun::TaskRunState,
-        websocket::{WebSocketConfig, WebSocketSupervisor},
-        worker::{WorkerState, WorkerStatusAdapter},
+        websocket::{EmptyWorkerStatusProvider, WebSocketConfig, WebSocketSupervisor},
     },
     app::{self, AppDependencies, AppState},
     config::Config,
@@ -36,36 +32,25 @@ use crate::{
         article::{ArticleRepository, ArticleService, ObjectImageCache},
         auth::AuthService,
         book::BookService,
-        datasource::{DataSourceRepository, DataSourceService, RecommendationService},
         image::ImageService,
-        insight::{InsightService, InsightTopicRepository, TrackerCatalog},
-        ml::llm::Model,
         organization::OrganizationService,
         page::PageService,
-        profile::{ProfileService, SiteSettingsRepository},
+        profile::ProfileService,
         project::ProjectService,
         source::SourceService,
-        storage::{EnrichmentQueue, EnrichmentWorker, StorageService, UploadLinkSigner, UploadRepository},
-        taskrun::TaskRunService,
-        worker::{
-            ContentCrawler, CrawlWorker, DiscoveryWorker, InsightWorker, ManagerConfig,
-            PipelineWorker, RunMetadata, StatusService, SystemClock, WorkerManager,
+        storage::{
+            EnrichmentQueue, EnrichmentWorker, StorageService, UploadLinkSigner, UploadRepository,
         },
     },
     database::pool::create_pool,
     database::repository::{
         account::DieselAccountRepository, article::DieselArticleRepository,
-        book::DieselBookRepository, content_topic_match::DieselContentTopicMatchRepository,
-        crawled_content::DieselCrawledContentRepository, data_source::DieselDataSourceRepository,
-        image::DieselImageRepository, insight::DieselInsightRepository,
-        insight_topic::DieselInsightTopicRepository, organization::DieselOrganizationRepository,
-        page::DieselPageRepository, project::DieselProjectRepository,
-        site_settings::DieselSiteSettingsRepository, source::DieselSourceRepository,
-        tag::DieselTagRepository, task_run::DieselTaskRunRepository,
-        upload::DieselUploadRepository, user_insight_status::DieselUserInsightStatusRepository,
+        book::DieselBookRepository, image::DieselImageRepository,
+        organization::DieselOrganizationRepository, page::DieselPageRepository,
+        project::DieselProjectRepository, site_settings::DieselSiteSettingsRepository,
+        source::DieselSourceRepository, tag::DieselTagRepository, upload::DieselUploadRepository,
     },
     integrations::{
-        exa::ExaClient,
         fetch::{HttpExternalPages, HttpFetchExtract},
         github::GithubClient,
         goodreads::GoodreadsHttpClient,
@@ -73,10 +58,7 @@ use crate::{
         s3::S3ObjectStore,
         workos::WorkosHttpClient,
     },
-    runtime::{
-        AgentQueueWorker, INSIGHT_INSTRUCTIONS, ImageQueueWorker, RuntimeAgentQueue,
-        RuntimeImageQueue, RuntimeInsightGenerator,
-    },
+    runtime::{AgentQueueWorker, ImageQueueWorker, RuntimeAgentQueue, RuntimeImageQueue},
     server,
 };
 
@@ -89,7 +71,6 @@ pub struct Application {
     agent_worker: Option<AgentQueueWorker>,
     image_worker: Option<ImageQueueWorker>,
     enrichment_worker: Option<EnrichmentWorker>,
-    worker_manager: Arc<WorkerManager>,
     websocket: WebSocketSupervisor,
 }
 
@@ -123,15 +104,6 @@ pub async fn build(config: Config) -> anyhow::Result<Application> {
         config.openai_api_key.expose_secret(),
         config.openai_base_url.clone(),
     )?);
-    let insight_text = Arc::new(openai.as_ref().clone().with_provider_model(
-        Model::openai("gpt-6-luna", "gpt-6-luna", 2_000, false),
-        INSIGHT_INSTRUCTIONS,
-        None,
-    )?);
-    let exa = Arc::new(ExaClient::with_base_url(
-        config.exa_api_key.expose_secret(),
-        config.exa_base_url.clone(),
-    )?);
     let object_store = Arc::new(
         S3ObjectStore::for_s3_compatible(
             config.s3_endpoint.clone(),
@@ -142,10 +114,6 @@ pub async fn build(config: Config) -> anyhow::Result<Application> {
         .await?,
     );
 
-    let task_runs = Arc::new(TaskRunService::new(
-        Arc::new(DieselTaskRunRepository::new(pool.clone())),
-        cancellation.child_token(),
-    ));
     let uploads: Arc<dyn UploadRepository> = Arc::new(DieselUploadRepository::new(pool.clone()));
     let (enrichment_queue, enrichment_rx) = EnrichmentQueue::channel();
     let storage_service = Arc::new(
@@ -176,18 +144,7 @@ pub async fn build(config: Config) -> anyhow::Result<Application> {
         RuntimeAgentQueue::new(article_service.clone(), openai.clone());
     let article = ArticleState::new(article_service.clone(), article_generation_queue.clone());
 
-    let data_sources_repository = Arc::new(DieselDataSourceRepository::new(pool.clone()));
-    let crawled_content = Arc::new(DieselCrawledContentRepository::new(pool.clone()));
     let fetch = Arc::new(HttpFetchExtract::new()?);
-    let data_sources = Arc::new(DataSourceService::new(
-        data_sources_repository.clone(),
-        crawled_content.clone(),
-    ));
-    let recommendations = Arc::new(RecommendationService::new(
-        data_sources_repository.clone(),
-        exa.clone(),
-    ));
-    let datasource = DataSourceState::new(data_sources.clone(), recommendations, accounts.clone());
 
     let image_service = Arc::new(ImageService::new(Arc::new(DieselImageRepository::new(
         pool.clone(),
@@ -200,24 +157,6 @@ pub async fn build(config: Config) -> anyhow::Result<Application> {
     );
     let image = ImageState::new(image_service, image_queue);
 
-    let topics = Arc::new(DieselInsightTopicRepository::new(pool.clone()));
-    let topic_matches = Arc::new(DieselContentTopicMatchRepository::new(pool.clone()));
-    let insight_service = Arc::new(InsightService::new(
-        Arc::new(DieselInsightRepository::new(pool.clone())),
-        topics.clone(),
-        Arc::new(DieselUserInsightStatusRepository::new(pool.clone())),
-        crawled_content.clone(),
-        topic_matches.clone(),
-        openai.clone(),
-    ));
-    let trackers = Arc::new(TrackerCatalog::new(
-        topics.clone(),
-        data_sources_repository.clone(),
-        insight_service.clone(),
-        data_sources.clone(),
-    ));
-    let insight =
-        InsightState::new(insight_service.clone(), accounts.clone()).with_trackers(trackers);
     let organizations = Arc::new(DieselOrganizationRepository::new(pool.clone()));
     let organization = OrganizationState::new(Arc::new(OrganizationService::new(
         organizations.clone(),
@@ -231,7 +170,6 @@ pub async fn build(config: Config) -> anyhow::Result<Application> {
         DieselPageRepository::new(pool.clone()),
     ))));
     let site_settings = Arc::new(DieselSiteSettingsRepository::new(pool.clone()));
-    let schedule_settings = site_settings.clone();
     let profile = ProfileState::new(Arc::new(
         ProfileService::new(
             site_settings.clone(),
@@ -250,9 +188,9 @@ pub async fn build(config: Config) -> anyhow::Result<Application> {
         Arc::new(DieselSourceRepository::new(pool.clone())),
         articles.clone(),
         openai.clone(),
-        fetch.clone(),
+        fetch,
     ));
-    let source = SourceState::new(source_service.clone());
+    let source = SourceState::new(source_service);
     let stats = StatsState::new(Arc::new(crate::core::stats::StatsService::new(
         crate::database::repository::stats::DieselStatsRepository::new(pool.clone()),
     )));
@@ -262,58 +200,6 @@ pub async fn build(config: Config) -> anyhow::Result<Application> {
             UploadLinkSigner::new(config.jwt_secret.expose_secret().as_bytes()),
             config.public_api_url.clone(),
         );
-    let taskrun = TaskRunState::new(task_runs.clone());
-
-    let clock = Arc::new(SystemClock);
-    let worker_status = Arc::new(StatusService::new(clock.clone()));
-    let worker_manager = WorkerManager::new(
-        worker_status.clone(),
-        Some(task_runs),
-        cancellation.child_token(),
-        ManagerConfig::default(),
-    )
-    .map_err(|error| anyhow::anyhow!("invalid worker manager configuration: {error}"))?;
-    worker_manager.register(Arc::new(CrawlWorker::new(
-        worker_status.clone(),
-        data_sources.clone(),
-        Some(Arc::new(ContentCrawler::new(
-            exa.clone(),
-            fetch,
-            data_sources_repository.clone(),
-            crawled_content.clone(),
-            openai.clone(),
-            insight_service.clone(),
-        ))),
-    )));
-    worker_manager.register(Arc::new(DiscoveryWorker::new(
-        worker_status.clone(),
-        data_sources,
-        Some(exa.clone()),
-    )));
-    let insight_generator = insight_text.is_configured().then(|| {
-        Arc::new(RuntimeInsightGenerator::new(
-            topics.clone(),
-            data_sources_repository.clone(),
-            crawled_content.clone(),
-            exa.clone(),
-            insight_text,
-            insight_service.clone(),
-            clock,
-        )) as Arc<dyn crate::core::worker::InsightGenerationPort>
-    });
-    worker_manager.register(Arc::new(
-        InsightWorker::new(worker_status.clone(), insight_generator)
-            .map_err(|error| anyhow::anyhow!("invalid insight worker: {error}"))?,
-    ));
-    worker_manager.register(Arc::new(PipelineWorker::new(
-        WorkerManager::downgrade(&worker_manager),
-        worker_status.clone(),
-    )));
-    worker_manager
-        .start()
-        .map_err(|error| anyhow::anyhow!("failed to start worker manager: {error}"))?;
-    let insight = insight.with_workers(worker_manager.clone());
-    let worker = WorkerState::new(worker_manager.clone(), worker_status.clone());
 
     let websocket_config = WebSocketConfig {
         shutdown_wait: BACKGROUND_SHUTDOWN_TIMEOUT.saturating_sub(Duration::from_secs(1)),
@@ -322,7 +208,7 @@ pub async fn build(config: Config) -> anyhow::Result<Application> {
     let (websocket_handle, websocket) = WebSocketSupervisor::new(
         websocket_config,
         article_generation_queue,
-        Arc::new(WorkerStatusAdapter::new(worker_status)),
+        Arc::new(EmptyWorkerStatusProvider),
     )
     .map_err(|error| anyhow::anyhow!("invalid WebSocket configuration: {error}"))?;
     let state = AppState::new(
@@ -332,9 +218,7 @@ pub async fn build(config: Config) -> anyhow::Result<Application> {
         AppDependencies {
             article,
             book,
-            datasource,
             image,
-            insight,
             organization,
             page,
             profile,
@@ -342,27 +226,10 @@ pub async fn build(config: Config) -> anyhow::Result<Application> {
             source,
             stats,
             storage,
-            taskrun,
-            worker,
         },
     );
 
-    let mut tasks = JoinSet::new();
-    let schedule_cancellation = cancellation.child_token();
-    let schedule_manager = worker_manager.clone();
-    let schedule_topics = topics.clone();
-    let schedule_sources = data_sources_repository.clone();
-    tasks.spawn(async move {
-        schedule_insight_checks(
-            schedule_cancellation,
-            schedule_manager,
-            schedule_topics,
-            schedule_sources,
-            schedule_settings,
-        )
-        .await;
-        Ok(())
-    });
+    let tasks = JoinSet::new();
 
     Ok(Application {
         address: SocketAddr::new(config.host, config.port),
@@ -373,7 +240,6 @@ pub async fn build(config: Config) -> anyhow::Result<Application> {
         agent_worker: Some(agent_worker),
         image_worker: Some(image_worker),
         enrichment_worker: Some(enrichment_worker),
-        worker_manager,
         websocket,
     })
 }
@@ -442,7 +308,6 @@ impl Application {
         .await;
 
         cancellation.cancel();
-        let worker_result = self.worker_manager.shutdown().await;
         let task_errors =
             drain_application_tasks(&mut self.tasks, BACKGROUND_SHUTDOWN_TIMEOUT).await;
         let article_result = self
@@ -456,13 +321,6 @@ impl Application {
         }
         if let Err(error) = article_result {
             errors.push(format!("article repository shutdown failed: {error}"));
-        }
-        if let Err(error) = worker_result {
-            errors.push(format!(
-                "worker manager shutdown failed: timed_out={}, failures={}",
-                error.timed_out,
-                error.task_failures.join(", ")
-            ));
         }
         errors.extend(task_errors);
         if errors.is_empty() {
@@ -502,68 +360,6 @@ async fn drain_application_tasks(
                 errors.push("application tasks did not stop after cancellation".to_owned());
             }
             errors
-        }
-    }
-}
-
-async fn schedule_insight_checks(
-    cancellation: CancellationToken,
-    manager: Arc<WorkerManager>,
-    topics: Arc<DieselInsightTopicRepository>,
-    sources: Arc<DieselDataSourceRepository>,
-    settings: Arc<DieselSiteSettingsRepository>,
-) {
-    let mut interval = tokio::time::interval(Duration::from_secs(60));
-    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    loop {
-        tokio::select! {
-            biased;
-            () = cancellation.cancelled() => return,
-            _ = interval.tick() => {}
-        }
-        if cancellation.is_cancelled() {
-            return;
-        }
-        if manager.is_worker_running("insight") || manager.is_worker_running("pipeline") {
-            continue;
-        }
-        let topics_due = match topics.find_due(1).await {
-            Ok(topics) => topics,
-            Err(error) => {
-                tracing::warn!(%error, "scheduled insight check could not list topics");
-                continue;
-            }
-        };
-        let sources_due = match sources.find_due_to_crawl(1).await {
-            Ok(sources) => sources,
-            Err(error) => {
-                tracing::warn!(%error, "scheduled insight check could not list sources");
-                continue;
-            }
-        };
-        if topics_due.is_empty() && sources_due.is_empty() {
-            continue;
-        }
-        let (user_id, organization_id) = match settings.get().await {
-            Ok(settings) => (settings.public_user_id, settings.public_organization_id),
-            Err(error) => {
-                tracing::warn!(%error, "scheduled insight check could not load the public author");
-                (None, None)
-            }
-        };
-        if let Err(error) = manager
-            .run_now(
-                "insight",
-                RunMetadata {
-                    user_id,
-                    organization_id,
-                    trigger_source: "schedule".to_owned(),
-                    ..RunMetadata::default()
-                },
-            )
-            .await
-        {
-            tracing::warn!(%error, "scheduled insight check did not start");
         }
     }
 }

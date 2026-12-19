@@ -35,11 +35,6 @@ export type AgentSearchStepResponse = {
     result_count: number;
 };
 
-export type AllWorkersStatusResponse = {
-    workers: Array<WorkerStatusResponse>;
-    is_running: boolean;
-};
-
 export type ArchiveFilesRequest = {
     keys: Array<string>;
     archived: boolean;
@@ -233,33 +228,6 @@ export type CountPointResponse = {
     readers: number;
 };
 
-export type CountResponse = {
-    count: number;
-};
-
-export type CrawlTriggeredResponse = {
-    success: boolean;
-    message: string;
-};
-
-export type CrawledContentResponse = {
-    id: string;
-    data_source_id?: string | null;
-    topic_id?: string | null;
-    url: string;
-    title?: string | null;
-    content: string;
-    summary?: string | null;
-    author?: string | null;
-    published_at?: string | null;
-    meta_data?: {
-        [key: string]: unknown;
-    } | null;
-    created_at: string;
-    data_source_name?: string | null;
-    data_source_url?: string | null;
-};
-
 export type CreateArticle = {
     title: string;
     content: string;
@@ -362,85 +330,6 @@ export type DashboardSummaryResponse = {
     views_site: number;
     views_analytics: number;
     readers: number;
-};
-
-export type DataSourceContentResponse = {
-    contents: Array<CrawledContentResponse>;
-    total: number;
-    page: number;
-    limit: number;
-};
-
-export type DataSourceCreateRequest = {
-    name: string;
-    url: string;
-    feed_url?: string | null;
-    source_type?: string;
-    crawl_frequency?: string;
-    is_enabled?: boolean | null;
-};
-
-export type DataSourceDiscoveryRecommendationRequest = {
-    limit?: number;
-};
-
-export type DataSourceRecommendationRequest = {
-    query: string;
-    limit?: number;
-};
-
-export type DataSourceRecommendationResponse = {
-    name: string;
-    url: string;
-    domain: string;
-    summary?: string;
-    reason?: string;
-    source_type: string;
-    score?: number;
-    favicon?: string;
-    sample_url?: string;
-    sample_title?: string;
-};
-
-export type DataSourceRecommendationsResponse = {
-    mode?: string;
-    query: string;
-    seed_count?: number;
-    recommendations: Array<DataSourceRecommendationResponse>;
-};
-
-export type DataSourceResponse = {
-    id: string;
-    organization_id?: string | null;
-    user_id?: string | null;
-    name: string;
-    url: string;
-    feed_url?: string | null;
-    source_type: string;
-    crawl_frequency: string;
-    is_enabled: boolean;
-    is_discovered: boolean;
-    discovered_from_id?: string | null;
-    last_crawled_at?: string | null;
-    next_crawl_at?: string | null;
-    crawl_status: string;
-    error_message?: string | null;
-    content_count: number;
-    subscriber_count: number;
-    meta_data?: {
-        [key: string]: unknown;
-    } | null;
-    created_at: string;
-    updated_at: string;
-};
-
-export type DataSourceUpdateRequest = {
-    name?: string | null;
-    url?: string | null;
-    feed_url?: string | null;
-    source_type?: string | null;
-    crawl_frequency?: string | null;
-    is_enabled?: boolean | null;
 };
 
 export type DateRangeFilterDto = 'today' | '7d' | '30d' | 'year';
@@ -694,76 +583,6 @@ export type IndexFilesResponse = {
     files: Array<FileDataResponse>;
 };
 
-export type InsightListResponse = {
-    insights: Array<InsightWithUserStatus>;
-    total: number;
-    page: number;
-    limit: number;
-};
-
-export type InsightResponse = {
-    id: string;
-    organization_id?: string | null;
-    topic_id?: string | null;
-    title: string;
-    summary: string;
-    content?: string | null;
-    key_points?: Array<string> | null;
-    source_content_ids: Array<string>;
-    generated_at: string;
-    period_start?: string | null;
-    period_end?: string | null;
-    is_read: boolean;
-    is_pinned: boolean;
-    is_used_in_article: boolean;
-    meta_data?: {
-        [key: string]: unknown;
-    } | null;
-    topic_name?: string | null;
-    topic_color?: string | null;
-    topic_icon?: string | null;
-};
-
-export type InsightTopicCreateRequest = {
-    name: string;
-    description?: string | null;
-    keywords?: Array<string> | null;
-    color?: string | null;
-    icon?: string | null;
-};
-
-export type InsightTopicResponse = {
-    id: string;
-    organization_id?: string | null;
-    name: string;
-    description?: string | null;
-    keywords?: Array<string> | null;
-    is_auto_generated: boolean;
-    content_count: number;
-    last_insight_at?: string | null;
-    color?: string | null;
-    icon?: string | null;
-    created_at: string;
-    updated_at: string;
-};
-
-export type InsightTopicUpdateRequest = {
-    name?: string | null;
-    description?: string | null;
-    keywords?: Array<string> | null;
-    color?: string | null;
-    icon?: string | null;
-};
-
-export type InsightWithSources = InsightResponse & {
-    source_contents: Array<CrawledContentResponse>;
-    topic?: null | InsightTopicResponse;
-};
-
-export type InsightWithUserStatus = InsightResponse & {
-    user_status?: null | UserInsightStatusResponse;
-};
-
 export type ListFilesResponse = {
     files: Array<FileDataResponse>;
     folders: Array<FolderDataResponse>;
@@ -999,11 +818,6 @@ export type ParsedQueryFiltersResponse = {
     archived?: boolean | null;
 };
 
-export type PinResponse = {
-    success: boolean;
-    is_pinned: boolean;
-};
-
 export type PlaceRankResponse = {
     place: string;
     latitude: number;
@@ -1177,16 +991,6 @@ export type RootResponse = {
     message: string;
 };
 
-export type RunWorkerResponse = {
-    started: boolean;
-    message: string;
-    task_run_id: string;
-};
-
-export type RunningWorkersResponse = {
-    workers: Array<string>;
-};
-
 export type ScrapeSourceRequest = {
     article_id: string;
     url: string;
@@ -1282,11 +1086,6 @@ export type SourcesResponse = {
     sources: Array<SourceResponse>;
 };
 
-export type StopWorkerResponse = {
-    stopped: boolean;
-    message: string;
-};
-
 export type StorageStatsResponse = {
     total_files: number;
     total_images: number;
@@ -1320,13 +1119,6 @@ export type SuccessResponseAccountResponse = {
          * changes in WorkOS and syncs on the next sign-in.
          */
         workosLinked: boolean;
-    };
-};
-
-export type SuccessResponseAllWorkersStatusResponse = {
-    data: {
-        workers: Array<WorkerStatusResponse>;
-        is_running: boolean;
     };
 };
 
@@ -1452,19 +1244,6 @@ export type SuccessResponseBookResponse = {
     };
 };
 
-export type SuccessResponseCountResponse = {
-    data: {
-        count: number;
-    };
-};
-
-export type SuccessResponseCrawlTriggeredResponse = {
-    data: {
-        success: boolean;
-        message: string;
-    };
-};
-
 export type SuccessResponseDashboardResponse = {
     data: {
         summary: DashboardSummaryResponse;
@@ -1476,51 +1255,6 @@ export type SuccessResponseDashboardResponse = {
         sources: Array<NamedCountResponse>;
         screens: Array<NamedCountResponse>;
         activity: Array<ActivityResponse>;
-    };
-};
-
-export type SuccessResponseDataSourceContentResponse = {
-    data: {
-        contents: Array<CrawledContentResponse>;
-        total: number;
-        page: number;
-        limit: number;
-    };
-};
-
-export type SuccessResponseDataSourceRecommendationsResponse = {
-    data: {
-        mode?: string;
-        query: string;
-        seed_count?: number;
-        recommendations: Array<DataSourceRecommendationResponse>;
-    };
-};
-
-export type SuccessResponseDataSourceResponse = {
-    data: {
-        id: string;
-        organization_id?: string | null;
-        user_id?: string | null;
-        name: string;
-        url: string;
-        feed_url?: string | null;
-        source_type: string;
-        crawl_frequency: string;
-        is_enabled: boolean;
-        is_discovered: boolean;
-        discovered_from_id?: string | null;
-        last_crawled_at?: string | null;
-        next_crawl_at?: string | null;
-        crawl_status: string;
-        error_message?: string | null;
-        content_count: number;
-        subscriber_count: number;
-        meta_data?: {
-            [key: string]: unknown;
-        } | null;
-        created_at: string;
-        updated_at: string;
     };
 };
 
@@ -1675,39 +1409,6 @@ export type SuccessResponseIndexFilesResponse = {
     };
 };
 
-export type SuccessResponseInsightListResponse = {
-    data: {
-        insights: Array<InsightWithUserStatus>;
-        total: number;
-        page: number;
-        limit: number;
-    };
-};
-
-export type SuccessResponseInsightTopicResponse = {
-    data: {
-        id: string;
-        organization_id?: string | null;
-        name: string;
-        description?: string | null;
-        keywords?: Array<string> | null;
-        is_auto_generated: boolean;
-        content_count: number;
-        last_insight_at?: string | null;
-        color?: string | null;
-        icon?: string | null;
-        created_at: string;
-        updated_at: string;
-    };
-};
-
-export type SuccessResponseInsightWithSources = {
-    data: InsightResponse & {
-        source_contents: Array<CrawledContentResponse>;
-        topic?: null | InsightTopicResponse;
-    };
-};
-
 export type SuccessResponseListFilesResponse = {
     data: {
         files: Array<FileDataResponse>;
@@ -1813,13 +1514,6 @@ export type SuccessResponseParseQueryResponse = {
     };
 };
 
-export type SuccessResponsePinResponse = {
-    data: {
-        success: boolean;
-        is_pinned: boolean;
-    };
-};
-
 export type SuccessResponsePopularStatsResponse = {
     data: {
         visitors: number;
@@ -1907,20 +1601,6 @@ export type SuccessResponseRecordVisitResponse = {
     };
 };
 
-export type SuccessResponseRunWorkerResponse = {
-    data: {
-        started: boolean;
-        message: string;
-        task_run_id: string;
-    };
-};
-
-export type SuccessResponseRunningWorkersResponse = {
-    data: {
-        workers: Array<string>;
-    };
-};
-
 export type SuccessResponseSearchFilesResponse = {
     data: {
         mode_used: SearchModeDto;
@@ -1978,13 +1658,6 @@ export type SuccessResponseSourcesResponse = {
     };
 };
 
-export type SuccessResponseStopWorkerResponse = {
-    data: {
-        stopped: boolean;
-        message: string;
-    };
-};
-
 export type SuccessResponseStorageStatsResponse = {
     data: {
         total_files: number;
@@ -2014,46 +1687,6 @@ export type SuccessResponseSyncStatsResponse = {
     data: {
         updated: number;
         missing: Array<string>;
-    };
-};
-
-export type SuccessResponseTaskRunDetailResponse = {
-    data: {
-        run: TaskRunResponse;
-        steps: Array<TaskRunStepResponse>;
-        events: Array<TaskRunEventResponse>;
-    };
-};
-
-export type SuccessResponseTaskRunEventsResponse = {
-    data: {
-        events: Array<TaskRunEventResponse>;
-    };
-};
-
-export type SuccessResponseTaskRunListResponse = {
-    data: {
-        runs: Array<TaskRunResponse>;
-    };
-};
-
-export type SuccessResponseTrackerCheckResponse = {
-    data: {
-        tracker: TrackerResponse;
-        started: boolean;
-    };
-};
-
-export type SuccessResponseTrackerResponse = {
-    data: {
-        id: string;
-        kind: string;
-        name: string;
-        target: string;
-        frequency: string;
-        enabled: boolean;
-        last_checked_at?: string | null;
-        next_check_at?: string | null;
     };
 };
 
@@ -2111,95 +1744,6 @@ export type SuccessResponseVecArticleViewCountResponse = {
     }>;
 };
 
-export type SuccessResponseVecCrawledContentResponse = {
-    data: Array<{
-        id: string;
-        data_source_id?: string | null;
-        topic_id?: string | null;
-        url: string;
-        title?: string | null;
-        content: string;
-        summary?: string | null;
-        author?: string | null;
-        published_at?: string | null;
-        meta_data?: {
-            [key: string]: unknown;
-        } | null;
-        created_at: string;
-        data_source_name?: string | null;
-        data_source_url?: string | null;
-    }>;
-};
-
-export type SuccessResponseVecDataSourceResponse = {
-    data: Array<{
-        id: string;
-        organization_id?: string | null;
-        user_id?: string | null;
-        name: string;
-        url: string;
-        feed_url?: string | null;
-        source_type: string;
-        crawl_frequency: string;
-        is_enabled: boolean;
-        is_discovered: boolean;
-        discovered_from_id?: string | null;
-        last_crawled_at?: string | null;
-        next_crawl_at?: string | null;
-        crawl_status: string;
-        error_message?: string | null;
-        content_count: number;
-        subscriber_count: number;
-        meta_data?: {
-            [key: string]: unknown;
-        } | null;
-        created_at: string;
-        updated_at: string;
-    }>;
-};
-
-export type SuccessResponseVecInsightResponse = {
-    data: Array<{
-        id: string;
-        organization_id?: string | null;
-        topic_id?: string | null;
-        title: string;
-        summary: string;
-        content?: string | null;
-        key_points?: Array<string> | null;
-        source_content_ids: Array<string>;
-        generated_at: string;
-        period_start?: string | null;
-        period_end?: string | null;
-        is_read: boolean;
-        is_pinned: boolean;
-        is_used_in_article: boolean;
-        meta_data?: {
-            [key: string]: unknown;
-        } | null;
-        topic_name?: string | null;
-        topic_color?: string | null;
-        topic_icon?: string | null;
-    }>;
-};
-
-export type SuccessResponseVecInsightTopicResponse = {
-    data: Array<{
-        id: string;
-        organization_id?: string | null;
-        name: string;
-        description?: string | null;
-        keywords?: Array<string> | null;
-        is_auto_generated: boolean;
-        content_count: number;
-        last_insight_at?: string | null;
-        color?: string | null;
-        icon?: string | null;
-        created_at: string;
-        updated_at: string;
-    }>;
-};
-
 export type SuccessResponseVecMcpTokenResponse = {
     data: Array<{
         id: string;
@@ -2232,19 +1776,6 @@ export type SuccessResponseVecOrganizationResponse = {
     }>;
 };
 
-export type SuccessResponseVecTrackerResponse = {
-    data: Array<{
-        id: string;
-        kind: string;
-        name: string;
-        target: string;
-        frequency: string;
-        enabled: boolean;
-        last_checked_at?: string | null;
-        next_check_at?: string | null;
-    }>;
-};
-
 export type SuccessResponseVisitorListResponse = {
     data: {
         visitors: Array<VisitorSummaryResponse>;
@@ -2258,21 +1789,6 @@ export type SuccessResponseVisitorProfileResponse = {
     data: {
         visitor: VisitorSummaryResponse;
         events: Array<VisitorEventResponse>;
-    };
-};
-
-export type SuccessResponseWorkerStatusResponse = {
-    data: {
-        name: string;
-        state: string;
-        task_run_id?: string | null;
-        progress: number;
-        message: string;
-        started_at?: string | null;
-        completed_at?: string | null;
-        error?: string;
-        items_total: number;
-        items_done: number;
     };
 };
 
@@ -2310,92 +1826,6 @@ export type TagData = {
     article_id: string;
     tag_id: number;
     name: string;
-};
-
-export type TaskRunDetailResponse = {
-    run: TaskRunResponse;
-    steps: Array<TaskRunStepResponse>;
-    events: Array<TaskRunEventResponse>;
-};
-
-export type TaskRunEventResponse = {
-    id: string;
-    event_type: string;
-    level: string;
-    message: string;
-    created_at: string;
-    step_key?: string | null;
-    meta_data?: {
-        [key: string]: unknown;
-    };
-};
-
-export type TaskRunEventsResponse = {
-    events: Array<TaskRunEventResponse>;
-};
-
-export type TaskRunListResponse = {
-    runs: Array<TaskRunResponse>;
-};
-
-export type TaskRunResponse = {
-    id: string;
-    kind: string;
-    task_name: string;
-    status: string;
-    trigger_source: string;
-    summary?: string | null;
-    error_summary?: string | null;
-    started_at?: string | null;
-    completed_at?: string | null;
-    duration_ms?: number | null;
-    output_summary?: {
-        [key: string]: unknown;
-    };
-    metrics?: {
-        [key: string]: unknown;
-    };
-    parent_run_id?: string | null;
-};
-
-export type TaskRunStepResponse = {
-    id: string;
-    step_key: string;
-    step_name: string;
-    status: string;
-    summary?: string | null;
-    error_summary?: string | null;
-    started_at?: string | null;
-    completed_at?: string | null;
-    metrics?: {
-        [key: string]: unknown;
-    };
-};
-
-export type TrackerCheckResponse = {
-    tracker: TrackerResponse;
-    started: boolean;
-};
-
-export type TrackerCreateRequest = {
-    target: string;
-    frequency: string;
-};
-
-export type TrackerResponse = {
-    id: string;
-    kind: string;
-    name: string;
-    target: string;
-    frequency: string;
-    enabled: boolean;
-    last_checked_at?: string | null;
-    next_check_at?: string | null;
-};
-
-export type TrackerUpdateRequest = {
-    frequency?: string | null;
-    enabled?: boolean | null;
 };
 
 export type UpdateAccountRequest = {
@@ -2524,14 +1954,6 @@ export type UpsertArticleSourcesRequest = {
     sources?: Array<UpsertArticleSource>;
 };
 
-export type UserInsightStatusResponse = {
-    insight_id: string;
-    is_read: boolean;
-    is_pinned: boolean;
-    is_used_in_article: boolean;
-    read_at?: string | null;
-};
-
 export type UserProfileResponse = {
     id: string;
     name: string;
@@ -2598,19 +2020,6 @@ export type VisitorSummaryResponse = {
     place?: string | null;
     visits: number;
     days: number;
-};
-
-export type WorkerStatusResponse = {
-    name: string;
-    state: string;
-    task_run_id?: string | null;
-    progress: number;
-    message: string;
-    started_at?: string | null;
-    completed_at?: string | null;
-    error?: string;
-    items_total: number;
-    items_done: number;
 };
 
 export type WorkosAuthorizeResponse = {
@@ -3559,217 +2968,6 @@ export type ListAllSourcesResponses = {
 
 export type ListAllSourcesResponse = ListAllSourcesResponses[keyof ListAllSourcesResponses];
 
-export type ListDataSourcesData = {
-    body?: never;
-    path?: never;
-    query?: {
-        page?: number;
-        limit?: number;
-    };
-    url: '/data-sources';
-};
-
-export type ListDataSourcesErrors = {
-    401: ErrorEnvelope;
-    500: ErrorEnvelope;
-};
-
-export type ListDataSourcesError = ListDataSourcesErrors[keyof ListDataSourcesErrors];
-
-export type ListDataSourcesResponses = {
-    200: SuccessResponseVecDataSourceResponse;
-};
-
-export type ListDataSourcesResponse = ListDataSourcesResponses[keyof ListDataSourcesResponses];
-
-export type CreateDataSourceData = {
-    body: DataSourceCreateRequest;
-    path?: never;
-    query?: never;
-    url: '/data-sources';
-};
-
-export type CreateDataSourceErrors = {
-    400: ErrorEnvelope;
-    401: ErrorEnvelope;
-    409: ErrorEnvelope;
-    500: ErrorEnvelope;
-};
-
-export type CreateDataSourceError = CreateDataSourceErrors[keyof CreateDataSourceErrors];
-
-export type CreateDataSourceResponses = {
-    201: SuccessResponseDataSourceResponse;
-};
-
-export type CreateDataSourceResponse = CreateDataSourceResponses[keyof CreateDataSourceResponses];
-
-export type RecommendDataSourcesData = {
-    body: DataSourceRecommendationRequest;
-    path?: never;
-    query?: never;
-    url: '/data-sources/recommendations';
-};
-
-export type RecommendDataSourcesErrors = {
-    400: ErrorEnvelope;
-    401: ErrorEnvelope;
-    502: ErrorEnvelope;
-};
-
-export type RecommendDataSourcesError = RecommendDataSourcesErrors[keyof RecommendDataSourcesErrors];
-
-export type RecommendDataSourcesResponses = {
-    200: SuccessResponseDataSourceRecommendationsResponse;
-};
-
-export type RecommendDataSourcesResponse = RecommendDataSourcesResponses[keyof RecommendDataSourcesResponses];
-
-export type DiscoverDataSourcesData = {
-    body?: null | DataSourceDiscoveryRecommendationRequest;
-    path?: never;
-    query?: never;
-    url: '/data-sources/recommendations/discovery';
-};
-
-export type DiscoverDataSourcesErrors = {
-    400: ErrorEnvelope;
-    401: ErrorEnvelope;
-    502: ErrorEnvelope;
-};
-
-export type DiscoverDataSourcesError = DiscoverDataSourcesErrors[keyof DiscoverDataSourcesErrors];
-
-export type DiscoverDataSourcesResponses = {
-    200: SuccessResponseDataSourceRecommendationsResponse;
-};
-
-export type DiscoverDataSourcesResponse = DiscoverDataSourcesResponses[keyof DiscoverDataSourcesResponses];
-
-export type DeleteDataSourceData = {
-    body?: never;
-    path: {
-        id: string;
-    };
-    query?: never;
-    url: '/data-sources/{id}';
-};
-
-export type DeleteDataSourceErrors = {
-    400: ErrorEnvelope;
-    401: ErrorEnvelope;
-    404: ErrorEnvelope;
-    500: ErrorEnvelope;
-};
-
-export type DeleteDataSourceError = DeleteDataSourceErrors[keyof DeleteDataSourceErrors];
-
-export type DeleteDataSourceResponses = {
-    200: SuccessResponseSuccessFlag;
-};
-
-export type DeleteDataSourceResponse = DeleteDataSourceResponses[keyof DeleteDataSourceResponses];
-
-export type GetDataSourceData = {
-    body?: never;
-    path: {
-        id: string;
-    };
-    query?: never;
-    url: '/data-sources/{id}';
-};
-
-export type GetDataSourceErrors = {
-    400: ErrorEnvelope;
-    401: ErrorEnvelope;
-    404: ErrorEnvelope;
-    500: ErrorEnvelope;
-};
-
-export type GetDataSourceError = GetDataSourceErrors[keyof GetDataSourceErrors];
-
-export type GetDataSourceResponses = {
-    200: SuccessResponseDataSourceResponse;
-};
-
-export type GetDataSourceResponse = GetDataSourceResponses[keyof GetDataSourceResponses];
-
-export type UpdateDataSourceData = {
-    body: DataSourceUpdateRequest;
-    path: {
-        id: string;
-    };
-    query?: never;
-    url: '/data-sources/{id}';
-};
-
-export type UpdateDataSourceErrors = {
-    400: ErrorEnvelope;
-    401: ErrorEnvelope;
-    404: ErrorEnvelope;
-    409: ErrorEnvelope;
-    500: ErrorEnvelope;
-};
-
-export type UpdateDataSourceError = UpdateDataSourceErrors[keyof UpdateDataSourceErrors];
-
-export type UpdateDataSourceResponses = {
-    200: SuccessResponseDataSourceResponse;
-};
-
-export type UpdateDataSourceResponse = UpdateDataSourceResponses[keyof UpdateDataSourceResponses];
-
-export type GetDataSourceContentData = {
-    body?: never;
-    path: {
-        id: string;
-    };
-    query?: {
-        page?: number;
-        limit?: number;
-    };
-    url: '/data-sources/{id}/content';
-};
-
-export type GetDataSourceContentErrors = {
-    400: ErrorEnvelope;
-    401: ErrorEnvelope;
-    404: ErrorEnvelope;
-    500: ErrorEnvelope;
-};
-
-export type GetDataSourceContentError = GetDataSourceContentErrors[keyof GetDataSourceContentErrors];
-
-export type GetDataSourceContentResponses = {
-    200: SuccessResponseDataSourceContentResponse;
-};
-
-export type GetDataSourceContentResponse = GetDataSourceContentResponses[keyof GetDataSourceContentResponses];
-
-export type TriggerDataSourceCrawlData = {
-    body?: never;
-    path: {
-        id: string;
-    };
-    query?: never;
-    url: '/data-sources/{id}/crawl';
-};
-
-export type TriggerDataSourceCrawlErrors = {
-    400: ErrorEnvelope;
-    401: ErrorEnvelope;
-    404: ErrorEnvelope;
-    500: ErrorEnvelope;
-};
-
-export type TriggerDataSourceCrawlError = TriggerDataSourceCrawlErrors[keyof TriggerDataSourceCrawlErrors];
-
-export type TriggerDataSourceCrawlResponses = {
-    200: SuccessResponseCrawlTriggeredResponse;
-};
-
-export type TriggerDataSourceCrawlResponse = TriggerDataSourceCrawlResponses[keyof TriggerDataSourceCrawlResponses];
-
 export type HealthCheckData = {
     body?: never;
     path?: never;
@@ -3849,452 +3047,6 @@ export type GetImageGenerationStatusResponses = {
 };
 
 export type GetImageGenerationStatusResponse = GetImageGenerationStatusResponses[keyof GetImageGenerationStatusResponses];
-
-export type ListInsightsData = {
-    body?: never;
-    path?: never;
-    query?: {
-        page?: number;
-        limit?: number;
-        topic_id?: string;
-    };
-    url: '/insights';
-};
-
-export type ListInsightsErrors = {
-    400: ErrorEnvelope;
-    401: ErrorEnvelope;
-    500: ErrorEnvelope;
-};
-
-export type ListInsightsError = ListInsightsErrors[keyof ListInsightsErrors];
-
-export type ListInsightsResponses = {
-    200: SuccessResponseInsightListResponse;
-};
-
-export type ListInsightsResponse = ListInsightsResponses[keyof ListInsightsResponses];
-
-export type GetRecentInsightContentData = {
-    body?: never;
-    path?: never;
-    query?: {
-        limit?: number;
-    };
-    url: '/insights/content/recent';
-};
-
-export type GetRecentInsightContentErrors = {
-    401: ErrorEnvelope;
-    500: ErrorEnvelope;
-};
-
-export type GetRecentInsightContentError = GetRecentInsightContentErrors[keyof GetRecentInsightContentErrors];
-
-export type GetRecentInsightContentResponses = {
-    200: SuccessResponseVecCrawledContentResponse;
-};
-
-export type GetRecentInsightContentResponse = GetRecentInsightContentResponses[keyof GetRecentInsightContentResponses];
-
-export type SearchInsightContentData = {
-    body?: never;
-    path?: never;
-    query?: {
-        q?: string;
-        limit?: number;
-    };
-    url: '/insights/content/search';
-};
-
-export type SearchInsightContentErrors = {
-    400: ErrorEnvelope;
-    401: ErrorEnvelope;
-    500: ErrorEnvelope;
-    502: ErrorEnvelope;
-};
-
-export type SearchInsightContentError = SearchInsightContentErrors[keyof SearchInsightContentErrors];
-
-export type SearchInsightContentResponses = {
-    200: SuccessResponseVecCrawledContentResponse;
-};
-
-export type SearchInsightContentResponse = SearchInsightContentResponses[keyof SearchInsightContentResponses];
-
-export type SearchInsightsData = {
-    body?: never;
-    path?: never;
-    query?: {
-        q?: string;
-        limit?: number;
-    };
-    url: '/insights/search';
-};
-
-export type SearchInsightsErrors = {
-    400: ErrorEnvelope;
-    401: ErrorEnvelope;
-    500: ErrorEnvelope;
-    502: ErrorEnvelope;
-};
-
-export type SearchInsightsError = SearchInsightsErrors[keyof SearchInsightsErrors];
-
-export type SearchInsightsResponses = {
-    200: SuccessResponseVecInsightResponse;
-};
-
-export type SearchInsightsResponse = SearchInsightsResponses[keyof SearchInsightsResponses];
-
-export type ListInsightTopicsData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/insights/topics';
-};
-
-export type ListInsightTopicsErrors = {
-    401: ErrorEnvelope;
-    500: ErrorEnvelope;
-};
-
-export type ListInsightTopicsError = ListInsightTopicsErrors[keyof ListInsightTopicsErrors];
-
-export type ListInsightTopicsResponses = {
-    200: SuccessResponseVecInsightTopicResponse;
-};
-
-export type ListInsightTopicsResponse = ListInsightTopicsResponses[keyof ListInsightTopicsResponses];
-
-export type CreateInsightTopicData = {
-    body: InsightTopicCreateRequest;
-    path?: never;
-    query?: never;
-    url: '/insights/topics';
-};
-
-export type CreateInsightTopicErrors = {
-    400: ErrorEnvelope;
-    401: ErrorEnvelope;
-    500: ErrorEnvelope;
-    502: ErrorEnvelope;
-};
-
-export type CreateInsightTopicError = CreateInsightTopicErrors[keyof CreateInsightTopicErrors];
-
-export type CreateInsightTopicResponses = {
-    201: SuccessResponseInsightTopicResponse;
-};
-
-export type CreateInsightTopicResponse = CreateInsightTopicResponses[keyof CreateInsightTopicResponses];
-
-export type DeleteInsightTopicData = {
-    body?: never;
-    path: {
-        id: string;
-    };
-    query?: never;
-    url: '/insights/topics/{id}';
-};
-
-export type DeleteInsightTopicErrors = {
-    400: ErrorEnvelope;
-    401: ErrorEnvelope;
-    404: ErrorEnvelope;
-    500: ErrorEnvelope;
-};
-
-export type DeleteInsightTopicError = DeleteInsightTopicErrors[keyof DeleteInsightTopicErrors];
-
-export type DeleteInsightTopicResponses = {
-    200: SuccessResponseSuccessFlag;
-};
-
-export type DeleteInsightTopicResponse = DeleteInsightTopicResponses[keyof DeleteInsightTopicResponses];
-
-export type GetInsightTopicData = {
-    body?: never;
-    path: {
-        id: string;
-    };
-    query?: never;
-    url: '/insights/topics/{id}';
-};
-
-export type GetInsightTopicErrors = {
-    400: ErrorEnvelope;
-    401: ErrorEnvelope;
-    404: ErrorEnvelope;
-    500: ErrorEnvelope;
-};
-
-export type GetInsightTopicError = GetInsightTopicErrors[keyof GetInsightTopicErrors];
-
-export type GetInsightTopicResponses = {
-    200: SuccessResponseInsightTopicResponse;
-};
-
-export type GetInsightTopicResponse = GetInsightTopicResponses[keyof GetInsightTopicResponses];
-
-export type UpdateInsightTopicData = {
-    body: InsightTopicUpdateRequest;
-    path: {
-        id: string;
-    };
-    query?: never;
-    url: '/insights/topics/{id}';
-};
-
-export type UpdateInsightTopicErrors = {
-    400: ErrorEnvelope;
-    401: ErrorEnvelope;
-    404: ErrorEnvelope;
-    500: ErrorEnvelope;
-    502: ErrorEnvelope;
-};
-
-export type UpdateInsightTopicError = UpdateInsightTopicErrors[keyof UpdateInsightTopicErrors];
-
-export type UpdateInsightTopicResponses = {
-    200: SuccessResponseInsightTopicResponse;
-};
-
-export type UpdateInsightTopicResponse = UpdateInsightTopicResponses[keyof UpdateInsightTopicResponses];
-
-export type ListTrackersData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/insights/trackers';
-};
-
-export type ListTrackersErrors = {
-    401: ErrorEnvelope;
-    500: ErrorEnvelope;
-};
-
-export type ListTrackersError = ListTrackersErrors[keyof ListTrackersErrors];
-
-export type ListTrackersResponses = {
-    200: SuccessResponseVecTrackerResponse;
-};
-
-export type ListTrackersResponse = ListTrackersResponses[keyof ListTrackersResponses];
-
-export type CreateTrackerData = {
-    body: TrackerCreateRequest;
-    path?: never;
-    query?: never;
-    url: '/insights/trackers';
-};
-
-export type CreateTrackerErrors = {
-    400: ErrorEnvelope;
-    401: ErrorEnvelope;
-    409: ErrorEnvelope;
-    500: ErrorEnvelope;
-    502: ErrorEnvelope;
-};
-
-export type CreateTrackerError = CreateTrackerErrors[keyof CreateTrackerErrors];
-
-export type CreateTrackerResponses = {
-    201: SuccessResponseTrackerResponse;
-};
-
-export type CreateTrackerResponse = CreateTrackerResponses[keyof CreateTrackerResponses];
-
-export type DeleteTrackerData = {
-    body?: never;
-    path: {
-        kind: string;
-        id: string;
-    };
-    query?: never;
-    url: '/insights/trackers/{kind}/{id}';
-};
-
-export type DeleteTrackerErrors = {
-    400: ErrorEnvelope;
-    401: ErrorEnvelope;
-    404: ErrorEnvelope;
-    500: ErrorEnvelope;
-};
-
-export type DeleteTrackerError = DeleteTrackerErrors[keyof DeleteTrackerErrors];
-
-export type DeleteTrackerResponses = {
-    200: SuccessResponseSuccessFlag;
-};
-
-export type DeleteTrackerResponse = DeleteTrackerResponses[keyof DeleteTrackerResponses];
-
-export type UpdateTrackerData = {
-    body: TrackerUpdateRequest;
-    path: {
-        kind: string;
-        id: string;
-    };
-    query?: never;
-    url: '/insights/trackers/{kind}/{id}';
-};
-
-export type UpdateTrackerErrors = {
-    400: ErrorEnvelope;
-    401: ErrorEnvelope;
-    404: ErrorEnvelope;
-    500: ErrorEnvelope;
-};
-
-export type UpdateTrackerError = UpdateTrackerErrors[keyof UpdateTrackerErrors];
-
-export type UpdateTrackerResponses = {
-    200: SuccessResponseTrackerResponse;
-};
-
-export type UpdateTrackerResponse = UpdateTrackerResponses[keyof UpdateTrackerResponses];
-
-export type CheckTrackerData = {
-    body?: never;
-    path: {
-        kind: string;
-        id: string;
-    };
-    query?: never;
-    url: '/insights/trackers/{kind}/{id}/check';
-};
-
-export type CheckTrackerErrors = {
-    400: ErrorEnvelope;
-    401: ErrorEnvelope;
-    404: ErrorEnvelope;
-    500: ErrorEnvelope;
-};
-
-export type CheckTrackerError = CheckTrackerErrors[keyof CheckTrackerErrors];
-
-export type CheckTrackerResponses = {
-    200: SuccessResponseTrackerCheckResponse;
-};
-
-export type CheckTrackerResponse = CheckTrackerResponses[keyof CheckTrackerResponses];
-
-export type GetUnreadInsightCountData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/insights/unread-count';
-};
-
-export type GetUnreadInsightCountErrors = {
-    401: ErrorEnvelope;
-    500: ErrorEnvelope;
-};
-
-export type GetUnreadInsightCountError = GetUnreadInsightCountErrors[keyof GetUnreadInsightCountErrors];
-
-export type GetUnreadInsightCountResponses = {
-    200: SuccessResponseCountResponse;
-};
-
-export type GetUnreadInsightCountResponse = GetUnreadInsightCountResponses[keyof GetUnreadInsightCountResponses];
-
-export type DeleteInsightData = {
-    body?: never;
-    path: {
-        id: string;
-    };
-    query?: never;
-    url: '/insights/{id}';
-};
-
-export type DeleteInsightErrors = {
-    400: ErrorEnvelope;
-    401: ErrorEnvelope;
-    404: ErrorEnvelope;
-    500: ErrorEnvelope;
-};
-
-export type DeleteInsightError = DeleteInsightErrors[keyof DeleteInsightErrors];
-
-export type DeleteInsightResponses = {
-    200: SuccessResponseSuccessFlag;
-};
-
-export type DeleteInsightResponse = DeleteInsightResponses[keyof DeleteInsightResponses];
-
-export type GetInsightData = {
-    body?: never;
-    path: {
-        id: string;
-    };
-    query?: never;
-    url: '/insights/{id}';
-};
-
-export type GetInsightErrors = {
-    400: ErrorEnvelope;
-    401: ErrorEnvelope;
-    404: ErrorEnvelope;
-    500: ErrorEnvelope;
-};
-
-export type GetInsightError = GetInsightErrors[keyof GetInsightErrors];
-
-export type GetInsightResponses = {
-    200: SuccessResponseInsightWithSources;
-};
-
-export type GetInsightResponse = GetInsightResponses[keyof GetInsightResponses];
-
-export type ToggleInsightPinnedData = {
-    body?: never;
-    path: {
-        id: string;
-    };
-    query?: never;
-    url: '/insights/{id}/pin';
-};
-
-export type ToggleInsightPinnedErrors = {
-    400: ErrorEnvelope;
-    401: ErrorEnvelope;
-    404: ErrorEnvelope;
-    500: ErrorEnvelope;
-};
-
-export type ToggleInsightPinnedError = ToggleInsightPinnedErrors[keyof ToggleInsightPinnedErrors];
-
-export type ToggleInsightPinnedResponses = {
-    200: SuccessResponsePinResponse;
-};
-
-export type ToggleInsightPinnedResponse = ToggleInsightPinnedResponses[keyof ToggleInsightPinnedResponses];
-
-export type MarkInsightReadData = {
-    body?: never;
-    path: {
-        id: string;
-    };
-    query?: never;
-    url: '/insights/{id}/read';
-};
-
-export type MarkInsightReadErrors = {
-    400: ErrorEnvelope;
-    401: ErrorEnvelope;
-    404: ErrorEnvelope;
-    500: ErrorEnvelope;
-};
-
-export type MarkInsightReadError = MarkInsightReadErrors[keyof MarkInsightReadErrors];
-
-export type MarkInsightReadResponses = {
-    200: SuccessResponseSuccessFlag;
-};
-
-export type MarkInsightReadResponse = MarkInsightReadResponses[keyof MarkInsightReadResponses];
 
 export type RecordVisitData = {
     body: RecordVisitRequest;
@@ -5626,79 +4378,6 @@ export type DeleteStorageFileResponses = {
 
 export type DeleteStorageFileResponse = DeleteStorageFileResponses[keyof DeleteStorageFileResponses];
 
-export type ListTaskRunsData = {
-    body?: never;
-    path?: never;
-    query?: {
-        task_name?: string;
-        status?: string;
-        kind?: string;
-        limit?: string;
-    };
-    url: '/task-runs';
-};
-
-export type ListTaskRunsErrors = {
-    401: ErrorEnvelope;
-    500: ErrorEnvelope;
-};
-
-export type ListTaskRunsError = ListTaskRunsErrors[keyof ListTaskRunsErrors];
-
-export type ListTaskRunsResponses = {
-    200: SuccessResponseTaskRunListResponse;
-};
-
-export type ListTaskRunsResponse = ListTaskRunsResponses[keyof ListTaskRunsResponses];
-
-export type GetTaskRunData = {
-    body?: never;
-    path: {
-        id: string;
-    };
-    query?: never;
-    url: '/task-runs/{id}';
-};
-
-export type GetTaskRunErrors = {
-    400: ErrorEnvelope;
-    401: ErrorEnvelope;
-    404: ErrorEnvelope;
-    500: ErrorEnvelope;
-};
-
-export type GetTaskRunError = GetTaskRunErrors[keyof GetTaskRunErrors];
-
-export type GetTaskRunResponses = {
-    200: SuccessResponseTaskRunDetailResponse;
-};
-
-export type GetTaskRunResponse = GetTaskRunResponses[keyof GetTaskRunResponses];
-
-export type ListTaskRunEventsData = {
-    body?: never;
-    path: {
-        id: string;
-    };
-    query?: never;
-    url: '/task-runs/{id}/events';
-};
-
-export type ListTaskRunEventsErrors = {
-    400: ErrorEnvelope;
-    401: ErrorEnvelope;
-    404: ErrorEnvelope;
-    500: ErrorEnvelope;
-};
-
-export type ListTaskRunEventsError = ListTaskRunEventsErrors[keyof ListTaskRunEventsErrors];
-
-export type ListTaskRunEventsResponses = {
-    200: SuccessResponseTaskRunEventsResponse;
-};
-
-export type ListTaskRunEventsResponse = ListTaskRunEventsResponses[keyof ListTaskRunEventsResponses];
-
 export type ConnectWebSocketData = {
     body?: never;
     path?: never;
@@ -5716,113 +4395,3 @@ export type ConnectWebSocketErrors = {
      */
     426: unknown;
 };
-
-export type GetRunningWorkersData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/workers/running';
-};
-
-export type GetRunningWorkersErrors = {
-    401: ErrorEnvelope;
-    500: ErrorEnvelope;
-};
-
-export type GetRunningWorkersError = GetRunningWorkersErrors[keyof GetRunningWorkersErrors];
-
-export type GetRunningWorkersResponses = {
-    200: SuccessResponseRunningWorkersResponse;
-};
-
-export type GetRunningWorkersResponse = GetRunningWorkersResponses[keyof GetRunningWorkersResponses];
-
-export type GetAllWorkerStatusData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/workers/status';
-};
-
-export type GetAllWorkerStatusErrors = {
-    401: ErrorEnvelope;
-    500: ErrorEnvelope;
-};
-
-export type GetAllWorkerStatusError = GetAllWorkerStatusErrors[keyof GetAllWorkerStatusErrors];
-
-export type GetAllWorkerStatusResponses = {
-    200: SuccessResponseAllWorkersStatusResponse;
-};
-
-export type GetAllWorkerStatusResponse = GetAllWorkerStatusResponses[keyof GetAllWorkerStatusResponses];
-
-export type RunWorkerData = {
-    body?: never;
-    path: {
-        name: string;
-    };
-    query?: never;
-    url: '/workers/{name}/run';
-};
-
-export type RunWorkerErrors = {
-    400: ErrorEnvelope;
-    401: ErrorEnvelope;
-    404: ErrorEnvelope;
-    500: ErrorEnvelope;
-};
-
-export type RunWorkerError = RunWorkerErrors[keyof RunWorkerErrors];
-
-export type RunWorkerResponses = {
-    200: SuccessResponseRunWorkerResponse;
-};
-
-export type RunWorkerResponse2 = RunWorkerResponses[keyof RunWorkerResponses];
-
-export type GetWorkerStatusData = {
-    body?: never;
-    path: {
-        name: string;
-    };
-    query?: never;
-    url: '/workers/{name}/status';
-};
-
-export type GetWorkerStatusErrors = {
-    401: ErrorEnvelope;
-    404: ErrorEnvelope;
-};
-
-export type GetWorkerStatusError = GetWorkerStatusErrors[keyof GetWorkerStatusErrors];
-
-export type GetWorkerStatusResponses = {
-    200: SuccessResponseWorkerStatusResponse;
-};
-
-export type GetWorkerStatusResponse = GetWorkerStatusResponses[keyof GetWorkerStatusResponses];
-
-export type StopWorkerData = {
-    body?: never;
-    path: {
-        name: string;
-    };
-    query?: never;
-    url: '/workers/{name}/stop';
-};
-
-export type StopWorkerErrors = {
-    400: ErrorEnvelope;
-    401: ErrorEnvelope;
-    404: ErrorEnvelope;
-    500: ErrorEnvelope;
-};
-
-export type StopWorkerError = StopWorkerErrors[keyof StopWorkerErrors];
-
-export type StopWorkerResponses = {
-    200: SuccessResponseStopWorkerResponse;
-};
-
-export type StopWorkerResponse2 = StopWorkerResponses[keyof StopWorkerResponses];

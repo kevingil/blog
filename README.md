@@ -2,7 +2,7 @@
 
 CMS for the blog at [kevingil.com](https://kevingil.com), and the MCP server an external agent uses to edit it.
 
-React serves the public site and the dashboard. Axum serves the API. PostgreSQL holds articles, pages, projects, and sources. Object storage holds uploads. The in-app copilot is gone. An agent connects to `/mcp` and edits through `search` and `execute`. Article generation, insights, OAuth, and the worker-status websocket stay in the API.
+React serves the public site and the dashboard. Axum serves the API. PostgreSQL holds articles, pages, projects, and sources. Object storage holds uploads. The in-app copilot and insights are gone. An agent connects to `/mcp` and edits through `search` and `execute`. Article generation and OAuth stay in the API.
 
 ## Run locally
 
@@ -46,7 +46,7 @@ The local harness is the Compose `test` profile: a separate `blog_test` database
 docker compose --profile test run --build --rm test
 ```
 
-`./scripts/test-rust.sh` is that matrix on the host. `make test-docker` is the Compose entry. Insight cases and the Go/Rust parity harness (`docker-compose.parity.yml`) are separate. Commands are in [AGENTS.md](AGENTS.md). [`scripts/mcp-demo.sh`](scripts/mcp-demo.sh) drives `/mcp` outside CI.
+`./scripts/test-rust.sh` is that matrix on the host. `make test-docker` is the Compose entry. The Go/Rust parity harness (`docker-compose.parity.yml`) is separate. Commands are in [AGENTS.md](AGENTS.md). [`scripts/mcp-demo.sh`](scripts/mcp-demo.sh) drives `/mcp` outside CI.
 
 ## Deploy
 

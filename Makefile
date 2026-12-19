@@ -13,9 +13,6 @@ build:
 test:
 	@./scripts/test-rust.sh blocking
 
-test-insights:
-	@./scripts/test-rust.sh insights
-
 test-database:
 	@cd backend && cargo test --locked --test auth_database --test article_repository --test websocket_network -- --test-threads=1
 
@@ -25,4 +22,4 @@ test-docker:
 run:
 	@cd backend && cargo run --locked --bin blog-backend
 
-.PHONY: all build run test test-insights test-database test-docker generate-client
+.PHONY: all build run test test-database test-docker generate-client

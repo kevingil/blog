@@ -6,9 +6,6 @@ use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    core::datasource::{
-        RecommendationSearchPort, SearchOptions, SearchResponse, SearchResult, SimilarOptions,
-    },
     core::ml::llm::{
         AnswerCitation, AnswerResponse, ResearchPort, WebSearchResponse, WebSearchResult,
     },
@@ -113,25 +110,6 @@ struct ExaSearchRequest<'a> {
     summary: bool,
 }
 
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct ExaSimilarRequest<'a> {
-    url: &'a str,
-    num_results: i32,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    include_domains: Vec<String>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    exclude_domains: Vec<String>,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    exclude_source_domain: bool,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    text: bool,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    highlights: bool,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    summary: bool,
-}
-
 #[derive(Debug, Deserialize)]
 struct ExaSearchResponse {
     #[serde(default)]
@@ -165,11 +143,7 @@ struct ExaSearchResult {
     #[serde(default)]
     summary: String,
     #[serde(default)]
-    image: String,
-    #[serde(default)]
     favicon: String,
-    #[serde(default)]
-    extras: serde_json::Map<String, serde_json::Value>,
 }
 
 #[derive(Debug, Serialize)]
@@ -226,99 +200,6 @@ struct ExaCitation {
     favicon: String,
     #[serde(default)]
     text: String,
-}
-
-impl From<ExaSearchResponse> for SearchResponse {
-    fn from(response: ExaSearchResponse) -> Self {
-        Self {
-            results: response
-                .results
-                .into_iter()
-                .map(|result| SearchResult {
-                    id: result.id,
-                    title: result.title,
-                    url: result.url,
-                    published_date: result.published_date,
-                    author: result.author,
-                    score: result.score,
-                    text: result.text,
-                    highlights: result.highlights,
-                    summary: result.summary,
-                    image: result.image,
-                    favicon: result.favicon,
-                    extras: result.extras,
-                })
-                .collect(),
-        }
-    }
-}
-
-#[async_trait]
-impl RecommendationSearchPort for ExaClient {
-    async fn search(
-        &self,
-        query: &str,
-        options: SearchOptions,
-    ) -> Result<SearchResponse, AppError> {
-        if query.is_empty() {
-            return Err(AppError::InvalidInput(
-                "search query cannot be empty".to_owned(),
-            ));
-        }
-        let response: ExaSearchResponse = self
-            .post("/search", &ExaSearchRequest {
-                query,
-                r#type: "auto",
-                num_results: if options.num_results == 0 {
-                    10
-                } else {
-                    options.num_results
-                },
-                include_domains: options.include_domains,
-                exclude_domains: options.exclude_domains,
-                start_crawl_date: &options.start_date,
-                end_crawl_date: &options.end_date,
-                start_published_date: &options.start_date,
-                end_published_date: &options.end_date,
-                use_autoprompt: options.use_autoprompt,
-                text: options.include_text,
-                highlights: options.include_highlights,
-                summary: options.include_summary,
-            })
-            .await?;
-        Ok(response.into())
-    }
-
-    async fn find_similar(
-        &self,
-        url: &str,
-        options: SimilarOptions,
-    ) -> Result<SearchResponse, AppError> {
-        if url.is_empty() {
-            return Err(AppError::InvalidInput("URL cannot be empty".to_owned()));
-        }
-        let response: ExaSearchResponse = self
-            .post("/findSimilar", &ExaSimilarRequest {
-                url,
-                num_results: if options.num_results == 0 {
-                    10
-                } else {
-                    options.num_results
-                },
-                include_domains: options.include_domains,
-                exclude_domains: options.exclude_domains,
-                exclude_source_domain: options.exclude_source_domain,
-                text: options.include_text,
-                highlights: options.include_highlights,
-                summary: options.include_summary,
-            })
-            .await?;
-        Ok(response.into())
-    }
-
-    fn is_configured(&self) -> bool {
-        ExaClient::is_configured(self)
-    }
 }
 
 #[async_trait]

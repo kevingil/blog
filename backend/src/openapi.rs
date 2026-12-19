@@ -12,9 +12,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .merge(api::auth::router())
         .merge(api::article::router())
         .merge(api::book::router())
-        .merge(api::datasource::router())
         .merge(api::image::router())
-        .merge(api::insight::router())
         .merge(api::organization::router())
         .merge(api::page::router())
         .merge(api::profile::router())
@@ -22,8 +20,6 @@ pub fn router() -> OpenApiRouter<AppState> {
         .merge(api::source::router())
         .merge(api::stats::router())
         .merge(api::storage::router())
-        .merge(api::taskrun::router())
-        .merge(api::worker::router())
         .merge(api::websocket::router())
 }
 

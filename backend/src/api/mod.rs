@@ -1,10 +1,8 @@
 pub mod article;
 pub mod auth;
 pub mod book;
-pub mod datasource;
 pub mod health;
 pub mod image;
-pub mod insight;
 pub mod mcp;
 pub mod middleware;
 pub mod organization;
@@ -17,6 +15,4 @@ pub mod source;
 pub mod stats;
 pub mod storage;
 pub mod tag;
-pub mod taskrun;
 pub mod websocket;
-pub mod worker;

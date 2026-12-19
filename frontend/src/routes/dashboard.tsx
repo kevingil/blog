@@ -13,6 +13,7 @@ import { AdminDashboardProvider } from "@/services/dashboard/dashboard"
 import { ensureSession } from "@/services/auth/auth"
 // Preload child routes so they are discovered in route tree
 import './dashboard/blog/index'
+import './dashboard/blog/sources'
 import './dashboard/blog/new'
 import './dashboard/blog/edit.$articleId'
 import './dashboard/pages/index'
@@ -21,12 +22,6 @@ import './dashboard/pages/edit.$pageId'
 import './dashboard/projects/index'
 import './dashboard/projects/new'
 import './dashboard/projects/edit.$projectId'
-import './dashboard/insights/index'
-import './dashboard/insights/topics'
-import './dashboard/insights/$insightId'
-import './dashboard/insights/sources'
-import './dashboard/tasks/index'
-import './dashboard/tasks/$taskRunId'
 import './dashboard/sources/index'
 import './dashboard/visitors'
 

@@ -1,13 +1,11 @@
 import * as React from "react"
 import {
   IconBook,
-  IconBulb,
   IconCamera,
   IconFileDescription,
   IconFileWord,
   IconFolder,
   IconHome,
-  IconLink,
   IconUsers,
   IconUpload,
 } from "@tabler/icons-react"
@@ -50,6 +48,10 @@ const navigationData = {
           url: "/dashboard/blog?status=published",
         },
         {
+          title: "Sources",
+          url: "/dashboard/blog/sources",
+        },
+        {
           title: "New Article",
           url: "/dashboard/blog/new",
         },
@@ -89,22 +91,6 @@ const navigationData = {
           url: "/dashboard/projects/new",
         },
       ],
-    },
-    {
-      title: "Insights",
-      url: "/dashboard/insights",
-      icon: IconBulb,
-      items: [
-        {
-          title: "All Insights",
-          url: "/dashboard/insights",
-        },
-      ],
-    },
-    {
-      title: "Sources",
-      url: "/dashboard/sources",
-      icon: IconLink,
     },
     {
       title: "Uploads",

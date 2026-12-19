@@ -30,7 +30,11 @@ export function NavMain({
               <SidebarMenuButton 
                 asChild
                 tooltip={item.title}
-                isActive={location.pathname === item.url}
+                isActive={
+                  location.pathname === item.url ||
+                  (item.url !== "/dashboard" &&
+                    location.pathname.startsWith(`${item.url}/`))
+                }
                 className="h-9 rounded-lg font-normal text-sidebar-foreground/90 [&_svg]:text-sidebar-foreground/70"
               >
                 <Link to={item.url}>
