@@ -45,11 +45,77 @@ async fn embeddings(State(state): State<FixtureState>, Json(request): Json<Value
         .and_then(Value::as_u64)
         .and_then(|value| usize::try_from(value).ok())
         .unwrap_or(1536);
+    let input = request
+        .get("input")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let vector = semantic_fixture_embedding(input, dimensions);
     Json(json!({
-        "data": [{"index": 0, "embedding": vec![0.125_f32; dimensions]}],
+        "data": [{"index": 0, "embedding": vector}],
         "model": request.get("model").cloned().unwrap_or(Value::String("fixture".to_owned())),
         "usage": {"prompt_tokens": 1, "total_tokens": 1}
     }))
+}
+
+fn semantic_fixture_embedding(text: &str, dimensions: usize) -> Vec<f32> {
+    if dimensions == 0 {
+        return Vec::new();
+    }
+    let mut vec = vec![0.0_f32; dimensions];
+    let lower = text.to_ascii_lowercase();
+    let tokens: Vec<&str> = lower
+        .split(|ch: char| !ch.is_alphanumeric())
+        .filter(|tok| tok.len() >= 2)
+        .collect();
+
+    const CONCEPTS: &[(&[&str], usize)] = &[
+        (&["sunset", "sunrise", "golden", "amber", "dusk", "horizon", "evening", "warm", "glow"], 1),
+        (&["ocean", "sea", "beach", "coast", "coastal", "waves", "cliff", "cliffs", "pacific", "water", "shore"], 2),
+        (&["mountain", "mountains", "alpine", "peak", "peaks", "snow", "ridge", "summit", "yosemite", "hiking", "trail"], 3),
+        (&["forest", "tree", "trees", "woods", "nature", "pine", "green", "outdoor", "landscape", "park"], 4),
+        (&["coffee", "espresso", "latte", "cafe", "desk", "workspace", "laptop", "setup", "minimalist", "studio", "office", "keyboard"], 5),
+        (&["city", "urban", "skyline", "architecture", "building", "street", "night", "neon", "downtown", "bridge"], 6),
+        (&["code", "coding", "terminal", "diagram", "architecture", "system", "software", "rust", "react", "screenshot", "ui", "dashboard"], 7),
+        (&["space", "galaxy", "nebula", "stars", "cosmos", "astronomy", "nightsky", "milky", "planet", "dark"], 8),
+        (&["food", "ramen", "dinner", "kitchen", "dish", "meal", "cooking", "plate", "restaurant"], 9),
+        (&["portrait", "person", "headshot", "team", "author", "avatar", "face", "profile"], 10),
+    ];
+
+    for token in &tokens {
+        let bucket = fnv1a(token.as_bytes()) % dimensions;
+        vec[bucket] += 1.0;
+        let stem = token.trim_end_matches('s');
+        if stem.len() >= 3 && stem != *token {
+            let stem_bucket = fnv1a(stem.as_bytes()) % dimensions;
+            vec[stem_bucket] += 0.6;
+        }
+        for (words, concept_id) in CONCEPTS {
+            if words.iter().any(|w| *w == *token || *w == stem) {
+                let base = (*concept_id * 17) % dimensions;
+                vec[base] += 2.2;
+                vec[(base + 1) % dimensions] += 1.5;
+            }
+        }
+    }
+
+    let norm = vec.iter().map(|v| v * v).sum::<f32>().sqrt();
+    if norm > 0.0 {
+        for v in &mut vec {
+            *v /= norm;
+        }
+    } else {
+        vec.fill(0.125_f32);
+    }
+    vec
+}
+
+fn fnv1a(bytes: &[u8]) -> usize {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for &b in bytes {
+        hash ^= u64::from(b);
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    hash as usize
 }
 
 async fn images(State(state): State<FixtureState>, Json(request): Json<Value>) -> Json<Value> {
@@ -175,6 +241,15 @@ struct FixtureCall {
 }
 
 fn fixture_response(request: &Value) -> FixtureDecision {
+    if has_image_input(request) {
+        return vision_fixture_response(request);
+    }
+    if is_query_parser_request(request) {
+        return query_parser_fixture_response(request);
+    }
+    if has_storage_search_tools(request) {
+        return storage_agent_fixture_response(request);
+    }
     if matches!(
         request.get("model").and_then(Value::as_str),
         Some("openai/gpt-oss-120b") | Some("gpt-6-luna")
@@ -252,6 +327,401 @@ fn chat_request_text(user_text: &str) -> &str {
         .next()
         .unwrap_or(user_text)
         .trim()
+}
+
+fn has_image_input(request: &Value) -> bool {
+    request
+        .get("input")
+        .and_then(Value::as_array)
+        .is_some_and(|items| {
+            items.iter().any(|item| {
+                item.get("content")
+                    .and_then(Value::as_array)
+                    .is_some_and(|parts| {
+                        parts.iter().any(|part| {
+                            part.get("type").and_then(Value::as_str) == Some("input_image")
+                        })
+                    })
+            })
+        })
+}
+
+fn is_query_parser_request(request: &Value) -> bool {
+    request
+        .get("instructions")
+        .and_then(Value::as_str)
+        .is_some_and(|text| text.contains("parse file search sentences into structured filters"))
+}
+
+fn query_parser_fixture_response(request: &Value) -> FixtureDecision {
+    let prompt = latest_user_text(request);
+    let known_folders: Vec<String> = prompt
+        .lines()
+        .find_map(|line| line.strip_prefix("Known folders:"))
+        .map(|rest| {
+            rest.split(',')
+                .map(|s| s.trim().to_ascii_lowercase())
+                .filter(|s| !s.is_empty() && s != "(none)")
+                .collect()
+        })
+        .unwrap_or_default();
+    let raw_query = prompt
+        .lines()
+        .find_map(|line| line.strip_prefix("Query:"))
+        .map(str::trim)
+        .unwrap_or(prompt.trim());
+    let lower = raw_query.to_ascii_lowercase();
+    let words: Vec<&str> = lower.split_whitespace().collect();
+
+    let mut used: Option<bool> = None;
+    let mut orientation: Option<&str> = None;
+    let mut folder: Option<String> = None;
+    let mut media_type: Option<&str> = None;
+    let mut date_range: Option<&str> = None;
+    let mut archived: Option<bool> = None;
+
+    let mut remaining = Vec::new();
+    let mut skip_next = false;
+    for (idx, &word) in words.iter().enumerate() {
+        if skip_next {
+            skip_next = false;
+            continue;
+        }
+        let clean = word.trim_matches(|c: char| !c.is_alphanumeric() && c != '-' && c != '_');
+        if clean.is_empty() {
+            continue;
+        }
+        if matches!(clean, "unused" | "orphaned" | "orphan" | "unreferenced") {
+            used = Some(false);
+            continue;
+        }
+        if clean == "not" && words.get(idx + 1).copied() == Some("used") {
+            used = Some(false);
+            skip_next = true;
+            continue;
+        }
+        if clean == "in" && words.get(idx + 1).copied() == Some("use") {
+            used = Some(true);
+            skip_next = true;
+            continue;
+        }
+        if clean == "used" {
+            used = Some(true);
+            continue;
+        }
+        if clean == "archived" {
+            archived = Some(true);
+            continue;
+        }
+        if matches!(clean, "wide" | "landscape" | "horizontal" | "banner") {
+            orientation = Some("landscape");
+            continue;
+        }
+        if matches!(clean, "portrait" | "vertical" | "tall") {
+            orientation = Some("portrait");
+            continue;
+        }
+        if clean == "square" {
+            orientation = Some("square");
+            continue;
+        }
+        if matches!(clean, "image" | "images" | "photo" | "photos" | "picture" | "pictures") {
+            media_type = Some("images");
+            continue;
+        }
+        if matches!(clean, "document" | "documents" | "pdf" | "pdfs") {
+            media_type = Some("documents");
+            continue;
+        }
+        if clean == "today" {
+            date_range = Some("today");
+            continue;
+        }
+        if clean == "week" {
+            date_range = Some("7d");
+            continue;
+        }
+        if clean == "month" {
+            date_range = Some("30d");
+            continue;
+        }
+        if folder.is_none() && known_folders.iter().any(|known| known == clean) {
+            folder = Some(clean.to_owned());
+            continue;
+        }
+        if matches!(clean, "of" | "the" | "a" | "an" | "in" | "from" | "with" | "for" | "files" | "file" | "last" | "this" | "show" | "me" | "find") {
+            continue;
+        }
+        remaining.push(clean);
+    }
+
+    FixtureDecision {
+        text: json!({
+            "filters": {
+                "used": used,
+                "orientation": orientation,
+                "folder": folder,
+                "media_type": media_type,
+                "date_range": date_range,
+                "min_size": Value::Null,
+                "max_size": Value::Null,
+                "archived": archived
+            },
+            "free_text": remaining.join(" ")
+        })
+        .to_string(),
+        calls: Vec::new(),
+    }
+}
+
+fn has_storage_search_tools(request: &Value) -> bool {
+    request
+        .get("tools")
+        .and_then(Value::as_array)
+        .is_some_and(|tools| {
+            tools.iter().any(|tool| {
+                tool.get("name").and_then(Value::as_str) == Some("semantic_search_images")
+            })
+        })
+        || request
+            .get("instructions")
+            .and_then(Value::as_str)
+            .is_some_and(|text| text.contains("agentic media library search assistant"))
+}
+
+fn vision_fixture_response(request: &Value) -> FixtureDecision {
+    let full_prompt = latest_user_text(request);
+    // Match only against the `(filename: ..., folder: ...)` header, not boilerplate prompt words like "search".
+    let prompt = full_prompt
+        .split(')')
+        .next()
+        .unwrap_or(&full_prompt)
+        .to_ascii_lowercase();
+    let (caption, description, tags): (&str, &str, &[&str]) = if prompt.contains("sunset")
+        || prompt.contains("coast")
+        || prompt.contains("beach")
+        || prompt.contains("ocean")
+    {
+        (
+            "Golden sunset over dramatic Pacific coastal cliffs",
+            "Warm amber and coral sunset light reflects across calm ocean waves below rugged coastal cliffs in a wide landscape composition.",
+            &["sunset", "ocean", "coast", "cliffs", "golden-hour", "landscape", "warm"],
+        )
+    } else if prompt.contains("mountain")
+        || prompt.contains("alpine")
+        || prompt.contains("snow")
+        || prompt.contains("yosemite")
+        || prompt.contains("peak")
+    {
+        (
+            "Snow-dusted alpine mountain ridge under crisp blue sky",
+            "Granite mountain peaks and snow-covered ridges rise above evergreen valleys with sharp daylight contrast and clear mountain air.",
+            &["mountain", "alpine", "snow", "peaks", "nature", "landscape", "outdoor"],
+        )
+    } else if prompt.contains("coffee")
+        || prompt.contains("desk")
+        || prompt.contains("workspace")
+        || prompt.contains("setup")
+        || prompt.contains("laptop")
+    {
+        (
+            "Minimalist developer desk with laptop and pour-over coffee",
+            "Clean wooden desk workspace featuring a sleek laptop, ceramic coffee mug, mechanical keyboard, and soft natural window light.",
+            &["workspace", "desk", "coffee", "laptop", "minimalist", "studio", "indoor"],
+        )
+    } else if prompt.contains("galaxy")
+        || prompt.contains("nebula")
+        || prompt.contains("space")
+        || prompt.contains("star")
+        || prompt.contains("cosmos")
+    {
+        (
+            "Deep space spiral galaxy glowing against dark cosmos",
+            "Luminous violet and cyan starlight swirls across a dark astronomical nebula field with fine star clusters ideal for dark hero backgrounds.",
+            &["space", "galaxy", "nebula", "stars", "dark", "cosmos", "hero"],
+        )
+    } else if prompt.contains("city")
+        || prompt.contains("night")
+        || prompt.contains("urban")
+        || prompt.contains("skyline")
+        || prompt.contains("tokyo")
+        || prompt.contains("street")
+    {
+        (
+            "Neon-lit city street skyline at twilight",
+            "Architectural night photography of glowing urban towers and wet street reflections in moody indigo and warm amber tones.",
+            &["city", "urban", "night", "architecture", "neon", "street", "dark"],
+        )
+    } else if prompt.contains("diagram")
+        || prompt.contains("arch")
+        || prompt.contains("code")
+        || prompt.contains("system")
+        || prompt.contains("chart")
+    {
+        (
+            "Clean software architecture diagram with service boxes",
+            "Structured technical illustration depicting API gateway, vector database, and object storage nodes connected with clear flow arrows.",
+            &["diagram", "architecture", "software", "technical", "vector", "system"],
+        )
+    } else if prompt.contains("ramen")
+        || prompt.contains("food")
+        || prompt.contains("kitchen")
+        || prompt.contains("espresso")
+    {
+        (
+            "Steaming artisan ramen bowl on dark wood counter",
+            "Close-up editorial food photography with rich broth, soft-boiled egg, scallions, and warm directional restaurant lighting.",
+            &["food", "ramen", "editorial", "warm", "close-up", "culinary"],
+        )
+    } else {
+        (
+            "Uploaded visual asset in media library",
+            "High-resolution visual asset cataloged for blog articles and project showcases with balanced lighting and clean framing.",
+            &["photo", "media", "blog", "visual", "asset"],
+        )
+    };
+    FixtureDecision {
+        text: json!({
+            "caption": caption,
+            "description": description,
+            "tags": tags,
+        })
+        .to_string(),
+        calls: Vec::new(),
+    }
+}
+
+fn storage_agent_fixture_response(request: &Value) -> FixtureDecision {
+    let user_text = latest_user_text(request);
+    let query = user_text
+        .lines()
+        .find_map(|line| line.strip_prefix("User query:"))
+        .map(str::trim)
+        .unwrap_or(user_text.trim());
+    let lower = query.to_ascii_lowercase();
+
+    if !tools_already_ran(request) {
+        let mut calls = vec![
+            FixtureCall {
+                id: "call_storage_overview",
+                name: "library_overview",
+                arguments: json!({"prefix": null}).to_string(),
+            },
+            FixtureCall {
+                id: "call_storage_semantic",
+                name: "semantic_search_images",
+                arguments: json!({
+                    "query": query,
+                    "prefix": null,
+                    "limit": 10
+                })
+                .to_string(),
+            },
+        ];
+        let wants_unused = lower.contains("unused") || lower.contains("delete") || lower.contains("orphan");
+        let orientation = if lower.contains("landscape") || lower.contains("wide") || lower.contains("hero") || lower.contains("cover") {
+            Some("landscape")
+        } else if lower.contains("portrait") || lower.contains("vertical") {
+            Some("portrait")
+        } else if lower.contains("square") {
+            Some("square")
+        } else {
+            None
+        };
+        if wants_unused || orientation.is_some() {
+            calls.push(FixtureCall {
+                id: "call_storage_filter",
+                name: "filter_files",
+                arguments: json!({
+                    "prefix": null,
+                    "tags": null,
+                    "orientation": orientation,
+                    "only_images": true,
+                    "unused_only": wants_unused,
+                    "min_width": null,
+                    "min_size": null,
+                    "max_size": null,
+                    "limit": 12
+                })
+                .to_string(),
+            });
+        }
+        return FixtureDecision {
+            text: String::new(),
+            calls,
+        };
+    }
+
+    // Read tool outputs from the conversation history and ground selections in real keys!
+    let mut hits: Vec<(String, String, f64, bool)> = Vec::new();
+    if let Some(items) = request.get("input").and_then(Value::as_array) {
+        for item in items {
+            if item.get("type").and_then(Value::as_str) != Some("function_call_output") {
+                continue;
+            }
+            let Some(raw) = item.get("output").and_then(Value::as_str) else {
+                continue;
+            };
+            let Ok(parsed) = serde_json::from_str::<Value>(raw) else {
+                continue;
+            };
+            if let Some(arr) = parsed.get("hits").and_then(Value::as_array) {
+                for hit in arr {
+                    let Some(key) = hit.get("key").and_then(Value::as_str) else {
+                        continue;
+                    };
+                    let score = hit.get("score").and_then(Value::as_f64).unwrap_or(0.5);
+                    let caption = hit
+                        .get("alt_text")
+                        .and_then(Value::as_str)
+                        .unwrap_or("Matches query criteria");
+                    let unused = hit.get("reference_count").and_then(Value::as_i64).unwrap_or(0) == 0;
+                    if !hits.iter().any(|(existing, _, _, _)| existing == key) {
+                        hits.push((key.to_owned(), caption.to_owned(), score, unused));
+                    }
+                }
+            }
+        }
+    }
+    let wants_unused = lower.contains("unused") || lower.contains("delete") || lower.contains("orphan");
+    if wants_unused {
+        hits.retain(|(_, _, _, unused)| *unused);
+    }
+    hits.sort_by(|a, b| b.2.total_cmp(&a.2));
+    hits.truncate(8);
+
+    let selections: Vec<Value> = hits
+        .iter()
+        .map(|(key, caption, score, unused)| {
+            let extra = if wants_unused && *unused {
+                " (unused, safe to delete)"
+            } else {
+                ""
+            };
+            json!({
+                "key": key,
+                "reason": format!("{caption}{extra} · {}% relevance", (score * 100.0).round() as i32)
+            })
+        })
+        .collect();
+
+    let answer = if selections.is_empty() {
+        format!("I inspected your media library and ran semantic search for \"{query}\", but found no matching files.")
+    } else {
+        format!(
+            "Found {} matching file{} for \"{query}\" by combining library overview, pgvector semantic similarity, and metadata checks.",
+            selections.len(),
+            if selections.len() == 1 { "" } else { "s" }
+        )
+    };
+    FixtureDecision {
+        text: json!({
+            "answer": answer,
+            "selections": selections
+        })
+        .to_string(),
+        calls: Vec::new(),
+    }
 }
 
 fn tools_already_ran(request: &Value) -> bool {

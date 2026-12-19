@@ -574,7 +574,7 @@ async fn upload_links_and_url_import_store_files_without_multipart_from_the_agen
         Method::POST,
         &format!("{path}x"),
         Some(&multipart),
-        body,
+        body.clone(),
         None,
     )
     .await?;
@@ -596,19 +596,74 @@ async fn upload_links_and_url_import_store_files_without_multipart_from_the_agen
         Method::POST,
         "/storage/import",
         Some("application/json"),
-        json!({"url": "https://images.example.test/cat.gif", "key": "blog/post/cat"}).to_string(),
+        json!({
+            "url": "https://images.example.test/cat.gif",
+            "key": "blog/post/cat",
+            "alt_text": "Playful tabby cat",
+            "description": "Animated tabby cat peering over a keyboard.",
+            "tags": ["Cat", "Desk", "GIF"]
+        })
+        .to_string(),
         Some(&fixture.bearer),
     )
     .await?;
     assert_eq!(status, StatusCode::OK, "{imported}");
     assert_eq!(imported["data"]["key"], "blog/post/cat.gif");
+    assert_eq!(imported["data"]["alt_text"], "Playful tabby cat");
+    assert_eq!(
+        imported["data"]["description"],
+        "Animated tabby cat peering over a keyboard."
+    );
+    assert_eq!(imported["data"]["tags"], json!(["cat", "desk", "gif"]));
+
+    // Upload link carrying prefilled metadata round-trips through curl-style multipart upload.
+    let (status, meta_link) = call(
+        fixture.router.clone(),
+        Method::POST,
+        "/storage/upload-links",
+        Some("application/json"),
+        json!({
+            "key": "blog/post/diagram.txt",
+            "alt_text": "System diagram",
+            "description": "Diagram showing API and database flow.",
+            "tags": ["diagram", "api"],
+            "classify": false
+        })
+        .to_string(),
+        Some(&fixture.bearer),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK, "{meta_link}");
+    let meta_path = meta_link["data"]["upload_url"]
+        .as_str()
+        .unwrap_or_default()
+        .strip_prefix("https://api.example.test")
+        .unwrap_or_default()
+        .to_owned();
+    let (status, meta_uploaded) = call(
+        fixture.router.clone(),
+        Method::POST,
+        &meta_path,
+        Some(&multipart),
+        body,
+        None,
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK, "{meta_uploaded}");
+    assert_eq!(meta_uploaded["data"]["alt_text"], "System diagram");
+    assert_eq!(
+        meta_uploaded["data"]["description"],
+        "Diagram showing API and database flow."
+    );
+    assert_eq!(meta_uploaded["data"]["tags"], json!(["diagram", "api"]));
 
     let (status, _) = call(
         fixture.router.clone(),
         Method::POST,
         "/storage/import",
         Some("application/json"),
-        json!({"url": "https://images.example.test/cat.gif", "key": "x.gif"}).to_string(),
+        json!({"url": "https://images.example.test/cat.gif", "key": "x.gif", "classify": true})
+            .to_string(),
         None,
     )
     .await?;
@@ -619,6 +674,7 @@ async fn upload_links_and_url_import_store_files_without_multipart_from_the_agen
         [
             StorageOperation::Put("blog/post/figure.txt".to_owned(), b"figure".to_vec()),
             StorageOperation::Put("blog/post/cat.gif".to_owned(), b"GIF89a-cat".to_vec()),
+            StorageOperation::Put("blog/post/diagram.txt".to_owned(), b"figure".to_vec()),
         ]
     );
     Ok(())

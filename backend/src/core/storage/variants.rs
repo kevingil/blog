@@ -68,29 +68,28 @@ pub fn process_image(bytes: &[u8], make_variants: bool) -> Option<ProcessedImage
     if width == 0 || height == 0 {
         return None;
     }
-    let blurhash = super::blurhash::blurhash_from_image(&image);
     let mut variants = Vec::new();
-    if make_variants {
-        // Resize from the largest rendition down so the preview never decodes
-        // the full original a second time.
-        let mut source: Option<DynamicImage> = None;
+    let smallest_image: DynamicImage = if make_variants {
+        // Drop the full-resolution original as soon as we produce the first
+        // downscaled rendition so large phone photos don't stay resident while
+        // encoding preview renditions and blurhash.
+        let mut current = image;
+        let mut from_original = true;
         for kind in VariantKind::ALL {
-            let base = source.as_ref().unwrap_or(&image);
             let needs_resize = width.max(height) > kind.max_edge();
             if !needs_resize && bytes.len() <= SMALL_ENOUGH_BYTES {
                 continue;
             }
-            let resized = if base.width().max(base.height()) > kind.max_edge() {
-                if source.is_none() {
+            let resized = if current.width().max(current.height()) > kind.max_edge() {
+                if from_original {
                     // First step from the full original: `thumbnail` averages
-                    // without the large float buffers a Lanczos pass needs,
-                    // which matters on the API's 256 MB machine.
-                    base.thumbnail(kind.max_edge(), kind.max_edge())
+                    // without the large float buffers a Lanczos pass needs.
+                    current.thumbnail(kind.max_edge(), kind.max_edge())
                 } else {
-                    base.resize(kind.max_edge(), kind.max_edge(), FilterType::Lanczos3)
+                    current.resize(kind.max_edge(), kind.max_edge(), FilterType::Lanczos3)
                 }
             } else {
-                base.clone()
+                current
             };
             if let Some(encoded) = encode(kind, &resized) {
                 // A re-encode that is not smaller than the original is useless.
@@ -98,9 +97,14 @@ pub fn process_image(bytes: &[u8], make_variants: bool) -> Option<ProcessedImage
                     variants.push(encoded);
                 }
             }
-            source = Some(resized);
+            current = resized;
+            from_original = false;
         }
-    }
+        current
+    } else {
+        image
+    };
+    let blurhash = super::blurhash::blurhash_from_image(&smallest_image);
     Some(ProcessedImage {
         blurhash,
         width: width_i,

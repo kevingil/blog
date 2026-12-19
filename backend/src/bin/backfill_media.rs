@@ -30,7 +30,7 @@ use blog_backend::{
     config::database_url_from_env,
     core::storage::{StorageService, UploadRepository, VARIANTS_PREFIX, is_rendition_key},
     database::{pool::create_pool, repository::upload::DieselUploadRepository},
-    integrations::s3::S3ObjectStore,
+    integrations::{openai::OpenAiClient, s3::S3ObjectStore},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -38,6 +38,7 @@ enum Pass {
     Inventory,
     Urls,
     Variants,
+    Enrich,
     All,
 }
 
@@ -76,6 +77,10 @@ struct Args {
     s3_access_key_secret: Option<String>,
     #[arg(long, env = "S3_BUCKET")]
     s3_bucket: Option<String>,
+    #[arg(long, env = "OPENAI_API_KEY", hide_env_values = true)]
+    openai_api_key: Option<String>,
+    #[arg(long, env = "OPENAI_BASE_URL", default_value = "https://api.openai.com/v1")]
+    openai_base_url: String,
 }
 
 /// Every column that can hold a public image URL, and whether it holds a bare
@@ -118,6 +123,9 @@ async fn main() -> anyhow::Result<()> {
     }
     if matches!(args.pass, Pass::Variants | Pass::All) {
         generate_variants(&database_url, &args).await?;
+    }
+    if matches!(args.pass, Pass::Enrich) {
+        enrich_existing(&database_url, &args).await?;
     }
     if !args.apply {
         println!("Dry run only. Re-run with --apply to write.");
@@ -434,6 +442,95 @@ async fn generate_variants(database_url: &SecretString, args: &Args) -> anyhow::
     let _ = signal.await;
     println!(
         "variants: {ok} processed, {failed} failed in {:.1}s",
+        started.elapsed().as_secs_f64()
+    );
+    Ok(())
+}
+
+async fn enrich_existing(database_url: &SecretString, args: &Args) -> anyhow::Result<()> {
+    let credentials = bucket_credentials(args, "enrich")?;
+    let api_key = args
+        .openai_api_key
+        .as_deref()
+        .filter(|value| !value.trim().is_empty())
+        .ok_or_else(|| anyhow::anyhow!("enrich pass needs OPENAI_API_KEY"))?;
+    let store = Arc::new(
+        S3ObjectStore::for_s3_compatible(
+            credentials.endpoint,
+            credentials.key_id,
+            credentials.secret,
+            credentials.bucket,
+        )
+        .await?,
+    );
+    let openai = Arc::new(OpenAiClient::with_base_url(api_key, &args.openai_base_url)?);
+    let pool = create_pool(database_url)?;
+    let uploads = Arc::new(DieselUploadRepository::new(pool));
+    let cancellation = CancellationToken::new();
+    let ctrl_c = cancellation.clone();
+    let signal = tokio::spawn(async move {
+        if tokio::signal::ctrl_c().await.is_ok() {
+            eprintln!("interrupted; finishing the current file");
+            ctrl_c.cancel();
+        }
+    });
+    let storage = StorageService::new(store, args.new_prefix.clone(), cancellation.clone())
+        .with_uploads(uploads.clone())
+        .with_vision_analyzer(openai.clone())
+        .with_embedding_provider(openai);
+
+    let rows = uploads.list_tree(&args.key_prefix).await?;
+    let mut todo = Vec::new();
+    for row in rows {
+        if row.file.s3_key.ends_with('/') || !is_image_key(&row.file.s3_key) {
+            continue;
+        }
+        if args.force || row.file.indexed_at.is_none() {
+            todo.push(row.file);
+        }
+    }
+    if args.limit > 0 {
+        todo.truncate(args.limit);
+    }
+    println!("enrich: {} image rows to describe & embed", todo.len());
+    if !args.apply {
+        for file in todo.iter().take(20) {
+            println!("  would enrich {}", file.s3_key);
+        }
+        if todo.len() > 20 {
+            println!("  … and {} more", todo.len() - 20);
+        }
+        signal.abort();
+        return Ok(());
+    }
+    let started = Instant::now();
+    let mut ok = 0usize;
+    let mut failed = 0usize;
+    for (index, file) in todo.iter().enumerate() {
+        if cancellation.is_cancelled() {
+            break;
+        }
+        match storage.enrich_upload_by_id(file.id).await {
+            Ok(updated) => {
+                ok += 1;
+                println!(
+                    "[{}/{}] {}: {:?}",
+                    index + 1,
+                    todo.len(),
+                    file.s3_key,
+                    updated.alt_text.as_deref().unwrap_or("")
+                );
+            }
+            Err(error) => {
+                failed += 1;
+                eprintln!("[{}/{}] {}: FAILED {error}", index + 1, todo.len(), file.s3_key);
+            }
+        }
+    }
+    signal.abort();
+    let _ = signal.await;
+    println!(
+        "enrich: {ok} enriched, {failed} failed in {:.1}s",
         started.elapsed().as_secs_f64()
     );
     Ok(())

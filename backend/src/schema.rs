@@ -556,6 +556,7 @@ diesel::table! {
 
 diesel::table! {
     use diesel::sql_types::*;
+    use pgvector::sql_types::*;
 
     upload_files (id) {
         id -> Uuid,
@@ -582,6 +583,17 @@ diesel::table! {
         preview_width -> Nullable<Int4>,
         preview_height -> Nullable<Int4>,
         variants_generated_at -> Nullable<Timestamptz>,
+        alt_text -> Nullable<Text>,
+        description -> Nullable<Text>,
+        tags -> Array<Text>,
+        indexed_at -> Nullable<Timestamptz>,
+        embedding -> Nullable<Vector>,
+        alt_text_edited -> Bool,
+        description_edited -> Bool,
+        tags_edited -> Bool,
+        enrichment_attempts -> Int4,
+        enrichment_failed_at -> Nullable<Timestamptz>,
+        archived_at -> Nullable<Timestamptz>,
     }
 }
 

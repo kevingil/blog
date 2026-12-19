@@ -40,9 +40,14 @@ Every article has a draft copy and a published copy.
 - `POST /blog/articles/{slug}/publish` copies the draft over the published copy and records a published version. If the draft title changed, the slug moves to match it at this point.
 - `GET /blog/articles/{slug}/versions` lists versions, and `POST /blog/articles/{slug}/revert/{versionId}` puts an old version back into the draft.
 
-`execute` only sends JSON, so it cannot post a file to `/storage/upload`. Two routes get images in, and both go through `StorageService::put_recorded`, so each upload gets its web and preview renditions and blurhash:
+`execute` only sends JSON, so it cannot post a file to `/storage/upload`. Two routes get images in, and both go through `StorageService::put_recorded_with_metadata`, so each upload gets its web and preview renditions and blurhash:
 
-- `POST /storage/import` with `{ url, key }` downloads a public http(s) image (8 MB at most, no private network targets). If `key` has no extension, one is added from the image type.
-- `POST /storage/upload-links` with `{ key }` returns `upload_url`, valid for 15 minutes. A shell on the agent's machine sends the file with `curl -F file=@figure.png "$upload_url"`, and no Authorization header is needed. The link is stateless: it is HMAC-signed with a key derived from `AUTH_SECRET` and names the key and the account that asked for it. It can be reused until it expires, and every use overwrites the same key.
+- `POST /storage/import` with `{ url, key, alt_text?, description?, tags?, classify? }` downloads a public http(s) image (8 MB at most, no private network targets). If `key` has no extension, one is added from the image type.
+- `POST /storage/upload-links` with `{ key, alt_text?, description?, tags?, classify? }` returns `upload_url`, valid for 15 minutes. A shell on the agent's machine sends the file with `curl -F file=@figure.png "$upload_url"`, and no Authorization header is needed. The link is stateless: it is HMAC-signed with a key derived from `AUTH_SECRET` and carries the key, account, and optional prefilled metadata / `classify` flag (which can also be supplied as multipart fields on the upload). It can be reused until it expires, and every use overwrites the same key.
+
+Metadata & classification contract for agents:
+
+- **Visual agents** (can inspect the image): prefill `alt_text` (short), `description` (1–2 sentences), and `tags` (3–6 lowercase tags). The server stores them immediately and queues an embedding-only background job without invoking its own vision classifier.
+- **Non-visual agents** (cannot inspect the image): pass `classify: true`. The server runs its own vision classifier asynchronously in the background to populate any missing slots and compute the search embedding.
 
 Both return the same body as `/storage/upload`. Put the returned `url` in the article markdown, or pass it as `image_url` (or the returned `id` as `image_upload_id`) in the update body to change the hero image.

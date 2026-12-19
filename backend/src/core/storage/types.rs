@@ -130,6 +130,16 @@ pub struct UploadFile {
     pub created_by: Option<Uuid>,
     pub web: Option<StoredVariant>,
     pub preview: Option<StoredVariant>,
+    pub alt_text: Option<String>,
+    pub description: Option<String>,
+    pub tags: Vec<String>,
+    pub indexed_at: Option<DateTime<Utc>>,
+    pub alt_text_edited: bool,
+    pub description_edited: bool,
+    pub tags_edited: bool,
+    pub enrichment_attempts: i32,
+    pub enrichment_failed_at: Option<DateTime<Utc>>,
+    pub archived_at: Option<DateTime<Utc>>,
 }
 
 impl UploadFile {
@@ -184,6 +194,7 @@ pub struct FileData {
     pub size_raw: i64,
     pub url: String,
     pub is_image: bool,
+    pub content_type: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub id: Option<Uuid>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -196,6 +207,18 @@ pub struct FileData {
     pub web_url: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub preview_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub alt_text: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub indexed_at: Option<DateTime<Utc>>,
+    pub enrichment_failed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub archived_at: Option<DateTime<Utc>>,
+    pub reference_count: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -232,6 +255,48 @@ pub struct FileIndex {
     pub meta_data: Option<Value>,
     pub created_at: Option<DateTime<Utc>>,
     pub updated_at: Option<DateTime<Utc>>,
+}
+
+/// Optional metadata and classification preference provided when uploading a file.
+///
+/// Visual MCP agents prefill `alt_text`, `description`, and `tags` when they can
+/// inspect the image so the server stores and embeds them without invoking its
+/// own vision classifier. Non-visual agents set `classify = true` so the server's
+/// background classifier populates missing slots asynchronously.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct UploadMetadataInput {
+    pub alt_text: Option<String>,
+    pub description: Option<String>,
+    pub tags: Vec<String>,
+    pub classify: bool,
+}
+
+impl UploadMetadataInput {
+    pub fn normalized(self) -> Self {
+        let alt_text = self
+            .alt_text
+            .map(|value| value.trim().to_owned())
+            .filter(|value| !value.is_empty());
+        let description = self
+            .description
+            .map(|value| value.trim().to_owned())
+            .filter(|value| !value.is_empty());
+        let tags = super::normalize_tags(self.tags);
+        Self {
+            alt_text,
+            description,
+            tags,
+            classify: self.classify,
+        }
+    }
+
+    pub fn has_any_metadata(&self) -> bool {
+        self.alt_text.is_some() || self.description.is_some() || !self.tags.is_empty()
+    }
+
+    pub fn has_all_metadata(&self) -> bool {
+        self.alt_text.is_some() && self.description.is_some() && !self.tags.is_empty()
+    }
 }
 
 #[cfg(test)]

@@ -5,14 +5,15 @@ use diesel::{
     TextExpressionMethods,
 };
 use diesel_async::RunQueryDsl;
+use pgvector::{Vector, VectorExpressionMethods};
 use std::collections::HashMap;
 use uuid::Uuid;
 
 use crate::{
     core::storage::{
-        ImageAsset, StoredVariant, UploadFile, UploadListing, UploadRepository, VARIANTS_PREFIX,
-        VariantKind, object_filename, parent_directory, public_url, unlinked_image_like_patterns,
-        urls_match_upload,
+        AiMetadataUpdate, FileUsageRef, ImageAsset, SemanticCandidate, StoredVariant, UploadFile,
+        UploadListing, UploadRepository, VARIANTS_PREFIX, VariantKind, object_filename,
+        parent_directory, public_url, unlinked_image_like_patterns, urls_match_upload,
     },
     database::{
         models::upload::{NewUploadFileRow, UploadFileRow},
@@ -76,6 +77,9 @@ impl UploadRepository for DieselUploadRepository {
                 preview_width: file.preview.as_ref().map(|v| v.width),
                 preview_height: file.preview.as_ref().map(|v| v.height),
                 variants_generated_at: generated_at,
+                alt_text: file.alt_text.clone(),
+                description: file.description.clone(),
+                tags: file.tags.clone(),
             })
             .on_conflict(upload_files::s3_key)
             .do_update()
@@ -103,6 +107,9 @@ impl UploadRepository for DieselUploadRepository {
                     upload_files::preview_width.eq(file.preview.as_ref().map(|v| v.width)),
                     upload_files::preview_height.eq(file.preview.as_ref().map(|v| v.height)),
                     upload_files::variants_generated_at.eq(generated_at),
+                    upload_files::alt_text.eq(&file.alt_text),
+                    upload_files::description.eq(&file.description),
+                    upload_files::tags.eq(&file.tags),
                 ),
             ))
             .returning(UploadFileRow::as_returning())
@@ -315,6 +322,281 @@ impl UploadRepository for DieselUploadRepository {
             .map(|row| row.is_some())
     }
 
+    async fn reference_counts(&self, ids: &[Uuid]) -> Result<HashMap<Uuid, i64>, AppError> {
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let mut connection = self.connection().await?;
+        let rows = diesel::sql_query(
+            "SELECT upload_id, COUNT(*)::bigint AS ref_count FROM ( \
+                SELECT draft_upload_file_id AS upload_id FROM article WHERE draft_upload_file_id = ANY($1) \
+                UNION ALL \
+                SELECT published_upload_file_id AS upload_id FROM article WHERE published_upload_file_id = ANY($1) \
+                UNION ALL \
+                SELECT upload_file_id AS upload_id FROM article_version WHERE upload_file_id = ANY($1) \
+                UNION ALL \
+                SELECT upload_file_id AS upload_id FROM page WHERE upload_file_id = ANY($1) \
+                UNION ALL \
+                SELECT upload_file_id AS upload_id FROM project WHERE upload_file_id = ANY($1) \
+                UNION ALL \
+                SELECT profile_upload_file_id AS upload_id FROM account WHERE profile_upload_file_id = ANY($1) \
+                UNION ALL \
+                SELECT logo_upload_file_id AS upload_id FROM organization WHERE logo_upload_file_id = ANY($1) \
+                UNION ALL \
+                SELECT upload_file_id AS upload_id FROM upload_file_refs WHERE upload_file_id = ANY($1) \
+             ) refs \
+             GROUP BY upload_id",
+        )
+        .bind::<diesel::sql_types::Array<diesel::sql_types::Uuid>, _>(ids)
+        .get_results::<ReferenceCountRow>(&mut connection)
+        .await
+        .map_err(AppError::database)?;
+        Ok(rows
+            .into_iter()
+            .map(|row| (row.upload_id, row.ref_count))
+            .collect())
+    }
+
+    async fn update_ai_metadata(
+        &self,
+        id: Uuid,
+        update: AiMetadataUpdate,
+    ) -> Result<Option<UploadFile>, AppError> {
+        let mut connection = self.connection().await?;
+        let existing = upload_files::table
+            .find(id)
+            .select(UploadFileRow::as_select())
+            .first::<UploadFileRow>(&mut connection)
+            .await
+            .optional()
+            .map_err(AppError::database)?;
+        let Some(existing) = existing else {
+            return Ok(None);
+        };
+        let embedding = update.embedding.map(Vector::from).or(existing.embedding);
+        let alt_text_edited = update.alt_text_edited.unwrap_or(existing.alt_text_edited);
+        let description_edited = update
+            .description_edited
+            .unwrap_or(existing.description_edited);
+        let tags_edited = update.tags_edited.unwrap_or(existing.tags_edited);
+        let failed_at = if update.clear_failure {
+            None
+        } else {
+            existing.enrichment_failed_at
+        };
+        let attempts = if update.clear_failure {
+            0
+        } else {
+            existing.enrichment_attempts
+        };
+        diesel::update(upload_files::table.find(id))
+            .set((
+                upload_files::alt_text.eq(update.caption),
+                upload_files::description.eq(update.description),
+                upload_files::tags.eq(update.tags),
+                upload_files::embedding.eq(embedding),
+                upload_files::indexed_at.eq(update.indexed_at),
+                upload_files::alt_text_edited.eq(alt_text_edited),
+                upload_files::description_edited.eq(description_edited),
+                upload_files::tags_edited.eq(tags_edited),
+                upload_files::enrichment_attempts.eq(attempts),
+                upload_files::enrichment_failed_at.eq(failed_at),
+                upload_files::updated_at.eq(Utc::now()),
+            ))
+            .returning(UploadFileRow::as_returning())
+            .get_result::<UploadFileRow>(&mut connection)
+            .await
+            .optional()
+            .map_err(AppError::database)
+            .map(|row| row.map(Into::into))
+    }
+
+    async fn list_references(&self, id: Uuid) -> Result<Vec<FileUsageRef>, AppError> {
+        let mut connection = self.connection().await?;
+        let rows = diesel::sql_query(
+            "SELECT DISTINCT kind, ref_id, title, path FROM ( \
+                SELECT 'article'::text AS kind, id AS ref_id, \
+                       COALESCE(NULLIF(published_title, ''), NULLIF(draft_title, ''), slug, 'Untitled article') AS title, \
+                       '/dashboard/blog/edit/' || id::text AS path \
+                FROM article \
+                WHERE draft_upload_file_id = $1 OR published_upload_file_id = $1 \
+                UNION ALL \
+                SELECT 'article'::text AS kind, a.id AS ref_id, \
+                       COALESCE(NULLIF(a.published_title, ''), NULLIF(a.draft_title, ''), a.slug, 'Untitled article') AS title, \
+                       '/dashboard/blog/edit/' || a.id::text AS path \
+                FROM upload_file_refs r \
+                JOIN article a ON a.id = r.owner_id \
+                WHERE r.upload_file_id = $1 AND r.owner_kind = 'article' \
+                UNION ALL \
+                SELECT 'page'::text AS kind, id AS ref_id, \
+                       COALESCE(NULLIF(title, ''), slug, 'Untitled page') AS title, \
+                       '/dashboard/pages/edit/' || id::text AS path \
+                FROM page \
+                WHERE upload_file_id = $1 \
+                UNION ALL \
+                SELECT 'page'::text AS kind, p.id AS ref_id, \
+                       COALESCE(NULLIF(p.title, ''), p.slug, 'Untitled page') AS title, \
+                       '/dashboard/pages/edit/' || p.id::text AS path \
+                FROM upload_file_refs r \
+                JOIN page p ON p.id = r.owner_id \
+                WHERE r.upload_file_id = $1 AND r.owner_kind = 'page' \
+                UNION ALL \
+                SELECT 'project'::text AS kind, id AS ref_id, \
+                       COALESCE(NULLIF(title, ''), 'Untitled project') AS title, \
+                       '/dashboard/projects/edit/' || id::text AS path \
+                FROM project \
+                WHERE upload_file_id = $1 \
+                UNION ALL \
+                SELECT 'project'::text AS kind, pr.id AS ref_id, \
+                       COALESCE(NULLIF(pr.title, ''), 'Untitled project') AS title, \
+                       '/dashboard/projects/edit/' || pr.id::text AS path \
+                FROM upload_file_refs r \
+                JOIN project pr ON pr.id = r.owner_id \
+                WHERE r.upload_file_id = $1 AND r.owner_kind = 'project' \
+                UNION ALL \
+                SELECT 'profile'::text AS kind, id AS ref_id, \
+                       COALESCE(NULLIF(name, ''), email, 'Author profile') AS title, \
+                       '/dashboard/profile'::text AS path \
+                FROM account \
+                WHERE profile_upload_file_id = $1 \
+                UNION ALL \
+                SELECT 'organization'::text AS kind, id AS ref_id, \
+                       COALESCE(NULLIF(name, ''), 'Organization') AS title, \
+                       '/dashboard/settings'::text AS path \
+                FROM organization \
+                WHERE logo_upload_file_id = $1 \
+            ) refs \
+            ORDER BY kind, title",
+        )
+        .bind::<diesel::sql_types::Uuid, _>(id)
+        .get_results::<UsageRefRow>(&mut connection)
+        .await
+        .map_err(AppError::database)?;
+        Ok(rows
+            .into_iter()
+            .map(|row| FileUsageRef {
+                kind: row.kind,
+                id: row.ref_id,
+                title: row.title,
+                path: row.path,
+            })
+            .collect())
+    }
+
+    async fn find_similar(
+        &self,
+        id: Uuid,
+        limit: usize,
+    ) -> Result<Vec<UploadListing>, AppError> {
+        if limit == 0 {
+            return Ok(Vec::new());
+        }
+        let mut connection = self.connection().await?;
+        let target = upload_files::table
+            .find(id)
+            .select(UploadFileRow::as_select())
+            .first::<UploadFileRow>(&mut connection)
+            .await
+            .optional()
+            .map_err(AppError::database)?;
+        let Some(target) = target else {
+            return Ok(Vec::new());
+        };
+        let Some(embedding) = target.embedding else {
+            return Ok(Vec::new());
+        };
+        let rows = upload_files::table
+            .filter(upload_files::id.ne(id))
+            .filter(upload_files::s3_key.not_like(format!("{VARIANTS_PREFIX}%")))
+            .filter(upload_files::archived_at.is_null())
+            .filter(upload_files::embedding.is_not_null())
+            .order(upload_files::embedding.cosine_distance(embedding))
+            .limit(i64::try_from(limit).unwrap_or(6))
+            .select(UploadFileRow::as_select())
+            .load::<UploadFileRow>(&mut connection)
+            .await
+            .map_err(AppError::database)?;
+        Ok(rows.into_iter().map(listing_from).collect())
+    }
+
+    async fn set_archived(
+        &self,
+        keys: &[String],
+        archived: bool,
+    ) -> Result<Vec<String>, AppError> {
+        if keys.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut connection = self.connection().await?;
+        let now = Utc::now();
+        let archived_at = archived.then_some(now);
+        diesel::update(upload_files::table.filter(upload_files::s3_key.eq_any(keys)))
+            .set((
+                upload_files::archived_at.eq(archived_at),
+                upload_files::updated_at.eq(now),
+            ))
+            .returning(upload_files::s3_key)
+            .get_results::<String>(&mut connection)
+            .await
+            .map_err(AppError::database)
+    }
+
+    async fn record_enrichment_failure(&self, id: Uuid, attempts: i32) -> Result<(), AppError> {
+        let mut connection = self.connection().await?;
+        diesel::update(upload_files::table.find(id))
+            .set((
+                upload_files::enrichment_attempts.eq(attempts),
+                upload_files::enrichment_failed_at.eq(Some(Utc::now())),
+                upload_files::updated_at.eq(Utc::now()),
+            ))
+            .execute(&mut connection)
+            .await
+            .map(|_| ())
+            .map_err(AppError::database)
+    }
+
+    async fn search_by_embedding(
+        &self,
+        directory: &str,
+        embedding: &[f32],
+        limit: usize,
+    ) -> Result<Vec<SemanticCandidate>, AppError> {
+        if embedding.is_empty() || limit == 0 {
+            return Ok(Vec::new());
+        }
+        let directory = directory.trim().trim_matches('/');
+        let mut connection = self.connection().await?;
+        let vector = Vector::from(embedding.to_vec());
+        let mut query = upload_files::table
+            .filter(upload_files::s3_key.not_like(format!("{VARIANTS_PREFIX}%")))
+            .filter(upload_files::embedding.is_not_null())
+            .into_boxed();
+        if !directory.is_empty() {
+            query = query.filter(
+                upload_files::directory_path
+                    .eq(directory)
+                    .or(upload_files::directory_path.like(like_child_pattern(directory))),
+            );
+        }
+        let rows = query
+            .order(upload_files::embedding.cosine_distance(vector.clone()))
+            .limit(i64::try_from(limit).unwrap_or(i64::MAX))
+            .select((
+                UploadFileRow::as_select(),
+                upload_files::embedding.cosine_distance(vector),
+            ))
+            .load::<(UploadFileRow, Option<f64>)>(&mut connection)
+            .await
+            .map_err(AppError::database)?;
+        Ok(rows
+            .into_iter()
+            .map(|(row, distance)| SemanticCandidate {
+                listing: listing_from(row),
+                similarity: (1.0 - distance.unwrap_or(1.0)).clamp(0.0, 1.0) as f32,
+            })
+            .collect())
+    }
+
     async fn rename_prefix(
         &self,
         old_prefix: &str,
@@ -483,6 +765,26 @@ impl UploadRepository for DieselUploadRepository {
 }
 
 #[derive(Debug, diesel::QueryableByName)]
+struct ReferenceCountRow {
+    #[diesel(sql_type = diesel::sql_types::Uuid)]
+    upload_id: Uuid,
+    #[diesel(sql_type = diesel::sql_types::BigInt)]
+    ref_count: i64,
+}
+
+#[derive(Debug, diesel::QueryableByName)]
+struct UsageRefRow {
+    #[diesel(sql_type = diesel::sql_types::Text)]
+    kind: String,
+    #[diesel(sql_type = diesel::sql_types::Uuid)]
+    ref_id: Uuid,
+    #[diesel(sql_type = diesel::sql_types::Text)]
+    title: String,
+    #[diesel(sql_type = diesel::sql_types::Text)]
+    path: String,
+}
+
+#[derive(Debug, diesel::QueryableByName)]
 struct UnlinkedImageRow {
     #[diesel(sql_type = diesel::sql_types::Uuid)]
     id: Uuid,
@@ -560,6 +862,16 @@ impl From<UploadFileRow> for UploadFile {
                 row.preview_width,
                 row.preview_height,
             ),
+            alt_text: row.alt_text,
+            description: row.description,
+            tags: row.tags,
+            indexed_at: row.indexed_at,
+            alt_text_edited: row.alt_text_edited,
+            description_edited: row.description_edited,
+            tags_edited: row.tags_edited,
+            enrichment_attempts: row.enrichment_attempts,
+            enrichment_failed_at: row.enrichment_failed_at,
+            archived_at: row.archived_at,
         }
     }
 }

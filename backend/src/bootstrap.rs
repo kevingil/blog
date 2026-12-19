@@ -43,9 +43,7 @@ use crate::{
         profile::{ProfileService, SiteSettingsRepository},
         project::ProjectService,
         source::SourceService,
-        storage::StorageService,
-        storage::UploadLinkSigner,
-        storage::UploadRepository,
+        storage::{EnrichmentQueue, EnrichmentWorker, StorageService, UploadLinkSigner, UploadRepository},
         taskrun::TaskRunService,
         worker::{
             ContentCrawler, CrawlWorker, DiscoveryWorker, InsightWorker, ManagerConfig,
@@ -87,6 +85,7 @@ pub struct Application {
     articles: Arc<DieselArticleRepository>,
     agent_worker: Option<AgentQueueWorker>,
     image_worker: Option<ImageQueueWorker>,
+    enrichment_worker: Option<EnrichmentWorker>,
     worker_manager: Arc<WorkerManager>,
     websocket: WebSocketSupervisor,
 }
@@ -145,14 +144,21 @@ pub async fn build(config: Config) -> anyhow::Result<Application> {
         cancellation.child_token(),
     ));
     let uploads: Arc<dyn UploadRepository> = Arc::new(DieselUploadRepository::new(pool.clone()));
+    let (enrichment_queue, enrichment_rx) = EnrichmentQueue::channel();
     let storage_service = Arc::new(
         StorageService::new(
             object_store.clone(),
             config.s3_url_prefix.clone(),
             cancellation.child_token(),
         )
-        .with_uploads(uploads.clone()),
+        .with_uploads(uploads.clone())
+        .with_vision_analyzer(openai.clone())
+        .with_embedding_provider(openai.clone())
+        .with_agentic_search_planner(openai.clone())
+        .with_query_parser(openai.clone())
+        .with_enrichment_queue(enrichment_queue),
     );
+    let enrichment_worker = EnrichmentWorker::new(enrichment_rx, storage_service.clone());
     let article_service = Arc::new(
         ArticleService::new(articles.clone(), accounts.clone(), tags.clone())
             .with_embedding_provider(openai.clone())
@@ -358,6 +364,7 @@ pub async fn build(config: Config) -> anyhow::Result<Application> {
         articles,
         agent_worker: Some(agent_worker),
         image_worker: Some(image_worker),
+        enrichment_worker: Some(enrichment_worker),
         worker_manager,
         websocket,
     })
@@ -388,6 +395,13 @@ impl Application {
         let image_cancellation = cancellation.child_token();
         self.tasks
             .spawn(async move { image_worker.run(image_cancellation).await });
+        let enrichment_worker = self
+            .enrichment_worker
+            .take()
+            .ok_or_else(|| anyhow::anyhow!("file enrichment worker missing"))?;
+        let enrichment_cancellation = cancellation.child_token();
+        self.tasks
+            .spawn(async move { enrichment_worker.run(enrichment_cancellation).await });
         let websocket_cancellation = cancellation.child_token();
         let websocket_failure_cancellation = cancellation.clone();
         let websocket = self.websocket;

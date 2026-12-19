@@ -7096,6 +7096,138 @@
         ]
       }
     },
+    "/storage/archive": {
+      "post": {
+        "tags": [
+          "storage"
+        ],
+        "description": "Archive or restore one or more files without deleting object bytes or breaking references.",
+        "operationId": "archiveStorageFiles",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArchiveFilesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse_ArchiveFilesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/storage/batch-delete": {
+      "post": {
+        "tags": [
+          "storage"
+        ],
+        "description": "Delete multiple files in one request, skipping any still referenced by published or draft content and reporting per-key results.",
+        "operationId": "batchDeleteStorageFiles",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchDeleteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse_BatchDeleteResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/storage/blurhash": {
       "post": {
         "tags": [
@@ -7171,6 +7303,81 @@
         ]
       }
     },
+    "/storage/file-detail": {
+      "get": {
+        "tags": [
+          "storage"
+        ],
+        "description": "Return full details for one file, including where it is used (articles, pages, projects) and visually similar files.",
+        "operationId": "getStorageFileDetail",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "key",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse_FileDetailResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/storage/files": {
       "get": {
         "tags": [
@@ -7184,6 +7391,14 @@
             "required": false,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "include_archived",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           }
         ],
@@ -7359,7 +7574,7 @@
         "tags": [
           "storage"
         ],
-        "description": "Download an image from a public URL and store it like an upload, with web and preview renditions and a blurhash. Use the returned url in article markdown or as image_url.",
+        "description": "Download an image from a public URL and store it like an upload, with web and preview renditions and a blurhash. If you can view the image, prefill alt_text, description (1–2 sentences), and tags (3–6 lowercase tags) so the server embeds them without re-running vision. If you cannot view the image, set classify: true to trigger the server's vision classifier asynchronously. Use the returned url in article markdown or as image_url.",
         "operationId": "importStorageFile",
         "requestBody": {
           "content": {
@@ -7393,6 +7608,344 @@
             }
           },
           "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/storage/index": {
+      "post": {
+        "tags": [
+          "storage"
+        ],
+        "description": "Run AI vision captioning, tagging, and pgvector embedding indexing on one file or a batch of unindexed images.",
+        "operationId": "indexStorageFiles",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IndexFilesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse_IndexFilesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/storage/metadata": {
+      "patch": {
+        "tags": [
+          "storage"
+        ],
+        "description": "Update a file's AI caption, description, and search tags and refresh its pgvector search embedding.",
+        "operationId": "updateStorageFileMetadata",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateFileMetadataRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse_FileDataResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/storage/parse-query": {
+      "post": {
+        "tags": [
+          "storage"
+        ],
+        "description": "Parse a natural-language file search sentence into structured filter chips plus remaining free text.",
+        "operationId": "parseStorageQuery",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ParseQueryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse_ParseQueryResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/storage/search": {
+      "post": {
+        "tags": [
+          "storage"
+        ],
+        "description": "Search uploaded files and images using keyword, pgvector semantic, hybrid, or multi-step agentic AI search with optional metadata filters.",
+        "operationId": "searchStorageFiles",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SearchFilesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse_SearchFilesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/storage/stats": {
+      "get": {
+        "tags": [
+          "storage"
+        ],
+        "description": "Return aggregate library metrics: file/image counts, total storage bytes, AI indexing coverage, unused file count, and top AI tags.",
+        "operationId": "getStorageStats",
+        "parameters": [
+          {
+            "name": "prefix",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "include_archived",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse_StorageStatsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
             "description": "",
             "content": {
               "application/json": {
@@ -7480,7 +8033,7 @@
         "tags": [
           "storage"
         ],
-        "description": "Get a link, valid for 15 minutes, that stores one local file at key. Send it from a shell with `curl -F file=@photo.jpg <upload_url>`; no Authorization header is needed. The upload gets web and preview renditions and a blurhash, and the curl response is the same as /storage/upload.",
+        "description": "Get a link, valid for 15 minutes, that stores one local file at key. If you can view the image, prefill alt_text, description (1–2 sentences), and tags (3–6 lowercase tags) in this request so the server embeds them without re-running vision; if you cannot view the image, set classify: true so the server's vision classifier runs asynchronously on upload. Send the file from a shell with `curl -F file=@photo.jpg <upload_url>`; no Authorization header is needed.",
         "operationId": "createUploadLink",
         "requestBody": {
           "content": {
@@ -7536,7 +8089,7 @@
         "tags": [
           "storage"
         ],
-        "description": "Send one file with a multipart form field named file. Call it from a shell with curl, not from execute: execute only sends JSON.",
+        "description": "Send one file with a multipart form field named file (and optional alt_text, description, tags, classify fields if not already included in createUploadLink). Call it from a shell with curl, not from execute: execute only sends JSON.",
         "operationId": "uploadWithLink",
         "parameters": [
           {
@@ -8279,6 +8832,26 @@
           }
         }
       },
+      "AgentSearchStepResponse": {
+        "type": "object",
+        "required": [
+          "tool",
+          "summary",
+          "result_count"
+        ],
+        "properties": {
+          "tool": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "result_count": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
       "AllWorkersStatusResponse": {
         "type": "object",
         "required": [
@@ -8293,6 +8866,42 @@
             }
           },
           "is_running": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ArchiveFilesRequest": {
+        "type": "object",
+        "required": [
+          "keys",
+          "archived"
+        ],
+        "properties": {
+          "keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "archived": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ArchiveFilesResponse": {
+        "type": "object",
+        "required": [
+          "updated",
+          "archived"
+        ],
+        "properties": {
+          "updated": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "archived": {
             "type": "boolean"
           }
         }
@@ -8730,6 +9339,56 @@
           }
         }
       },
+      "BatchDeleteFailureResponse": {
+        "type": "object",
+        "required": [
+          "key",
+          "reason"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "BatchDeleteRequest": {
+        "type": "object",
+        "required": [
+          "keys"
+        ],
+        "properties": {
+          "keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "BatchDeleteResponse": {
+        "type": "object",
+        "required": [
+          "deleted",
+          "failed"
+        ],
+        "properties": {
+          "deleted": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "failed": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BatchDeleteFailureResponse"
+            }
+          }
+        }
+      },
       "CountPointResponse": {
         "type": "object",
         "required": [
@@ -8993,6 +9652,31 @@
           "key": {
             "type": "string",
             "description": "Storage key the uploaded file will be written to, such as `blog/my-article/figure-1.png`."
+          },
+          "alt_text": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Short alt text describing the image. Prefill this when you can view the image."
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "One- or two-sentence visual description for search. Prefill this when you can view the image."
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Three to six lowercase descriptive tags. Prefill these when you can view the image."
+          },
+          "classify": {
+            "type": "boolean",
+            "description": "Set to `true` when you cannot inspect the image (non-visual model) to run the server's\nvision classifier asynchronously once the file is uploaded."
           }
         }
       },
@@ -9448,6 +10132,15 @@
           }
         }
       },
+      "DateRangeFilterDto": {
+        "type": "string",
+        "enum": [
+          "today",
+          "7d",
+          "30d",
+          "year"
+        ]
+      },
       "DeleteAccountRequest": {
         "type": "object",
         "required": [
@@ -9508,7 +10201,10 @@
           "size",
           "size_raw",
           "url",
-          "is_image"
+          "is_image",
+          "content_type",
+          "enrichment_failed",
+          "reference_count"
         ],
         "properties": {
           "key": {
@@ -9530,6 +10226,9 @@
           },
           "is_image": {
             "type": "boolean"
+          },
+          "content_type": {
+            "type": "string"
           },
           "id": {
             "type": [
@@ -9571,6 +10270,121 @@
               "null"
             ],
             "description": "Small rendition for grids and thumbnails."
+          },
+          "alt_text": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Concise AI-generated alt text / caption for the image."
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Detailed AI-generated visual description used for semantic search."
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Normalized AI search tags."
+          },
+          "indexed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Timestamp when background visual enrichment last succeeded."
+          },
+          "enrichment_failed": {
+            "type": "boolean",
+            "description": "True only when background enrichment failed after retries and the file still has no description."
+          },
+          "archived_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Non-null when the file has been archived out of default views."
+          },
+          "reference_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Number of articles, pages, projects, or profiles referencing this file."
+          }
+        }
+      },
+      "FileDetailResponse": {
+        "type": "object",
+        "required": [
+          "file",
+          "used_in",
+          "similar"
+        ],
+        "properties": {
+          "file": {
+            "$ref": "#/components/schemas/FileDataResponse"
+          },
+          "used_in": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FileUsageRefResponse"
+            }
+          },
+          "similar": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FileDataResponse"
+            }
+          }
+        }
+      },
+      "FileSearchHitResponse": {
+        "type": "object",
+        "required": [
+          "file",
+          "score",
+          "match_reason"
+        ],
+        "properties": {
+          "file": {
+            "$ref": "#/components/schemas/FileDataResponse"
+          },
+          "score": {
+            "type": "number",
+            "format": "float"
+          },
+          "match_reason": {
+            "type": "string"
+          }
+        }
+      },
+      "FileUsageRefResponse": {
+        "type": "object",
+        "required": [
+          "kind",
+          "id",
+          "title",
+          "path"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
           }
         }
       },
@@ -9937,6 +10751,94 @@
           "key": {
             "type": "string",
             "description": "Storage key to write, such as `blog/my-article/hero.jpg`. When it has no\nextension, one is added from the image type."
+          },
+          "alt_text": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Short alt text describing the image. Prefill this when you can view the image."
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "One- or two-sentence visual description for search. Prefill this when you can view the image."
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Three to six lowercase descriptive tags. Prefill these when you can view the image."
+          },
+          "classify": {
+            "type": "boolean",
+            "description": "Set to `true` when you cannot inspect the image (non-visual model) to run the server's\nvision classifier asynchronously to fill missing `alt_text`, `description`, and `tags`."
+          }
+        }
+      },
+      "IndexFilesRequest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "prefix": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "force": {
+            "type": "boolean"
+          },
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          }
+        }
+      },
+      "IndexFilesResponse": {
+        "type": "object",
+        "required": [
+          "indexed",
+          "skipped",
+          "failed",
+          "files"
+        ],
+        "properties": {
+          "indexed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "skipped": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "failed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FileDataResponse"
+            }
           }
         }
       },
@@ -10394,6 +11296,15 @@
           }
         }
       },
+      "MediaTypeFilterDto": {
+        "type": "string",
+        "enum": [
+          "all",
+          "images",
+          "documents",
+          "other"
+        ]
+      },
       "MessageResponse": {
         "type": "object",
         "required": [
@@ -10794,6 +11705,14 @@
           }
         }
       },
+      "OrientationFilterDto": {
+        "type": "string",
+        "enum": [
+          "landscape",
+          "portrait",
+          "square"
+        ]
+      },
       "PageCreateRequest": {
         "type": "object",
         "properties": {
@@ -11013,6 +11932,99 @@
               "null"
             ],
             "format": "uuid"
+          }
+        }
+      },
+      "ParseQueryRequest": {
+        "type": "object",
+        "required": [
+          "query"
+        ],
+        "properties": {
+          "query": {
+            "type": "string"
+          }
+        }
+      },
+      "ParseQueryResponse": {
+        "type": "object",
+        "required": [
+          "filters",
+          "free_text"
+        ],
+        "properties": {
+          "filters": {
+            "$ref": "#/components/schemas/ParsedQueryFiltersResponse"
+          },
+          "free_text": {
+            "type": "string"
+          }
+        }
+      },
+      "ParsedQueryFiltersResponse": {
+        "type": "object",
+        "properties": {
+          "used": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "orientation": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/OrientationFilterDto"
+              }
+            ]
+          },
+          "folder": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "media_type": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/MediaTypeFilterDto"
+              }
+            ]
+          },
+          "date_range": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DateRangeFilterDto"
+              }
+            ]
+          },
+          "min_size": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "max_size": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "archived": {
+            "type": [
+              "boolean",
+              "null"
+            ]
           }
         }
       },
@@ -11742,6 +12754,156 @@
           }
         }
       },
+      "SearchFilesRequest": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/SearchModeDto"
+          },
+          "prefix": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "only_images": {
+            "type": "boolean"
+          },
+          "media_type": {
+            "$ref": "#/components/schemas/MediaTypeFilterDto"
+          },
+          "used": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "unused_only": {
+            "type": "boolean"
+          },
+          "indexed_only": {
+            "type": "boolean"
+          },
+          "archived": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "date_range": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DateRangeFilterDto"
+              }
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "orientation": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/OrientationFilterDto"
+              }
+            ]
+          },
+          "min_size": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "max_size": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "sort": {
+            "$ref": "#/components/schemas/SearchSortDto"
+          },
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          }
+        }
+      },
+      "SearchFilesResponse": {
+        "type": "object",
+        "required": [
+          "mode_used",
+          "fallback_used",
+          "hits",
+          "total"
+        ],
+        "properties": {
+          "mode_used": {
+            "$ref": "#/components/schemas/SearchModeDto"
+          },
+          "fallback_used": {
+            "type": "boolean"
+          },
+          "answer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentSearchStepResponse"
+            }
+          },
+          "hits": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FileSearchHitResponse"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "SearchModeDto": {
+        "type": "string",
+        "enum": [
+          "hybrid",
+          "semantic",
+          "keyword",
+          "agentic"
+        ]
+      },
+      "SearchSortDto": {
+        "type": "string",
+        "enum": [
+          "relevance",
+          "newest",
+          "oldest",
+          "largest",
+          "smallest",
+          "name"
+        ]
+      },
       "SearchSourcesResponse": {
         "type": "object",
         "required": [
@@ -11975,6 +13137,55 @@
           }
         }
       },
+      "StorageStatsResponse": {
+        "type": "object",
+        "required": [
+          "total_files",
+          "total_images",
+          "total_bytes",
+          "indexed_images",
+          "unindexed_images",
+          "unused_files",
+          "archived_files",
+          "top_tags"
+        ],
+        "properties": {
+          "total_files": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total_images": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total_bytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "indexed_images": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "unindexed_images": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "unused_files": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "archived_files": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "top_tags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TagCountResponse"
+            }
+          }
+        }
+      },
       "SuccessFlag": {
         "type": "object",
         "required": [
@@ -12054,6 +13265,32 @@
                 }
               },
               "is_running": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      },
+      "SuccessResponse_ArchiveFilesResponse": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "updated",
+              "archived"
+            ],
+            "properties": {
+              "updated": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "archived": {
                 "type": "boolean"
               }
             }
@@ -12370,6 +13607,35 @@
                   "null"
                 ],
                 "format": "date-time"
+              }
+            }
+          }
+        }
+      },
+      "SuccessResponse_BatchDeleteResponse": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "deleted",
+              "failed"
+            ],
+            "properties": {
+              "deleted": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "failed": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/BatchDeleteFailureResponse"
+                }
               }
             }
           }
@@ -12701,6 +13967,173 @@
           }
         }
       },
+      "SuccessResponse_FileDataResponse": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "key",
+              "last_modified",
+              "size",
+              "size_raw",
+              "url",
+              "is_image",
+              "content_type",
+              "enrichment_failed",
+              "reference_count"
+            ],
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "last_modified": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "size": {
+                "type": "string"
+              },
+              "size_raw": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "url": {
+                "type": "string"
+              },
+              "is_image": {
+                "type": "boolean"
+              },
+              "content_type": {
+                "type": "string"
+              },
+              "id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "blurhash": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "width": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32"
+              },
+              "height": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32"
+              },
+              "web_url": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Resized rendition for article and page bodies."
+              },
+              "preview_url": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Small rendition for grids and thumbnails."
+              },
+              "alt_text": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Concise AI-generated alt text / caption for the image."
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Detailed AI-generated visual description used for semantic search."
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Normalized AI search tags."
+              },
+              "indexed_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "Timestamp when background visual enrichment last succeeded."
+              },
+              "enrichment_failed": {
+                "type": "boolean",
+                "description": "True only when background enrichment failed after retries and the file still has no description."
+              },
+              "archived_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "Non-null when the file has been archived out of default views."
+              },
+              "reference_count": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Number of articles, pages, projects, or profiles referencing this file."
+              }
+            }
+          }
+        }
+      },
+      "SuccessResponse_FileDetailResponse": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "file",
+              "used_in",
+              "similar"
+            ],
+            "properties": {
+              "file": {
+                "$ref": "#/components/schemas/FileDataResponse"
+              },
+              "used_in": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/FileUsageRefResponse"
+                }
+              },
+              "similar": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/FileDataResponse"
+                }
+              }
+            }
+          }
+        }
+      },
       "SuccessResponse_GenerateArticleResponse": {
         "type": "object",
         "required": [
@@ -12948,6 +14381,43 @@
               },
               "output_url": {
                 "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "SuccessResponse_IndexFilesResponse": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "indexed",
+              "skipped",
+              "failed",
+              "files"
+            ],
+            "properties": {
+              "indexed": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "skipped": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "failed": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "files": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/FileDataResponse"
+                }
               }
             }
           }
@@ -13503,6 +14973,29 @@
           }
         }
       },
+      "SuccessResponse_ParseQueryResponse": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "filters",
+              "free_text"
+            ],
+            "properties": {
+              "filters": {
+                "$ref": "#/components/schemas/ParsedQueryFiltersResponse"
+              },
+              "free_text": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
       "SuccessResponse_PinResponse": {
         "type": "object",
         "required": [
@@ -13902,6 +15395,53 @@
           }
         }
       },
+      "SuccessResponse_SearchFilesResponse": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "mode_used",
+              "fallback_used",
+              "hits",
+              "total"
+            ],
+            "properties": {
+              "mode_used": {
+                "$ref": "#/components/schemas/SearchModeDto"
+              },
+              "fallback_used": {
+                "type": "boolean"
+              },
+              "answer": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "steps": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/AgentSearchStepResponse"
+                }
+              },
+              "hits": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/FileSearchHitResponse"
+                }
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      },
       "SuccessResponse_SearchSourcesResponse": {
         "type": "object",
         "required": [
@@ -14099,6 +15639,63 @@
               },
               "message": {
                 "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "SuccessResponse_StorageStatsResponse": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "total_files",
+              "total_images",
+              "total_bytes",
+              "indexed_images",
+              "unindexed_images",
+              "unused_files",
+              "archived_files",
+              "top_tags"
+            ],
+            "properties": {
+              "total_files": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "total_images": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "total_bytes": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "indexed_images": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "unindexed_images": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "unused_files": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "archived_files": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "top_tags": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/TagCountResponse"
+                }
               }
             }
           }
@@ -14391,6 +15988,24 @@
                   "string",
                   "null"
                 ]
+              },
+              "alt_text": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
               }
             }
           }
@@ -15325,6 +16940,22 @@
           }
         }
       },
+      "TagCountResponse": {
+        "type": "object",
+        "required": [
+          "tag",
+          "count"
+        ],
+        "properties": {
+          "tag": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "TagData": {
         "type": "object",
         "required": [
@@ -15734,6 +17365,42 @@
           }
         }
       },
+      "UpdateFileMetadataRequest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "alt_text": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "UpdateFolderRequest": {
         "type": "object",
         "required": [
@@ -15797,6 +17464,34 @@
           "file": {
             "type": "string",
             "format": "binary"
+          },
+          "alt_text": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional short alt text for the image."
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional 1–2 sentence visual description for search."
+          },
+          "tags": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional comma-separated or JSON array of 3–6 lowercase tags."
+          },
+          "classify": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Optional boolean (`\"true\"`/`\"false\"`). Defaults to `true` for direct dashboard uploads."
           }
         }
       },
@@ -15864,6 +17559,24 @@
               "string",
               "null"
             ]
+          },
+          "alt_text": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -15897,6 +17610,34 @@
           "file": {
             "type": "string",
             "format": "binary"
+          },
+          "alt_text": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional short alt text (overrides or fills the value from `createUploadLink`)."
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional 1–2 sentence visual description (overrides or fills the value from `createUploadLink`)."
+          },
+          "tags": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional comma-separated or JSON array of tags (overrides or fills `createUploadLink`)."
+          },
+          "classify": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Optional boolean (`\"true\"`/`\"false\"`) to run the server's vision classifier when you cannot inspect the image."
           }
         }
       },
