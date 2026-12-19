@@ -14,6 +14,7 @@ use crate::{
     api::{
         article::ArticleState,
         auth::AuthState,
+        book::BookState,
         datasource::DataSourceState,
         image::ImageState,
         insight::InsightState,
@@ -34,6 +35,7 @@ use crate::{
     core::{
         article::{ArticleRepository, ArticleService, ObjectImageCache},
         auth::AuthService,
+        book::BookService,
         datasource::{DataSourceRepository, DataSourceService, RecommendationService},
         image::ImageService,
         insight::{InsightService, InsightTopicRepository, TrackerCatalog},
@@ -53,7 +55,7 @@ use crate::{
     database::pool::create_pool,
     database::repository::{
         account::DieselAccountRepository, article::DieselArticleRepository,
-        content_topic_match::DieselContentTopicMatchRepository,
+        book::DieselBookRepository, content_topic_match::DieselContentTopicMatchRepository,
         crawled_content::DieselCrawledContentRepository, data_source::DieselDataSourceRepository,
         image::DieselImageRepository, insight::DieselInsightRepository,
         insight_topic::DieselInsightTopicRepository, organization::DieselOrganizationRepository,
@@ -66,6 +68,7 @@ use crate::{
         exa::ExaClient,
         fetch::{HttpExternalPages, HttpFetchExtract},
         github::GithubClient,
+        goodreads::GoodreadsHttpClient,
         openai::OpenAiClient,
         s3::S3ObjectStore,
         workos::WorkosHttpClient,
@@ -220,6 +223,10 @@ pub async fn build(config: Config) -> anyhow::Result<Application> {
         organizations.clone(),
         organizations.clone(),
     )));
+    let book = BookState::new(Arc::new(
+        BookService::new(Arc::new(DieselBookRepository::new(pool.clone())))
+            .with_goodreads(Arc::new(GoodreadsHttpClient::new()?)),
+    ));
     let page = PageState::new(Arc::new(PageService::new(Arc::new(
         DieselPageRepository::new(pool.clone()),
     ))));
@@ -324,6 +331,7 @@ pub async fn build(config: Config) -> anyhow::Result<Application> {
         websocket_handle,
         AppDependencies {
             article,
+            book,
             datasource,
             image,
             insight,

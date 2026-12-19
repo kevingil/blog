@@ -20,8 +20,10 @@ import { Route as DashboardVisitorsImport } from './routes/dashboard/visitors'
 import { Route as DashboardUploadsImport } from './routes/dashboard/uploads'
 import { Route as DashboardSettingsImport } from './routes/dashboard/settings'
 import { Route as DashboardSecurityImport } from './routes/dashboard/security'
+import { Route as DashboardReadsImport } from './routes/dashboard/reads'
 import { Route as DashboardProfileImport } from './routes/dashboard/profile'
 import { Route as PublicLayoutSignupImport } from './routes/_publicLayout/signup'
+import { Route as PublicLayoutReadsImport } from './routes/_publicLayout/reads'
 import { Route as PublicLayoutPrivacyImport } from './routes/_publicLayout/privacy'
 import { Route as PublicLayoutLoginImport } from './routes/_publicLayout/login'
 import { Route as PublicLayoutAboutImport } from './routes/_publicLayout/about'
@@ -103,6 +105,12 @@ const DashboardSecurityRoute = DashboardSecurityImport.update({
   getParentRoute: () => DashboardRoute,
 } as any)
 
+const DashboardReadsRoute = DashboardReadsImport.update({
+  id: '/reads',
+  path: '/reads',
+  getParentRoute: () => DashboardRoute,
+} as any)
+
 const DashboardProfileRoute = DashboardProfileImport.update({
   id: '/profile',
   path: '/profile',
@@ -112,6 +120,12 @@ const DashboardProfileRoute = DashboardProfileImport.update({
 const PublicLayoutSignupRoute = PublicLayoutSignupImport.update({
   id: '/signup',
   path: '/signup',
+  getParentRoute: () => PublicLayoutRoute,
+} as any)
+
+const PublicLayoutReadsRoute = PublicLayoutReadsImport.update({
+  id: '/reads',
+  path: '/reads',
   getParentRoute: () => PublicLayoutRoute,
 } as any)
 
@@ -263,11 +277,13 @@ const DashboardPagesEditPageIdRoute = DashboardPagesEditPageIdImport.update({
   getParentRoute: () => DashboardRoute,
 } as any)
 
-const DashboardBlogEditArticleIdRoute = DashboardBlogEditArticleIdImport.update({
-  id: '/blog/edit/$articleId',
-  path: '/blog/edit/$articleId',
-  getParentRoute: () => DashboardRoute,
-} as any)
+const DashboardBlogEditArticleIdRoute = DashboardBlogEditArticleIdImport.update(
+  {
+    id: '/blog/edit/$articleId',
+    path: '/blog/edit/$articleId',
+    getParentRoute: () => DashboardRoute,
+  } as any,
+)
 
 // Populate the FileRoutesByPath interface
 
@@ -315,6 +331,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PublicLayoutPrivacyImport
       parentRoute: typeof PublicLayoutImport
     }
+    '/_publicLayout/reads': {
+      id: '/_publicLayout/reads'
+      path: '/reads'
+      fullPath: '/reads'
+      preLoaderRoute: typeof PublicLayoutReadsImport
+      parentRoute: typeof PublicLayoutImport
+    }
     '/_publicLayout/signup': {
       id: '/_publicLayout/signup'
       path: '/signup'
@@ -327,6 +350,13 @@ declare module '@tanstack/react-router' {
       path: '/profile'
       fullPath: '/dashboard/profile'
       preLoaderRoute: typeof DashboardProfileImport
+      parentRoute: typeof DashboardImport
+    }
+    '/dashboard/reads': {
+      id: '/dashboard/reads'
+      path: '/reads'
+      fullPath: '/dashboard/reads'
+      preLoaderRoute: typeof DashboardReadsImport
       parentRoute: typeof DashboardImport
     }
     '/dashboard/security': {
@@ -534,6 +564,7 @@ interface PublicLayoutRouteChildren {
   PublicLayoutAboutRoute: typeof PublicLayoutAboutRoute
   PublicLayoutLoginRoute: typeof PublicLayoutLoginRoute
   PublicLayoutPrivacyRoute: typeof PublicLayoutPrivacyRoute
+  PublicLayoutReadsRoute: typeof PublicLayoutReadsRoute
   PublicLayoutSignupRoute: typeof PublicLayoutSignupRoute
   PublicLayoutIndexRoute: typeof PublicLayoutIndexRoute
   PublicLayoutBlogArticleIdRoute: typeof PublicLayoutBlogArticleIdRoute
@@ -548,6 +579,7 @@ const PublicLayoutRouteChildren: PublicLayoutRouteChildren = {
   PublicLayoutAboutRoute: PublicLayoutAboutRoute,
   PublicLayoutLoginRoute: PublicLayoutLoginRoute,
   PublicLayoutPrivacyRoute: PublicLayoutPrivacyRoute,
+  PublicLayoutReadsRoute: PublicLayoutReadsRoute,
   PublicLayoutSignupRoute: PublicLayoutSignupRoute,
   PublicLayoutIndexRoute: PublicLayoutIndexRoute,
   PublicLayoutBlogArticleIdRoute: PublicLayoutBlogArticleIdRoute,
@@ -564,6 +596,7 @@ const PublicLayoutRouteWithChildren = PublicLayoutRoute._addFileChildren(
 
 interface DashboardRouteChildren {
   DashboardProfileRoute: typeof DashboardProfileRoute
+  DashboardReadsRoute: typeof DashboardReadsRoute
   DashboardSecurityRoute: typeof DashboardSecurityRoute
   DashboardSettingsRoute: typeof DashboardSettingsRoute
   DashboardUploadsRoute: typeof DashboardUploadsRoute
@@ -589,6 +622,7 @@ interface DashboardRouteChildren {
 
 const DashboardRouteChildren: DashboardRouteChildren = {
   DashboardProfileRoute: DashboardProfileRoute,
+  DashboardReadsRoute: DashboardReadsRoute,
   DashboardSecurityRoute: DashboardSecurityRoute,
   DashboardSettingsRoute: DashboardSettingsRoute,
   DashboardUploadsRoute: DashboardUploadsRoute,
@@ -623,8 +657,10 @@ export interface FileRoutesByFullPath {
   '/about': typeof PublicLayoutAboutRoute
   '/login': typeof PublicLayoutLoginRoute
   '/privacy': typeof PublicLayoutPrivacyRoute
+  '/reads': typeof PublicLayoutReadsRoute
   '/signup': typeof PublicLayoutSignupRoute
   '/dashboard/profile': typeof DashboardProfileRoute
+  '/dashboard/reads': typeof DashboardReadsRoute
   '/dashboard/security': typeof DashboardSecurityRoute
   '/dashboard/settings': typeof DashboardSettingsRoute
   '/dashboard/uploads': typeof DashboardUploadsRoute
@@ -660,8 +696,10 @@ export interface FileRoutesByTo {
   '/about': typeof PublicLayoutAboutRoute
   '/login': typeof PublicLayoutLoginRoute
   '/privacy': typeof PublicLayoutPrivacyRoute
+  '/reads': typeof PublicLayoutReadsRoute
   '/signup': typeof PublicLayoutSignupRoute
   '/dashboard/profile': typeof DashboardProfileRoute
+  '/dashboard/reads': typeof DashboardReadsRoute
   '/dashboard/security': typeof DashboardSecurityRoute
   '/dashboard/settings': typeof DashboardSettingsRoute
   '/dashboard/uploads': typeof DashboardUploadsRoute
@@ -700,8 +738,10 @@ export interface FileRoutesById {
   '/_publicLayout/about': typeof PublicLayoutAboutRoute
   '/_publicLayout/login': typeof PublicLayoutLoginRoute
   '/_publicLayout/privacy': typeof PublicLayoutPrivacyRoute
+  '/_publicLayout/reads': typeof PublicLayoutReadsRoute
   '/_publicLayout/signup': typeof PublicLayoutSignupRoute
   '/dashboard/profile': typeof DashboardProfileRoute
+  '/dashboard/reads': typeof DashboardReadsRoute
   '/dashboard/security': typeof DashboardSecurityRoute
   '/dashboard/settings': typeof DashboardSettingsRoute
   '/dashboard/uploads': typeof DashboardUploadsRoute
@@ -741,8 +781,10 @@ export interface FileRouteTypes {
     | '/about'
     | '/login'
     | '/privacy'
+    | '/reads'
     | '/signup'
     | '/dashboard/profile'
+    | '/dashboard/reads'
     | '/dashboard/security'
     | '/dashboard/settings'
     | '/dashboard/uploads'
@@ -777,8 +819,10 @@ export interface FileRouteTypes {
     | '/about'
     | '/login'
     | '/privacy'
+    | '/reads'
     | '/signup'
     | '/dashboard/profile'
+    | '/dashboard/reads'
     | '/dashboard/security'
     | '/dashboard/settings'
     | '/dashboard/uploads'
@@ -815,8 +859,10 @@ export interface FileRouteTypes {
     | '/_publicLayout/about'
     | '/_publicLayout/login'
     | '/_publicLayout/privacy'
+    | '/_publicLayout/reads'
     | '/_publicLayout/signup'
     | '/dashboard/profile'
+    | '/dashboard/reads'
     | '/dashboard/security'
     | '/dashboard/settings'
     | '/dashboard/uploads'
@@ -881,6 +927,7 @@ export const routeTree = rootRoute
         "/_publicLayout/about",
         "/_publicLayout/login",
         "/_publicLayout/privacy",
+        "/_publicLayout/reads",
         "/_publicLayout/signup",
         "/_publicLayout/",
         "/_publicLayout/blog/$articleId",
@@ -895,6 +942,7 @@ export const routeTree = rootRoute
       "filePath": "dashboard.tsx",
       "children": [
         "/dashboard/profile",
+        "/dashboard/reads",
         "/dashboard/security",
         "/dashboard/settings",
         "/dashboard/uploads",
@@ -933,12 +981,20 @@ export const routeTree = rootRoute
       "filePath": "_publicLayout/privacy.tsx",
       "parent": "/_publicLayout"
     },
+    "/_publicLayout/reads": {
+      "filePath": "_publicLayout/reads.tsx",
+      "parent": "/_publicLayout"
+    },
     "/_publicLayout/signup": {
       "filePath": "_publicLayout/signup.tsx",
       "parent": "/_publicLayout"
     },
     "/dashboard/profile": {
       "filePath": "dashboard/profile.tsx",
+      "parent": "/dashboard"
+    },
+    "/dashboard/reads": {
+      "filePath": "dashboard/reads.tsx",
       "parent": "/dashboard"
     },
     "/dashboard/security": {

@@ -608,6 +608,46 @@ diesel::table! {
 diesel::table! {
     use diesel::sql_types::*;
 
+    book (id) {
+        id -> Uuid,
+        #[max_length = 64]
+        goodreads_book_id -> Nullable<Varchar>,
+        #[max_length = 500]
+        title -> Varchar,
+        #[max_length = 255]
+        author -> Varchar,
+        #[max_length = 64]
+        isbn -> Nullable<Varchar>,
+        cover_url -> Text,
+        goodreads_url -> Text,
+        #[max_length = 50]
+        shelf -> Varchar,
+        rating -> Nullable<Int2>,
+        read_at -> Nullable<Timestamptz>,
+        goodreads_review -> Text,
+        review -> Text,
+        is_favorite -> Bool,
+        is_bookmarked -> Bool,
+        sort_order -> Int4,
+        created_at -> Timestamptz,
+        updated_at -> Timestamptz,
+    }
+}
+
+diesel::table! {
+    use diesel::sql_types::*;
+
+    reads_settings (id) {
+        id -> Int4,
+        goodreads_profile_url -> Text,
+        goodreads_last_synced_at -> Nullable<Timestamptz>,
+        updated_at -> Timestamptz,
+    }
+}
+
+diesel::table! {
+    use diesel::sql_types::*;
+
     upload_file_refs (upload_file_id, owner_kind, owner_id) {
         upload_file_id -> Uuid,
         owner_kind -> Text,
@@ -655,6 +695,7 @@ diesel::allow_tables_to_appear_in_same_query!(
     article_source_link,
     article_view_day,
     article_version,
+    book,
     content_topic_match,
     crawled_content,
     data_source,
@@ -668,6 +709,7 @@ diesel::allow_tables_to_appear_in_same_query!(
     organization,
     page,
     project,
+    reads_settings,
     site_settings,
     tag,
     task_run,

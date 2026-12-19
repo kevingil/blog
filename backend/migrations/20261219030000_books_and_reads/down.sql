@@ -1,0 +1,2 @@
+DROP TABLE IF EXISTS reads_settings;
+DROP TABLE IF EXISTS book;

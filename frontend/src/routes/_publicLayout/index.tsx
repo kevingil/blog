@@ -1,7 +1,9 @@
 import { HeroSection } from "@/components/home/hero";
 import { useQuery } from '@tanstack/react-query';
 import { getArticles } from '@/services/blog';
+import { listPublicReads } from '@/services/reads';
 import { ArticleRow, ArticleRowsSkeleton, articleMeta, glassCardClass } from '@/components/blog/ArticleRow';
+import { BookShelf } from '@/components/reads/BookShelf';
 import { Link } from '@tanstack/react-router';
 import { createFileRoute } from '@tanstack/react-router';
 import { cn } from "@/lib/utils";
@@ -22,6 +24,7 @@ function HomePage() {
       <div className="relative z-10">
         <HeroSection />
         <ArticlesSection />
+        <ReadsSection />
         <ConnectSection />
       </div>
     </div>
@@ -125,14 +128,40 @@ function ArticlesSection() {
   );
 }
 
+function ReadsSection() {
+  const { data } = useQuery({
+    queryKey: ['home-reads'],
+    queryFn: () => listPublicReads({ perPage: 48 }),
+    staleTime: 30_000,
+  });
+
+  const allBooks = data?.books ?? [];
+  const bookmarked = allBooks.filter((b) => b.is_bookmarked);
+  // Prefer explicitly bookmarked picks; fall back to favorites/recent reads if none bookmarked yet.
+  const shelfBooks = bookmarked.length > 0 ? bookmarked : allBooks;
+
+  if (shelfBooks.length === 0) return null;
+
+  return (
+    <section className="mx-auto mt-24 w-full max-w-3xl px-2 sm:px-0">
+      <SectionHeader label="Reads" seeAllHref="/reads" seeAllLabel="All reads" />
+      <BookShelf
+        books={shelfBooks}
+        goodreadsProfileUrl={data?.goodreads_profile_url || undefined}
+      />
+    </section>
+  );
+}
+
 function ConnectSection() {
   return (
-    <section className="mx-auto mt-24 mb-16 w-full max-w-3xl px-2 sm:px-0">
+    <section className="mx-auto mt-24 mb-24 w-full max-w-3xl px-2 sm:mb-32 sm:px-0">
       <SectionHeader label="Connect" />
       <div className="flex gap-3 flex-wrap">
         <a
           href="https://github.com/kevingil"
           target="_blank"
+          rel="noopener noreferrer"
           className={cn(
             "group inline-flex items-center gap-2.5 px-5 py-3 rounded-xl",
             "bg-card/90 dark:bg-card/80 backdrop-blur-md border border-border",
@@ -146,6 +175,7 @@ function ConnectSection() {
         <a
           href="https://linkedin.com/in/kevingil"
           target="_blank"
+          rel="noopener noreferrer"
           className={cn(
             "group inline-flex items-center gap-2.5 px-5 py-3 rounded-xl",
             "bg-card/90 dark:bg-card/80 backdrop-blur-md border border-border",
@@ -160,3 +190,4 @@ function ConnectSection() {
     </section>
   );
 }
+

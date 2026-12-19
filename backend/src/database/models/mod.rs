@@ -1,5 +1,6 @@
 pub mod account;
 pub mod article;
+pub mod book;
 pub mod content_topic_match;
 pub mod crawled_content;
 pub mod data_source;

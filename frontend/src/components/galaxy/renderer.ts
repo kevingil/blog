@@ -1,8 +1,15 @@
 import { BACKGROUND, SOFT_LAYER_SCALE, type ThemeMode } from './config';
 import { FLOATS_PER_VERTEX, type FrameCounts } from './frame';
-import { COMPOSITE_FRAGMENT_SHADER, COMPOSITE_VERTEX_SHADER, FRAGMENT_SHADER, VERTEX_SHADER } from './shaders';
+import {
+  CELESTIAL_FRAGMENT_SHADER,
+  COMPOSITE_FRAGMENT_SHADER,
+  COMPOSITE_VERTEX_SHADER,
+  FRAGMENT_SHADER,
+  VERTEX_SHADER,
+} from './shaders';
 
 const BYTES_PER_VERTEX = FLOATS_PER_VERTEX * Float32Array.BYTES_PER_ELEMENT;
+const EARTH_TEXTURE_URL = '/globe/earth-satellite-2k.jpg';
 
 /** Attribute name and float count, in interleaved order. */
 const ATTRIBUTES: ReadonlyArray<[name: string, size: number]> = [
@@ -17,12 +24,48 @@ const ATTRIBUTES: ReadonlyArray<[name: string, size: number]> = [
 const UNIFORMS = ['u_resolution', 'u_pixelRatio', 'u_maxPointSize', 'u_light', 'u_premultiply'] as const;
 type UniformName = (typeof UNIFORMS)[number];
 
+const CELESTIAL_UNIFORMS = [
+  'u_resolution',
+  'u_light',
+  'u_time',
+  'u_tilt',
+  'u_sunPos',
+  'u_sunRadius',
+  'u_sunAlpha',
+  'u_sunDir',
+  'u_earthCenter',
+  'u_earthRadius',
+  'u_earthAlpha',
+  'u_earthSpin',
+  'u_earthMap',
+  'u_hasEarthMap',
+] as const;
+type CelestialUniformName = (typeof CELESTIAL_UNIFORMS)[number];
+
+export interface CelestialParams {
+  time: number;
+  pitch: number;
+  yaw: number;
+  sunX: number;
+  sunY: number;
+  sunRadius: number;
+  sunAlpha: number;
+  sunDirection: readonly [number, number, number];
+  earthX: number;
+  earthY: number;
+  earthRadius: number;
+  earthAlpha: number;
+  earthSpin: number;
+}
+
 export interface DrawParams {
   theme: ThemeMode;
   /** Viewport in CSS pixels; vertex positions use the same units. */
   cssWidth: number;
   cssHeight: number;
   pixelRatio: number;
+  /** Optional distant Sun and Earth pass drawn over the starfield. */
+  celestial?: CelestialParams;
 }
 
 /** An offscreen colour target that is later stretched over the screen. */
@@ -39,11 +82,13 @@ interface Layer {
  * cover far more pixels than anything else, so this is most of the GPU
  * saving. Stars stay at full resolution. Per frame:
  * 1. gas → glow layer; dust lanes → dust layer;
- * 2. screen: background, glow layer, stars, then the dust layer on top.
+ * 2. screen: background, glow layer, stars, dust layer, then distant Sun & Earth.
  */
 export class GalaxyRenderer {
   private layerWidth = 0;
   private layerHeight = 0;
+  private hasEarthMap = false;
+  private disposed = false;
 
   private constructor(
     private readonly gl: WebGLRenderingContext,
@@ -52,10 +97,15 @@ export class GalaxyRenderer {
     private readonly uniforms: Record<UniformName, WebGLUniformLocation | null>,
     private readonly maxPointSize: number,
     private readonly composite: WebGLProgram,
+    private readonly celestialProgram: WebGLProgram | null,
+    private readonly celestialUniforms: Record<CelestialUniformName, WebGLUniformLocation | null> | null,
+    private readonly earthTexture: WebGLTexture | null,
     private readonly quad: WebGLBuffer,
     private readonly glowLayer: Layer,
     private readonly dustLayer: Layer,
-  ) {}
+  ) {
+    this.loadEarthTexture();
+  }
 
   /** Returns `null` when WebGL is unavailable or the shaders fail to build. */
   static create(canvas: HTMLCanvasElement, maxVertices: number): GalaxyRenderer | null {
@@ -67,6 +117,7 @@ export class GalaxyRenderer {
 
     const program = linkProgram(gl, VERTEX_SHADER, FRAGMENT_SHADER);
     const composite = linkProgram(gl, COMPOSITE_VERTEX_SHADER, COMPOSITE_FRAGMENT_SHADER);
+    const celestialProgram = linkProgram(gl, COMPOSITE_VERTEX_SHADER, CELESTIAL_FRAGMENT_SHADER);
     const buffer = gl.createBuffer();
     const quad = gl.createBuffer();
     const glowLayer = createLayer(gl);
@@ -82,10 +133,30 @@ export class GalaxyRenderer {
     const uniforms = Object.fromEntries(
       UNIFORMS.map((name) => [name, gl.getUniformLocation(program, name)]),
     ) as Record<UniformName, WebGLUniformLocation | null>;
+    const celestialUniforms = celestialProgram
+      ? (Object.fromEntries(
+          CELESTIAL_UNIFORMS.map((name) => [name, gl.getUniformLocation(celestialProgram, name)]),
+        ) as Record<CelestialUniformName, WebGLUniformLocation | null>)
+      : null;
+
+    const earthTexture = createEarthPlaceholderTexture(gl);
     const [, maxPointSize] = gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE) as Float32Array;
 
     gl.enable(gl.BLEND);
-    return new GalaxyRenderer(gl, program, buffer, uniforms, maxPointSize, composite, quad, glowLayer, dustLayer);
+    return new GalaxyRenderer(
+      gl,
+      program,
+      buffer,
+      uniforms,
+      maxPointSize,
+      composite,
+      celestialProgram,
+      celestialUniforms,
+      earthTexture,
+      quad,
+      glowLayer,
+      dustLayer,
+    );
   }
 
   draw(vertices: Float32Array, counts: FrameCounts, params: DrawParams): void {
@@ -121,35 +192,70 @@ export class GalaxyRenderer {
     gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
     gl.clearColor(...BACKGROUND[params.theme], 1.0);
     gl.clear(gl.COLOR_BUFFER_BIT);
-    if (counts.total === 0) return;
 
-    // Dark mode adds light; light mode lays ink over the page.
-    this.drawLayer(this.glowLayer, gl.ONE, light ? gl.ONE_MINUS_SRC_ALPHA : gl.ONE);
+    if (counts.total > 0) {
+      // Dark mode adds light; light mode lays ink over the page.
+      this.drawLayer(this.glowLayer, gl.ONE, light ? gl.ONE_MINUS_SRC_ALPHA : gl.ONE);
 
-    gl.useProgram(this.program);
-    this.bindPointAttributes();
-    gl.uniform1f(this.uniforms.u_pixelRatio, params.pixelRatio);
-    gl.uniform1f(this.uniforms.u_premultiply, 0);
-    gl.blendFuncSeparate(gl.SRC_ALPHA, light ? gl.ONE_MINUS_SRC_ALPHA : gl.ONE, gl.ZERO, gl.ONE);
-    gl.drawArrays(gl.POINTS, counts.soft, counts.emissive - counts.soft);
+      gl.useProgram(this.program);
+      this.bindPointAttributes();
+      gl.uniform1f(this.uniforms.u_pixelRatio, params.pixelRatio);
+      gl.uniform1f(this.uniforms.u_premultiply, 0);
+      gl.blendFuncSeparate(gl.SRC_ALPHA, light ? gl.ONE_MINUS_SRC_ALPHA : gl.ONE, gl.ZERO, gl.ONE);
+      gl.drawArrays(gl.POINTS, counts.soft, counts.emissive - counts.soft);
 
-    // Dark mode: dust removes light per channel, more blue than red, so lanes
-    // look reddish-brown. Light mode: it is more ink.
-    this.drawLayer(this.dustLayer, light ? gl.ONE : gl.ZERO, light ? gl.ONE_MINUS_SRC_ALPHA : gl.ONE_MINUS_SRC_COLOR);
+      // Dark mode: dust removes light per channel, more blue than red, so lanes
+      // look reddish-brown. Light mode: it is more ink.
+      this.drawLayer(this.dustLayer, light ? gl.ONE : gl.ZERO, light ? gl.ONE_MINUS_SRC_ALPHA : gl.ONE_MINUS_SRC_COLOR);
+    }
+
+    if (params.celestial && (params.celestial.sunAlpha > 0.001 || params.celestial.earthAlpha > 0.001)) {
+      this.drawCelestial(params, params.celestial, light);
+    }
   }
 
   /** Frees GPU resources. Leaves the context itself alive so the canvas can be reused. */
   dispose(): void {
+    this.disposed = true;
     const { gl } = this;
     if (gl.isContextLost()) return;
     gl.deleteBuffer(this.buffer);
     gl.deleteBuffer(this.quad);
     gl.deleteProgram(this.program);
     gl.deleteProgram(this.composite);
+    if (this.celestialProgram) gl.deleteProgram(this.celestialProgram);
+    if (this.earthTexture) gl.deleteTexture(this.earthTexture);
     for (const layer of [this.glowLayer, this.dustLayer]) {
       gl.deleteFramebuffer(layer.framebuffer);
       gl.deleteTexture(layer.texture);
     }
+  }
+
+  /** Asynchronously loads the NASA Blue Marble texture for Earth. */
+  private loadEarthTexture(): void {
+    if (!this.earthTexture || typeof Image === 'undefined') return;
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => {
+      if (this.disposed || this.gl.isContextLost() || !this.earthTexture) return;
+      const { gl } = this;
+      gl.bindTexture(gl.TEXTURE_2D, this.earthTexture);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+      if (isPowerOfTwo(img.width) && isPowerOfTwo(img.height)) {
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.generateMipmap(gl.TEXTURE_2D);
+      } else {
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      }
+      this.hasEarthMap = true;
+    };
+    img.src = EARTH_TEXTURE_URL;
   }
 
   /** Resizes the layer textures when the viewport changes. */
@@ -193,6 +299,42 @@ export class GalaxyRenderer {
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
+  /** Draws the distant Sun and rising Earth hemisphere in one analytic full-screen pass. */
+  private drawCelestial(params: DrawParams, c: CelestialParams, light: boolean): void {
+    if (!this.celestialProgram || !this.celestialUniforms) return;
+    const { gl } = this;
+    const u = this.celestialUniforms;
+
+    gl.useProgram(this.celestialProgram);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
+    const location = gl.getAttribLocation(this.celestialProgram, 'a_corner');
+    gl.enableVertexAttribArray(location);
+    gl.vertexAttribPointer(location, 2, gl.FLOAT, false, 0, 0);
+
+    gl.uniform2f(u.u_resolution, params.cssWidth, params.cssHeight);
+    gl.uniform1f(u.u_light, light ? 1 : 0);
+    gl.uniform1f(u.u_time, c.time);
+    gl.uniform2f(u.u_tilt, c.yaw, c.pitch);
+
+    gl.uniform2f(u.u_sunPos, c.sunX, c.sunY);
+    gl.uniform1f(u.u_sunRadius, c.sunRadius);
+    gl.uniform1f(u.u_sunAlpha, c.sunAlpha);
+    gl.uniform3f(u.u_sunDir, c.sunDirection[0], c.sunDirection[1], c.sunDirection[2]);
+
+    gl.uniform2f(u.u_earthCenter, c.earthX, c.earthY);
+    gl.uniform1f(u.u_earthRadius, c.earthRadius);
+    gl.uniform1f(u.u_earthAlpha, c.earthAlpha);
+    gl.uniform1f(u.u_earthSpin, c.earthSpin);
+    gl.uniform1f(u.u_hasEarthMap, this.hasEarthMap ? 1 : 0);
+
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.earthTexture);
+    gl.uniform1i(u.u_earthMap, 0);
+
+    gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
   /** The composite pass repoints attribute 0, so the point attributes are rebound before each point draw. */
   private bindPointAttributes(): void {
     const { gl } = this;
@@ -212,6 +354,22 @@ export class GalaxyRenderer {
     gl.uniform1f(uniforms.u_maxPointSize, this.maxPointSize);
     gl.uniform1f(uniforms.u_light, light ? 1 : 0);
   }
+}
+
+function isPowerOfTwo(value: number): boolean {
+  return value > 0 && (value & (value - 1)) === 0;
+}
+
+function createEarthPlaceholderTexture(gl: WebGLRenderingContext): WebGLTexture | null {
+  const texture = gl.createTexture();
+  if (!texture) return null;
+  gl.bindTexture(gl.TEXTURE_2D, texture);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([8, 20, 44, 255]));
+  return texture;
 }
 
 function createLayer(gl: WebGLRenderingContext): Layer | null {
@@ -266,3 +424,4 @@ function compileShader(gl: WebGLRenderingContext, type: number, source: string):
   }
   return shader;
 }
+

@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { DENSITY_WAVE, GALAXY, layoutForWidth, NEBULA, POPULATION, STAR_HALO } from './config';
 import { FLOATS_PER_VERTEX, projectParticle, SPRITE, writeFrame, type FrameState } from './frame';
+import { evaluateJourney, JOURNEY } from './journey';
+import { generateMilkyWay, MILKY_WAY } from './milkyway';
 import { temperatureToRgb } from './palette';
 import { generateParticles, type Particle } from './particles';
 import { seededRandom } from './random';
@@ -245,3 +247,129 @@ describe('writeFrame', () => {
     expect(stars).toBeGreaterThan(0);
   });
 });
+
+describe('evaluateJourney', () => {
+  const layout = layoutForWidth(1440);
+
+  test('holds exact hero framing through zoomStart, then starts subtle 3D parallax before galaxy accelerates', () => {
+    for (const p of [0, JOURNEY.zoomStart]) {
+      const cam = evaluateJourney(p, 1440, 900, layout);
+      expect(cam.andromedaZoom).toBeCloseTo(layout.zoom, 9);
+      expect(cam.andromedaX).toBeCloseTo(1440 / 2 + layout.offsetX, 9);
+      expect(cam.andromedaY).toBeCloseTo(layout.offsetY, 9);
+      expect(cam.fieldStarDollyZ).toBe(0);
+      expect(cam.milkyWayVisibility).toBe(0);
+      expect(cam.sunAlpha).toBe(0);
+      expect(cam.earthAlpha).toBe(0);
+    }
+
+    // Shortly into scroll, space moves subtly while Andromeda barely shrinks yet.
+    const early = evaluateJourney(0.1, 1440, 900, layout);
+    expect(early.fieldStarDollyZ).toBeGreaterThan(0);
+    expect(early.andromedaScaleRatio).toBeGreaterThan(0.97);
+    expect(early.milkyWayVisibility).toBe(0);
+    expect(early.sunAlpha).toBe(0);
+    expect(early.earthAlpha).toBe(0);
+
+    // Nearer background stars glide farther inward than deeper ones (true 3D parallax).
+    const particles = generateParticles(seededRandom(1)).filter((p) => p.kind === 'background');
+    const nearStar = { ...particles[0], x: 500, y: 0, z: -450, radius: 500, angle: 0, angularSpeed: 0 };
+    const farStar = { ...particles[0], x: 500, y: 0, z: 450, radius: 500, angle: 0, angularSpeed: 0 };
+    const atTop = frameState({ scroll: 0 });
+    const drifting = frameState({ scroll: 0.2 });
+    const nearShift = Math.hypot(
+      projectParticle(nearStar, drifting).x - projectParticle(nearStar, atTop).x,
+      projectParticle(nearStar, drifting).y - projectParticle(nearStar, atTop).y,
+    );
+    const farShift = Math.hypot(
+      projectParticle(farStar, drifting).x - projectParticle(farStar, atTop).x,
+      projectParticle(farStar, drifting).y - projectParticle(farStar, atTop).y,
+    );
+    expect(nearShift).toBeGreaterThan(farShift * 1.8);
+  });
+
+  test('pulls back monotonically after zoomStart, starting slow then speeding up', () => {
+    const samples = [JOURNEY.zoomStart, 0.22, 0.4, 0.6, 0.8, 1].map((p) => evaluateJourney(p, 1440, 900, layout));
+    for (let i = 1; i < samples.length; i++) {
+      expect(samples[i].andromedaZoom).toBeLessThan(samples[i - 1].andromedaZoom);
+      expect(samples[i].cameraZ).toBeLessThanOrEqual(samples[i - 1].cameraZ);
+    }
+    // Perceived zoom velocity (log scale drop per equal travel step) increases over time.
+    const span = 1 - JOURNEY.zoomStart;
+    const earlyA = evaluateJourney(JOURNEY.zoomStart, 1440, 900, layout);
+    const earlyB = evaluateJourney(JOURNEY.zoomStart + span * 0.2, 1440, 900, layout);
+    const lateA = evaluateJourney(JOURNEY.zoomStart + span * 0.6, 1440, 900, layout);
+    const lateB = evaluateJourney(JOURNEY.zoomStart + span * 0.8, 1440, 900, layout);
+    const earlyLogDrop = Math.log(earlyA.andromedaScaleRatio / earlyB.andromedaScaleRatio);
+    const lateLogDrop = Math.log(lateA.andromedaScaleRatio / lateB.andromedaScaleRatio);
+    expect(earlyLogDrop).toBeGreaterThan(0);
+    expect(lateLogDrop).toBeGreaterThan(earlyLogDrop * 3);
+    expect(samples[samples.length - 1].andromedaScaleRatio).toBeCloseTo(JOURNEY.andromedaMinScale, 5);
+    expect(samples[samples.length - 1].milkyWayVisibility).toBe(1);
+  });
+
+  test('brings half of Earth up as the footer with the distant Sun shining from behind', () => {
+    const end = evaluateJourney(1, 1440, 900, layout);
+    expect(end.earthAlpha).toBe(1);
+    expect(end.sunAlpha).toBe(1);
+    // Earth's centre sits near the viewport bottom edge so its upper hemisphere forms the footer.
+    expect(end.earthY).toBeGreaterThanOrEqual(900);
+    expect(end.earthY - end.earthRadius).toBeLessThan(900 - 250);
+    // Sun sits above Earth's horizon and behind Earth (negative Z in view space).
+    expect(end.sunY).toBeLessThan(end.earthY - end.earthRadius);
+    expect(end.sunDirection[2]).toBeLessThan(0);
+  });
+});
+
+describe('generateMilkyWay', () => {
+  test('is reproducible for a given seed and keeps values in range', () => {
+    const a = generateMilkyWay(seededRandom(42));
+    const b = generateMilkyWay(seededRandom(42));
+    expect(a).toEqual(b);
+    expect(a.clouds.length).toBeGreaterThan(MILKY_WAY.cloudPuffs);
+    expect(a.stars.length).toBe(MILKY_WAY.bandStars + MILKY_WAY.haloStars + MILKY_WAY.brightStars);
+    expect(a.dustLanes.length).toBeGreaterThan(0);
+    expect(a.totalCount).toBe(a.clouds.length + a.stars.length + a.dustLanes.length);
+
+    for (const p of [...a.clouds, ...a.stars, ...a.dustLanes]) {
+      expect(p.size).toBeGreaterThan(0);
+      expect(p.brightness).toBeGreaterThanOrEqual(0);
+      expect(p.brightness).toBeLessThanOrEqual(1);
+      expect(p.z).toBeLessThan(JOURNEY.cameraStartZ);
+      for (const ch of p.color) {
+        expect(Number.isInteger(ch)).toBe(true);
+        expect(ch).toBeGreaterThanOrEqual(0);
+        expect(ch).toBeLessThanOrEqual(255);
+      }
+    }
+  });
+});
+
+describe('cosmic journey writeFrame', () => {
+  const particles = generateParticles(seededRandom(11));
+  const milkyWay = generateMilkyWay(seededRandom(11));
+  const buffer = () => new Float32Array((particles.length + milkyWay.totalCount) * FLOATS_PER_VERTEX);
+
+  test('preserves strict soft -> sharp -> dust ordering throughout the Milky Way transition', () => {
+    for (const scroll of [0, 0.35, 0.65, 1]) {
+      const out = buffer();
+      const { total, soft, emissive } = writeFrame(particles, frameState({ scroll }), out, seededRandom(1), milkyWay);
+      expect(soft).toBeGreaterThan(0);
+      expect(emissive).toBeGreaterThan(soft);
+      expect(total).toBeGreaterThan(emissive);
+      for (let i = 0; i < total; i++) {
+        const sprite = out[i * FLOATS_PER_VERTEX + 7];
+        expect(sprite === SPRITE.cloud).toBe(i < soft);
+        expect(sprite === SPRITE.dustLane).toBe(i >= emissive);
+      }
+    }
+  });
+
+  test('adds Milky Way clouds and stars as the camera backs into the galaxy', () => {
+    const atHero = writeFrame(particles, frameState({ scroll: 0 }), buffer(), seededRandom(1), milkyWay);
+    const inMilkyWay = writeFrame(particles, frameState({ scroll: 0.75 }), buffer(), seededRandom(1), milkyWay);
+    expect(inMilkyWay.soft).toBeGreaterThan(atHero.soft);
+    expect(inMilkyWay.emissive - inMilkyWay.soft).toBeGreaterThan(atHero.emissive - atHero.soft);
+  });
+});
+
