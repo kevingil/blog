@@ -6,7 +6,10 @@ use reqwest::{Url, header::LOCATION};
 use scraper::{Html, Selector};
 
 use crate::{
-    core::article::{ExternalImage, ExternalPage, ExternalPagePort},
+    core::{
+        article::{ExternalImage, ExternalPage, ExternalPagePort},
+        storage::{RemoteImage, RemoteImageSource},
+    },
     error::AppError,
 };
 
@@ -174,6 +177,22 @@ impl HttpExternalPages {
             bytes: body,
             content_type: sniffed.0.to_owned(),
             extension: sniffed.1.to_owned(),
+        })
+    }
+}
+
+#[async_trait]
+impl RemoteImageSource for HttpExternalPages {
+    async fn fetch_image(&self, url: &str) -> Result<RemoteImage, AppError> {
+        let start = parse_public_url(url)?;
+        let (_, content_type, body) = self.get_limited(&start, MAX_IMAGE_BYTES).await?;
+        let (content_type, extension) = image_type(&content_type, &body).ok_or_else(|| {
+            AppError::InvalidInput("that link is not a supported image".to_owned())
+        })?;
+        Ok(RemoteImage {
+            bytes: body,
+            content_type: content_type.to_owned(),
+            extension: extension.to_owned(),
         })
     }
 }

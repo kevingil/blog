@@ -214,6 +214,16 @@ export type CreateSourceRequest = {
     } | null;
 };
 
+/**
+ * Ask for a link that accepts one multipart upload without a bearer token.
+ */
+export type CreateUploadLinkRequest = {
+    /**
+     * Storage key the uploaded file will be written to, such as `blog/my-article/figure-1.png`.
+     */
+    key: string;
+};
+
 export type DashboardResponse = {
     summary: DashboardSummaryResponse;
     hours: Array<CountPointResponse>;
@@ -461,6 +471,21 @@ export type ImageGenerationStatus = {
     outputUrl: string;
     request_id: string;
     output_url: string;
+};
+
+/**
+ * Copy an image from a public URL into storage.
+ */
+export type ImportFileRequest = {
+    /**
+     * Public http(s) URL of the image.
+     */
+    url: string;
+    /**
+     * Storage key to write, such as `blog/my-article/hero.jpg`. When it has no
+     * extension, one is added from the image type.
+     */
+    key: string;
 };
 
 export type InsightListResponse = {
@@ -1595,6 +1620,18 @@ export type SuccessResponseUploadFileResponse = {
     };
 };
 
+export type SuccessResponseUploadLinkResponse = {
+    data: {
+        /**
+         * POST a multipart form with a `file` field here, for example
+         * `curl -F file=@figure-1.png <upload_url>`. No Authorization header is needed.
+         */
+        upload_url: string;
+        key: string;
+        expires_at: string;
+    };
+};
+
 export type SuccessResponseUserProfileResponse = {
     data: {
         id: string;
@@ -1956,6 +1993,20 @@ export type UploadFileResponse = {
     blurhash?: string | null;
     web_url?: string | null;
     preview_url?: string | null;
+};
+
+export type UploadLinkResponse = {
+    /**
+     * POST a multipart form with a `file` field here, for example
+     * `curl -F file=@figure-1.png <upload_url>`. No Authorization header is needed.
+     */
+    upload_url: string;
+    key: string;
+    expires_at: string;
+};
+
+export type UploadWithLinkRequest = {
+    file: Blob | File;
 };
 
 export type UpsertArticleSource = {
@@ -4601,6 +4652,26 @@ export type UpdateStorageFolderResponses = {
 
 export type UpdateStorageFolderResponse = UpdateStorageFolderResponses[keyof UpdateStorageFolderResponses];
 
+export type ImportStorageFileData = {
+    body: ImportFileRequest;
+    path?: never;
+    query?: never;
+    url: '/storage/import';
+};
+
+export type ImportStorageFileErrors = {
+    400: ErrorEnvelope;
+    401: ErrorEnvelope;
+};
+
+export type ImportStorageFileError = ImportStorageFileErrors[keyof ImportStorageFileErrors];
+
+export type ImportStorageFileResponses = {
+    200: SuccessResponseUploadFileResponse;
+};
+
+export type ImportStorageFileResponse = ImportStorageFileResponses[keyof ImportStorageFileResponses];
+
 export type UploadStorageFileData = {
     body: UploadFileRequest;
     path?: never;
@@ -4621,6 +4692,51 @@ export type UploadStorageFileResponses = {
 };
 
 export type UploadStorageFileResponse = UploadStorageFileResponses[keyof UploadStorageFileResponses];
+
+export type CreateUploadLinkData = {
+    body: CreateUploadLinkRequest;
+    path?: never;
+    query?: never;
+    url: '/storage/upload-links';
+};
+
+export type CreateUploadLinkErrors = {
+    400: ErrorEnvelope;
+    401: ErrorEnvelope;
+};
+
+export type CreateUploadLinkError = CreateUploadLinkErrors[keyof CreateUploadLinkErrors];
+
+export type CreateUploadLinkResponses = {
+    200: SuccessResponseUploadLinkResponse;
+};
+
+export type CreateUploadLinkResponse = CreateUploadLinkResponses[keyof CreateUploadLinkResponses];
+
+export type UploadWithLinkData = {
+    body: UploadWithLinkRequest;
+    path: {
+        /**
+         * Token from createUploadLink
+         */
+        token: string;
+    };
+    query?: never;
+    url: '/storage/upload-links/{token}';
+};
+
+export type UploadWithLinkErrors = {
+    400: ErrorEnvelope;
+    401: ErrorEnvelope;
+};
+
+export type UploadWithLinkError = UploadWithLinkErrors[keyof UploadWithLinkErrors];
+
+export type UploadWithLinkResponses = {
+    200: SuccessResponseUploadFileResponse;
+};
+
+export type UploadWithLinkResponse = UploadWithLinkResponses[keyof UploadWithLinkResponses];
 
 export type DeleteStorageFileData = {
     body?: never;

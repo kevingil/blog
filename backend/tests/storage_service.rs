@@ -4,8 +4,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use async_trait::async_trait;
 use blog_backend::{
     core::storage::{
-        ObjectEntry, ObjectListing, ObjectStore, StorageService, UploadFile, UploadRepository,
-        VariantKind,
+        ObjectEntry, ObjectListing, ObjectStore, StorageService, UploadFile, UploadListing,
+        UploadRepository, VariantKind,
     },
     error::AppError,
 };
@@ -87,35 +87,61 @@ impl ObjectStore for MemoryObjectStore {
     }
 }
 
+fn at(seconds: i64) -> chrono::DateTime<chrono::Utc> {
+    Utc.timestamp_opt(seconds, 0)
+        .single()
+        .unwrap_or_else(Utc::now)
+}
+
 #[tokio::test]
-async fn listing_preserves_go_format_sort_url_and_folder_rules() {
+async fn listing_reads_upload_rows_newest_first_without_calling_the_bucket() {
     let store = Arc::new(MemoryObjectStore::default());
-    {
-        let mut state = store.state();
-        state.listing = ObjectListing {
-            objects: vec![
-                ObjectEntry {
-                    key: "images/old.jpg".to_owned(),
-                    last_modified: Utc.timestamp_opt(10, 0).single().unwrap_or_else(Utc::now),
-                    size: 1536,
-                },
-                ObjectEntry {
-                    key: "images/new.PNG".to_owned(),
-                    last_modified: Utc.timestamp_opt(20, 0).single().unwrap_or_else(Utc::now),
-                    size: 1024,
-                },
-            ],
-            common_prefixes: vec![
-                "images/zebra/".to_owned(),
-                "images/.hidden/".to_owned(),
-                "images/alpha/".to_owned(),
-            ],
-        };
-    }
+    let uploads = Arc::new(MemoryUploads::default());
     let service = StorageService::new(
         store.clone(),
         "https://cdn.example.test",
         CancellationToken::new(),
+    )
+    .with_uploads(uploads.clone());
+    let entries = [
+        ObjectEntry {
+            key: "images/old.jpg".to_owned(),
+            last_modified: at(10),
+            size: 1536,
+        },
+        ObjectEntry {
+            key: "images/new.PNG".to_owned(),
+            last_modified: at(20),
+            size: 1024,
+        },
+        ObjectEntry {
+            key: "images/zebra/a.jpg".to_owned(),
+            last_modified: at(30),
+            size: 10,
+        },
+        ObjectEntry {
+            key: "images/.hidden/b.jpg".to_owned(),
+            last_modified: at(15),
+            size: 10,
+        },
+        ObjectEntry {
+            key: "images/alpha/".to_owned(),
+            last_modified: at(5),
+            size: 0,
+        },
+        ObjectEntry {
+            key: ".variants/web/images/old.jpg".to_owned(),
+            last_modified: at(40),
+            size: 10,
+        },
+    ];
+    for entry in &entries {
+        let recorded = service.record_existing_object(entry).await;
+        assert!(recorded.is_ok());
+    }
+    assert_eq!(
+        service.record_existing_object(&entries[0]).await.ok(),
+        Some(false)
     );
     let result = service.list_files("images/").await;
     assert!(result.is_ok());
@@ -136,8 +162,10 @@ async fn listing_preserves_go_format_sort_url_and_folder_rules() {
         "https://cdn.example.test/images/new.PNG"
     );
     assert!(!result.files[0].is_image);
+    assert!(result.files[0].id.is_some());
     assert_eq!(result.files[1].size, "1.00 KiB");
     assert!(result.files[1].is_image);
+    assert_eq!(result.files[1].last_modified, at(10));
     assert_eq!(
         result
             .folders
@@ -148,10 +176,105 @@ async fn listing_preserves_go_format_sort_url_and_folder_rules() {
     );
     assert!(result.folders[0].is_hidden);
     assert_eq!(result.folders[0].path, "images/.hidden/");
-    assert!(result.folders.iter().all(|folder| folder.file_count == 0));
+    assert_eq!(result.folders[0].file_count, 1);
+    assert_eq!(result.folders[1].file_count, 0);
+    assert_eq!(result.folders[1].last_modified, at(5));
+    assert_eq!(result.folders[2].file_count, 1);
+    assert_eq!(result.folders[2].last_modified, at(30));
+    assert!(store.state().operations.is_empty());
+    let root = service.list_files("").await.unwrap();
+    assert!(root.folders.iter().all(|folder| folder.name != ".variants"));
+    assert!(
+        root.files
+            .iter()
+            .all(|file| !file.key.starts_with(".variants/"))
+    );
+}
+
+#[tokio::test]
+async fn recording_an_existing_object_keeps_the_stored_row() {
+    let store = Arc::new(MemoryObjectStore::default());
+    let uploads = Arc::new(MemoryUploads::default());
+    let service = StorageService::new(
+        store.clone(),
+        "https://cdn.example.test",
+        CancellationToken::new(),
+    )
+    .with_uploads(uploads.clone());
+    let id = uuid::Uuid::new_v4();
+    let inserted = uploads
+        .insert_if_absent(
+            UploadFile {
+                id,
+                s3_key: "images/old.jpg".to_owned(),
+                public_url: "https://cdn.example.test/images/old.jpg".to_owned(),
+                filename: "old.jpg".to_owned(),
+                directory_path: "images".to_owned(),
+                content_type: "image/jpeg".to_owned(),
+                byte_size: 50,
+                width: Some(8),
+                height: Some(8),
+                blurhash: Some("LTPJVz|_fQ|_|_sofQsofQfQfQfQ".to_owned()),
+                created_by: None,
+                web: None,
+                preview: None,
+            },
+            at(10),
+        )
+        .await;
+    assert_eq!(inserted.ok(), Some(true));
+    let again = service
+        .record_existing_object(&ObjectEntry {
+            key: "images/old.jpg".to_owned(),
+            last_modified: at(99),
+            size: 9999,
+        })
+        .await;
+    assert_eq!(again.ok(), Some(false));
+    let saved = uploads.find_by_id(id).await.unwrap().unwrap();
+    assert_eq!(saved.byte_size, 50);
     assert_eq!(
-        store.state().operations,
-        vec![Operation::List("images/".to_owned(), Some("/".to_owned()))]
+        saved.blurhash.as_deref(),
+        Some("LTPJVz|_fQ|_|_sofQsofQfQfQfQ")
+    );
+    assert_eq!(saved.width, Some(8));
+    let listed = service.list_files("images/").await.unwrap();
+    assert_eq!(listed.files.len(), 1);
+    assert_eq!(listed.files[0].last_modified, at(10));
+    assert_eq!(
+        listed.files[0].blurhash.as_deref(),
+        Some("LTPJVz|_fQ|_|_sofQsofQfQfQfQ")
+    );
+    assert!(store.state().operations.is_empty());
+}
+
+#[tokio::test]
+async fn created_folder_is_listed_from_the_database() {
+    let store = Arc::new(MemoryObjectStore::default());
+    let uploads = Arc::new(MemoryUploads::default());
+    let service = StorageService::new(
+        store.clone(),
+        "https://cdn.example.test",
+        CancellationToken::new(),
+    )
+    .with_uploads(uploads);
+    assert!(service.create_folder("drafts").await.is_ok());
+    let listed = service.list_files("").await.unwrap();
+    assert_eq!(
+        listed
+            .folders
+            .iter()
+            .map(|folder| folder.path.as_str())
+            .collect::<Vec<_>>(),
+        vec!["drafts/"]
+    );
+    assert!(listed.files.is_empty());
+    assert!(
+        store
+            .state()
+            .operations
+            .iter()
+            .all(|operation| !matches!(operation, Operation::List(_, _)))
     );
 }
 
@@ -181,15 +304,12 @@ async fn folder_move_is_sequential_and_preserves_partial_failure_boundary() {
     );
     let result = service.update_folder("old/", "new/").await;
     assert!(matches!(result, Err(AppError::External(_))));
-    assert_eq!(
-        store.state().operations,
-        vec![
-            Operation::List("old/".to_owned(), None),
-            Operation::Copy("old/a.txt".to_owned(), "new/a.txt".to_owned()),
-            Operation::Delete("old/a.txt".to_owned()),
-            Operation::Copy("old/b.txt".to_owned(), "new/b.txt".to_owned()),
-        ]
-    );
+    assert_eq!(store.state().operations, vec![
+        Operation::List("old/".to_owned(), None),
+        Operation::Copy("old/a.txt".to_owned(), "new/a.txt".to_owned()),
+        Operation::Delete("old/a.txt".to_owned()),
+        Operation::Copy("old/b.txt".to_owned(), "new/b.txt".to_owned()),
+    ]);
 }
 
 #[tokio::test]
@@ -209,14 +329,11 @@ async fn folder_creation_upload_and_url_prefix_preserve_exact_keys() {
             .is_ok()
     );
     assert_eq!(service.url_prefix(), "https://cdn.example.test/");
-    assert_eq!(
-        store.state().operations,
-        vec![
-            Operation::Put("drafts/".to_owned(), Vec::new()),
-            Operation::Put("published/".to_owned(), Vec::new()),
-            Operation::Put("drafts/post.md".to_owned(), b"post".to_vec()),
-        ]
-    );
+    assert_eq!(store.state().operations, vec![
+        Operation::Put("drafts/".to_owned(), Vec::new()),
+        Operation::Put("published/".to_owned(), Vec::new()),
+        Operation::Put("drafts/post.md".to_owned(), b"post".to_vec()),
+    ]);
 }
 
 #[tokio::test]
@@ -270,31 +387,49 @@ async fn generate_blurhash_reads_the_stored_image() {
 }
 
 #[derive(Default)]
+struct MemoryState {
+    files: Vec<UploadFile>,
+    created_at: std::collections::HashMap<String, chrono::DateTime<chrono::Utc>>,
+}
+
+#[derive(Default)]
 struct MemoryUploads {
-    files: Mutex<Vec<UploadFile>>,
+    state: Mutex<MemoryState>,
     attached: Mutex<Vec<UploadFile>>,
+}
+
+impl MemoryUploads {
+    fn state(&self) -> MutexGuard<'_, MemoryState> {
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
 }
 
 #[async_trait]
 impl UploadRepository for MemoryUploads {
     async fn upsert(&self, file: UploadFile) -> Result<UploadFile, AppError> {
-        let mut files = self
+        let mut state = self.state();
+        if let Some(existing) = state
             .files
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(existing) = files.iter_mut().find(|stored| stored.s3_key == file.s3_key) {
+            .iter_mut()
+            .find(|stored| stored.s3_key == file.s3_key)
+        {
             *existing = file.clone();
         } else {
-            files.push(file.clone());
+            state
+                .created_at
+                .entry(file.s3_key.clone())
+                .or_insert_with(Utc::now);
+            state.files.push(file.clone());
         }
         Ok(file)
     }
 
     async fn find_by_id(&self, id: uuid::Uuid) -> Result<Option<UploadFile>, AppError> {
         Ok(self
+            .state()
             .files
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .iter()
             .find(|file| file.id == id)
             .cloned())
@@ -306,13 +441,46 @@ impl UploadRepository for MemoryUploads {
 
     async fn find_by_keys(&self, keys: &[String]) -> Result<Vec<UploadFile>, AppError> {
         Ok(self
+            .state()
             .files
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .iter()
             .filter(|file| keys.iter().any(|key| key == &file.s3_key))
             .cloned()
             .collect())
+    }
+
+    async fn list_tree(&self, _directory: &str) -> Result<Vec<UploadListing>, AppError> {
+        let state = self.state();
+        Ok(state
+            .files
+            .iter()
+            .map(|file| UploadListing {
+                created_at: state
+                    .created_at
+                    .get(&file.s3_key)
+                    .copied()
+                    .unwrap_or_else(Utc::now),
+                file: file.clone(),
+            })
+            .collect())
+    }
+
+    async fn insert_if_absent(
+        &self,
+        file: UploadFile,
+        created_at: chrono::DateTime<chrono::Utc>,
+    ) -> Result<bool, AppError> {
+        let mut state = self.state();
+        if state
+            .files
+            .iter()
+            .any(|stored| stored.s3_key == file.s3_key)
+        {
+            return Ok(false);
+        }
+        state.created_at.insert(file.s3_key.clone(), created_at);
+        state.files.push(file);
+        Ok(true)
     }
 
     async fn find_by_public_url(&self, _url: &str) -> Result<Option<UploadFile>, AppError> {
@@ -365,7 +533,7 @@ async fn generate_blurhash_saves_the_hash_on_the_upload() {
     assert!(store.put("images/red.png", png).await.is_ok());
     let uploads = Arc::new(MemoryUploads::default());
     let owner = uuid::Uuid::new_v4();
-    uploads.files.lock().unwrap().push(UploadFile {
+    uploads.state().files.push(UploadFile {
         id: owner,
         s3_key: "images/red.png".to_owned(),
         public_url: "https://cdn.example.test/images/red.png".to_owned(),
@@ -524,7 +692,7 @@ async fn large_upload_records_web_and_preview_renditions_and_delete_removes_them
         );
     }
 
-    let saved = uploads.files.lock().unwrap()[0].clone();
+    let saved = uploads.state().files[0].clone();
     let asset = saved.asset();
     assert_eq!(asset.url, "https://kevingil.com/media/blog/cover.png");
     assert_eq!(
@@ -543,14 +711,11 @@ async fn large_upload_records_web_and_preview_renditions_and_delete_removes_them
             _ => None,
         })
         .collect();
-    assert_eq!(
-        deleted,
-        vec![
-            "blog/cover.png".to_owned(),
-            ".variants/web/blog/cover.png".to_owned(),
-            ".variants/preview/blog/cover.png".to_owned(),
-        ]
-    );
+    assert_eq!(deleted, vec![
+        "blog/cover.png".to_owned(),
+        ".variants/web/blog/cover.png".to_owned(),
+        ".variants/preview/blog/cover.png".to_owned(),
+    ]);
 }
 
 #[tokio::test]
@@ -568,7 +733,7 @@ async fn small_upload_keeps_only_the_original_and_preview_falls_back() {
         .await
         .unwrap();
     assert!(recorded.web.is_none() && recorded.preview.is_none());
-    let asset = uploads.files.lock().unwrap()[0].asset();
+    let asset = uploads.state().files[0].asset();
     assert_eq!(asset.web_url, None);
     assert_eq!(asset.preview_url, None);
 }

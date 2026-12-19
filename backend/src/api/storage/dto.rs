@@ -147,3 +147,35 @@ pub struct UpdateFolderRequest {
 pub struct SuccessFlagResponse {
     pub success: bool,
 }
+
+/// Copy an image from a public URL into storage.
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+pub struct ImportFileRequest {
+    /// Public http(s) URL of the image.
+    pub url: String,
+    /// Storage key to write, such as `blog/my-article/hero.jpg`. When it has no
+    /// extension, one is added from the image type.
+    pub key: String,
+}
+
+/// Ask for a link that accepts one multipart upload without a bearer token.
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+pub struct CreateUploadLinkRequest {
+    /// Storage key the uploaded file will be written to, such as `blog/my-article/figure-1.png`.
+    pub key: String,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct UploadLinkResponse {
+    /// POST a multipart form with a `file` field here, for example
+    /// `curl -F file=@figure-1.png <upload_url>`. No Authorization header is needed.
+    pub upload_url: String,
+    pub key: String,
+    pub expires_at: chrono::DateTime<chrono::Utc>,
+}
+
+#[derive(Debug, Clone, ToSchema)]
+pub struct UploadWithLinkRequest {
+    #[schema(value_type = String, format = Binary)]
+    pub file: String,
+}

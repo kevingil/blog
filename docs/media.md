@@ -1,8 +1,8 @@
 # Media: uploads, renditions, and delivery
 
-The uploads browser and editor image picker list files directly from object storage (R2 in production, MinIO locally). They show existing images even when Postgres has no matching `upload_files` row. Postgres adds the upload ID, dimensions, blurhash, and rendition URLs when available.
+The uploads browser and editor image picker list and sort `upload_files`. Postgres is the inventory (name, folder, byte size, `created_at`). Object bytes stay in the bucket (R2 in production, MinIO locally). The browser does not call ListObjects. Files are newest-first by `created_at`. Folders come from `directory_path` and are ordered by name.
 
-Existing article covers and body images can still load from their original URLs before backfill. Keep the old public bucket URL working until you have rewritten the stored URLs and verified that both covers and inline images load from `https://kevingil.com/media/<key>`.
+Readers load images from `https://kevingil.com/media/<key>`. Article covers and body images keep their stored URLs until the URL pass below rewrites them.
 
 ## Three renditions, one blurhash
 
@@ -17,7 +17,7 @@ Every raster upload keeps up to three files. All of them share the row's single 
 - Opaque images are re-encoded as JPEG (quality 82). Images with real transparency stay PNG.
 - A rendition is not written when the original is already within its size and under 200 KB, or when the re-encode would be larger than the original. GIFs (animation) and SVGs keep only the original.
 - `upload_files` records each rendition in `web_*` and `preview_*` columns (key, content type, byte size, width, height) and stamps `variants_generated_at`. A NULL rendition means "use the next larger one".
-- `.variants/` starts with a dot, so the uploads browser lists it as a hidden folder.
+- `.variants/` is not a folder in the uploads browser. Renditions are columns on the original row.
 
 The API exposes the renditions on every `ImageAsset` (`url`, `web_url`, `preview_url`, `blurhash`, `width`, `height`) and on storage listings and upload responses. `preview_url` already falls back to `web_url`. The frontend picks with `previewSrc`, `webSrc`, and `originalSrc` in `frontend/src/lib/media.ts`, each falling back to the next larger rendition.
 
@@ -42,7 +42,7 @@ Production settings once the Worker is deployed:
 | `S3_URL_PREFIX` (Fly) | `https://kevingil.com/media` |
 | `VITE_PUBLIC_S3_URL_PREFIX` (Cloudflare build) | `https://kevingil.com/media` |
 
-Local development keeps MinIO's `http://localhost:9000/blog` prefix; renditions are still written and listed there.
+Local development keeps MinIO's `http://localhost:9000/blog` prefix; renditions are still written there.
 
 ## Public and private
 
@@ -56,6 +56,27 @@ A later step can narrow the public surface further, for example serving only web
 ## Backfill
 
 `backend/src/bin/backfill_media.rs` (`backfill-media`) is a one-off tool. It is not part of the API, the Fly release command, or CI. Run it by hand from a workstation with production credentials, after the migration `20261215120000_upload_variants` has been applied and the Worker is serving `/media/*`. Every pass is a dry run unless `--apply`, and every pass is safe to repeat.
+
+### Inventory (required before the uploads browser is complete)
+
+`--pass inventory` lists the bucket and inserts one `upload_files` row for each object that does not already have one. It skips `.variants/`. It does not download objects, and it does not write or delete anything in the bucket. An existing row is left unchanged, including its blurhash, renditions, byte size, and `created_at`. A new row copies the object's R2 last-modified time into `created_at`, so the library keeps that order, and uses `S3_URL_PREFIX` as its public URL.
+
+Run this against production before you deploy the API that lists from Postgres, or immediately after, before you use the uploads browser. Until it has run, the browser shows only rows already in `upload_files`.
+
+`env/production.env` (copied from `env/production.env.example`) needs the production `DATABASE_URL` and the R2 credentials for the Fly app `kevingil-blog`. The bucket name and endpoint are the `S3_BUCKET` and `S3_ENDPOINT` values in `fly.toml` (`blog`, and the Cloudflare R2 S3 API endpoint). `S3_URL_PREFIX` stays `https://kevingil.com/media`.
+
+```bash
+run() { ./scripts/with-env.sh env/production.env \
+  cargo run --release --locked --manifest-path backend/Cargo.toml --bin backfill-media -- "$@"; }
+
+run --pass inventory                 # Preview counts. Inserts nothing.
+run --pass inventory --limit 5 --apply   # Record five missing objects and check the uploads browser.
+run --pass inventory --apply         # Record the rest. Safe to repeat.
+```
+
+`--key-prefix images/` limits the listing to one folder. Ctrl-C stops after the current row; run the same command again to continue. `--pass all` does not include this pass.
+
+The URL and rendition passes below are unchanged. Inventory does not replace them: it only fills in rows for objects the database does not know about yet.
 
 ```bash
 # env/production.env (from env/production.env.example) with the production

@@ -9,20 +9,70 @@ use axum::{
 
 use crate::{
     api::{auth::AuthenticatedAccount, request::JsonBody, response::SuccessResponse},
+    core::storage::RecordedUpload,
     core::storage::VariantKind,
     error::AppError,
 };
 
 use super::{
     dto::{
-        CreateFolderRequest, GenerateBlurhashRequest, GenerateBlurhashResponse, ListFilesQuery,
-        ListFilesResponse, SuccessFlagResponse, UpdateFolderRequest, UploadFileRequest,
-        UploadFileResponse,
+        CreateFolderRequest, CreateUploadLinkRequest, GenerateBlurhashRequest,
+        GenerateBlurhashResponse, ImportFileRequest, ListFilesQuery, ListFilesResponse,
+        SuccessFlagResponse, UpdateFolderRequest, UploadFileRequest, UploadFileResponse,
+        UploadLinkResponse, UploadWithLinkRequest,
     },
     state::StorageState,
 };
 
 type ApiResult<T> = Result<Json<SuccessResponse<T>>, AppError>;
+
+fn upload_response(recorded: RecordedUpload) -> UploadFileResponse {
+    let web_url = recorded.variant_url(VariantKind::Web);
+    let preview_url = recorded
+        .variant_url(VariantKind::Preview)
+        .or_else(|| web_url.clone());
+    UploadFileResponse {
+        web_url,
+        preview_url,
+        success: true,
+        url: recorded.url,
+        key: recorded.key,
+        id: recorded.id,
+        content_type: recorded.content_type,
+        byte_size: recorded.byte_size,
+        width: recorded.width,
+        height: recorded.height,
+        blurhash: recorded.blurhash,
+    }
+}
+
+/// A storage key an agent may write: relative, no `.`/`..` or empty segments,
+/// and not inside the renditions folder that `put_recorded` manages.
+fn writable_key(raw: &str) -> Result<String, AppError> {
+    let key = raw.trim();
+    let invalid = |reason: &str| AppError::InvalidInput(format!("key {reason}"));
+    if key.is_empty() || key.len() > 512 {
+        return Err(invalid("must be between 1 and 512 characters"));
+    }
+    if key.starts_with('/') || key.ends_with('/') || key.contains('\\') {
+        return Err(invalid(
+            "must be a relative file path such as blog/post/hero.jpg",
+        ));
+    }
+    if key.chars().any(char::is_control) {
+        return Err(invalid("must not contain control characters"));
+    }
+    if key
+        .split('/')
+        .any(|segment| segment.is_empty() || segment == "." || segment == "..")
+    {
+        return Err(invalid("must not contain '.', '..', or empty segments"));
+    }
+    if key.starts_with(crate::core::storage::VARIANTS_PREFIX.trim_end_matches('/')) {
+        return Err(invalid("must not be inside the renditions folder"));
+    }
+    Ok(key.to_owned())
+}
 
 async fn file_bytes(field: Field<'_>) -> Result<Vec<u8>, AppError> {
     match field.bytes().await {
@@ -125,23 +175,7 @@ pub async fn upload_file(
             Some(_authenticated.0.into_inner()),
         )
         .await?;
-    let web_url = recorded.variant_url(VariantKind::Web);
-    let preview_url = recorded
-        .variant_url(VariantKind::Preview)
-        .or_else(|| web_url.clone());
-    Ok(Json(SuccessResponse::new(UploadFileResponse {
-        web_url,
-        preview_url,
-        success: true,
-        url: recorded.url,
-        key: recorded.key,
-        id: recorded.id,
-        content_type: recorded.content_type,
-        byte_size: recorded.byte_size,
-        width: recorded.width,
-        height: recorded.height,
-        blurhash: recorded.blurhash,
-    })))
+    Ok(Json(SuccessResponse::new(upload_response(recorded))))
 }
 
 #[utoipa::path(
@@ -283,4 +317,153 @@ pub async fn update_folder(
     Ok(Json(SuccessResponse::new(SuccessFlagResponse {
         success: true,
     })))
+}
+
+#[utoipa::path(
+    post,
+    path = "/storage/import",
+    request_body = ImportFileRequest,
+    responses(
+        (status = 200, body = SuccessResponse<UploadFileResponse>),
+        (status = 400, body = crate::error::ErrorEnvelope),
+        (status = 401, body = crate::error::ErrorEnvelope)
+    ),
+    security(("bearerAuth" = [])),
+    tag = "storage",
+    operation_id = "importStorageFile",
+    description = "Download an image from a public URL and store it like an upload, with web and preview renditions and a blurhash. Use the returned url in article markdown or as image_url."
+)]
+pub async fn import_file(
+    authenticated: AuthenticatedAccount,
+    State(state): State<StorageState>,
+    JsonBody(request): JsonBody<ImportFileRequest>,
+) -> ApiResult<UploadFileResponse> {
+    let mut key = writable_key(&request.key)?;
+    let image = state
+        .remote_images()?
+        .fetch_image(request.url.trim())
+        .await?;
+    let file_name = key.rsplit('/').next().unwrap_or_default();
+    if !file_name.contains('.') {
+        key = format!("{key}.{}", image.extension);
+    }
+    let recorded = state
+        .service()?
+        .put_recorded(
+            &key,
+            &image.content_type,
+            image.bytes,
+            Some(authenticated.0.into_inner()),
+        )
+        .await?;
+    Ok(Json(SuccessResponse::new(upload_response(recorded))))
+}
+
+#[utoipa::path(
+    post,
+    path = "/storage/upload-links",
+    request_body = CreateUploadLinkRequest,
+    responses(
+        (status = 200, body = SuccessResponse<UploadLinkResponse>),
+        (status = 400, body = crate::error::ErrorEnvelope),
+        (status = 401, body = crate::error::ErrorEnvelope)
+    ),
+    security(("bearerAuth" = [])),
+    tag = "storage",
+    operation_id = "createUploadLink",
+    description = "Get a link, valid for 15 minutes, that stores one local file at key. Send it from a shell with `curl -F file=@photo.jpg <upload_url>`; no Authorization header is needed. The upload gets web and preview renditions and a blurhash, and the curl response is the same as /storage/upload."
+)]
+pub async fn create_upload_link(
+    authenticated: AuthenticatedAccount,
+    State(state): State<StorageState>,
+    JsonBody(request): JsonBody<CreateUploadLinkRequest>,
+) -> ApiResult<UploadLinkResponse> {
+    let key = writable_key(&request.key)?;
+    let links = state.upload_links()?;
+    let (token, expires_at) =
+        links
+            .signer
+            .issue(&key, authenticated.0.into_inner(), chrono::Utc::now());
+    Ok(Json(SuccessResponse::new(UploadLinkResponse {
+        upload_url: format!("{}/storage/upload-links/{token}", links.public_api_url),
+        key,
+        expires_at,
+    })))
+}
+
+#[utoipa::path(
+    post,
+    path = "/storage/upload-links/{token}",
+    params(("token" = String, Path, description = "Token from createUploadLink")),
+    request_body(content = UploadWithLinkRequest, content_type = "multipart/form-data"),
+    responses(
+        (status = 200, body = SuccessResponse<UploadFileResponse>),
+        (status = 400, body = crate::error::ErrorEnvelope),
+        (status = 401, body = crate::error::ErrorEnvelope)
+    ),
+    tag = "storage",
+    operation_id = "uploadWithLink",
+    description = "Send one file with a multipart form field named file. Call it from a shell with curl, not from execute: execute only sends JSON."
+)]
+pub async fn upload_with_link(
+    State(state): State<StorageState>,
+    Path(token): Path<String>,
+    multipart: Result<Multipart, MultipartRejection>,
+) -> ApiResult<UploadFileResponse> {
+    let grant = state
+        .upload_links()?
+        .signer
+        .verify(&token, chrono::Utc::now())?;
+    let mut multipart =
+        multipart.map_err(|_| AppError::InvalidInput("Invalid request body".to_owned()))?;
+    let mut file = None;
+    let mut content_type = None;
+    while let Some(field) = multipart
+        .next_field()
+        .await
+        .map_err(|_| AppError::InvalidInput("Invalid request body".to_owned()))?
+    {
+        if field.name() == Some("file") && file.is_none() {
+            content_type = field.content_type().map(str::to_owned);
+            file = Some(file_bytes(field).await?);
+        }
+    }
+    let file = file.ok_or_else(|| AppError::InvalidInput("File is required".to_owned()))?;
+    let recorded = state
+        .service()?
+        .put_recorded(
+            &grant.key,
+            content_type
+                .as_deref()
+                .unwrap_or("application/octet-stream"),
+            file,
+            Some(grant.account_id),
+        )
+        .await?;
+    Ok(Json(SuccessResponse::new(upload_response(recorded))))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::writable_key;
+
+    #[test]
+    fn writable_keys_are_relative_file_paths() {
+        assert_eq!(
+            writable_key(" blog/post/hero.jpg ").ok().as_deref(),
+            Some("blog/post/hero.jpg")
+        );
+        for bad in [
+            "",
+            "/abs.jpg",
+            "dir/",
+            "a/../b.jpg",
+            "a//b.jpg",
+            "./a.jpg",
+            ".variants/web/a.jpg",
+            "a\\b.jpg",
+        ] {
+            assert!(writable_key(bad).is_err(), "{bad:?} should be refused");
+        }
+    }
 }

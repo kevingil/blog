@@ -3,6 +3,6 @@ mod handlers;
 mod routes;
 mod state;
 
-pub use dto::UploadFileRequest;
+pub use dto::{UploadFileRequest, UploadWithLinkRequest};
 pub use routes::router;
 pub use state::StorageState;

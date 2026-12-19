@@ -1,7 +1,8 @@
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 
@@ -10,10 +11,11 @@ use crate::error::AppError;
 use uuid::Uuid;
 
 use super::{
-    FileData, FolderData, ObjectListing, ProcessedImage, StoredVariant, UploadFile,
-    UploadRepository, VariantKind,
+    FileData, FolderData, ObjectEntry, ObjectListing, ProcessedImage, StoredVariant, UploadFile,
+    UploadListing, UploadRepository, VariantKind,
     heif::{is_heif_upload, transcode_heif_to_jpeg, with_jpeg_extension},
-    process_image, wants_variants,
+    in_directory_tree, is_rendition_key, object_filename, parent_directory, process_image,
+    wants_variants,
 };
 
 #[async_trait]
@@ -98,71 +100,52 @@ impl StorageService {
     }
 
     pub async fn list_files(&self, prefix: &str) -> Result<ListResult, AppError> {
-        let listing = tokio::select! {
+        let Some(uploads) = &self.uploads else {
+            return Ok(ListResult {
+                files: Vec::new(),
+                folders: Vec::new(),
+            });
+        };
+        let directory = prefix.trim().trim_matches('/').to_owned();
+        let rows = tokio::select! {
             biased;
             () = self.cancellation.cancelled() => return Err(AppError::internal("request cancelled")),
-            result = self.store.list(prefix, Some("/")) => result?,
+            result = uploads.list_tree(&directory) => result?,
         };
-        let mut files = listing
-            .objects
-            .into_iter()
-            .map(|object| FileData {
-                url: format!("{}/{}", self.url_prefix, object.key),
-                is_image: is_image_file(&object.key),
-                size: format_byte_size(object.size),
-                size_raw: object.size,
-                key: object.key,
-                last_modified: object.last_modified,
-                id: None,
-                blurhash: None,
-                width: None,
-                height: None,
-                web_url: None,
-                preview_url: None,
-            })
-            .collect::<Vec<_>>();
-        let mut folders = listing
-            .common_prefixes
-            .into_iter()
-            .map(|path| {
-                let without_trailing_slash = path.strip_suffix('/').unwrap_or(&path);
-                let name = without_trailing_slash
-                    .rsplit_once('/')
-                    .map(|(_, name)| name)
-                    .unwrap_or(without_trailing_slash)
-                    .to_owned();
-                FolderData {
-                    is_hidden: name.starts_with('.'),
-                    name,
-                    path,
-                    last_modified: Utc::now(),
-                    file_count: 0,
-                }
-            })
-            .collect::<Vec<_>>();
-        if let Some(uploads) = &self.uploads {
-            let keys = files
-                .iter()
-                .map(|file| file.key.clone())
-                .collect::<Vec<_>>();
-            if !keys.is_empty() {
-                let records = uploads.find_by_keys(&keys).await?;
-                for file in &mut files {
-                    if let Some(record) = records.iter().find(|record| record.s3_key == file.key) {
-                        let asset = record.asset();
-                        file.id = Some(record.id);
-                        file.blurhash.clone_from(&record.blurhash);
-                        file.width = record.width;
-                        file.height = record.height;
-                        file.web_url = asset.web_url;
-                        file.preview_url = asset.preview_url;
-                    }
-                }
-            }
+        Ok(library_listing(&directory, rows))
+    }
+
+    /// Record an object that is already in the bucket. Does not read, write, or
+    /// delete object bytes. An existing `s3_key` is left unchanged.
+    pub async fn record_existing_object(&self, object: &ObjectEntry) -> Result<bool, AppError> {
+        if object.key.is_empty() || is_rendition_key(&object.key) {
+            return Ok(false);
         }
-        files.sort_unstable_by(|left, right| right.last_modified.cmp(&left.last_modified));
-        folders.sort_unstable_by(|left, right| left.name.cmp(&right.name));
-        Ok(ListResult { files, folders })
+        let uploads = self
+            .uploads
+            .as_ref()
+            .ok_or_else(|| AppError::InvalidInput("image library is unavailable".to_owned()))?;
+        let is_folder = object.key.ends_with('/');
+        let file = UploadFile {
+            id: Uuid::new_v4(),
+            s3_key: object.key.clone(),
+            public_url: public_url(&self.url_prefix, &object.key),
+            filename: object_filename(&object.key),
+            directory_path: parent_directory(&object.key),
+            content_type: if is_folder {
+                "application/x-directory".to_owned()
+            } else {
+                content_type_for(&object.key, "application/octet-stream")
+            },
+            byte_size: object.size.max(0),
+            width: None,
+            height: None,
+            blurhash: None,
+            created_by: None,
+            web: None,
+            preview: None,
+        };
+        uploads.insert_if_absent(file, object.last_modified).await
     }
 
     pub async fn upload_file(&self, key: &str, data: Vec<u8>) -> Result<(), AppError> {
@@ -178,6 +161,9 @@ impl StorageService {
         data: Vec<u8>,
         created_by: Option<Uuid>,
     ) -> Result<RecordedUpload, AppError> {
+        if key.is_empty() || key.ends_with('/') {
+            return self.put_folder_marker(key).await;
+        }
         let mut data = data;
         let mut key = key.to_owned();
         let mut content_type = content_type_for(&key, content_type);
@@ -221,14 +207,14 @@ impl StorageService {
         let id = if key.is_empty() || key.ends_with('/') {
             None
         } else if let Some(uploads) = &self.uploads {
-            let filename = filename_from_key(&key);
+            let filename = object_filename(&key);
             let saved = uploads
                 .upsert(UploadFile {
                     id: existing.as_ref().map_or_else(Uuid::new_v4, |file| file.id),
                     s3_key: key.clone(),
                     public_url: url.clone(),
                     filename,
-                    directory_path: directory_path(&key),
+                    directory_path: parent_directory(&key),
                     content_type: content_type.clone(),
                     byte_size,
                     width,
@@ -403,8 +389,8 @@ impl StorageService {
                         .unwrap_or_else(Uuid::new_v4),
                     s3_key: key.to_owned(),
                     public_url: url.clone(),
-                    filename: filename_from_key(key),
-                    directory_path: directory_path(key),
+                    filename: object_filename(key),
+                    directory_path: parent_directory(key),
                     content_type: saved_content_type.clone(),
                     byte_size: saved_size,
                     width: Some(processed.width),
@@ -516,6 +502,151 @@ impl StorageService {
     pub fn url_prefix(&self) -> &str {
         &self.url_prefix
     }
+
+    async fn put_folder_marker(&self, key: &str) -> Result<RecordedUpload, AppError> {
+        let content_type = "application/x-directory";
+        tokio::select! {
+            biased;
+            () = self.cancellation.cancelled() => return Err(AppError::internal("request cancelled")),
+            result = self.store.put_with_content_type(key, Vec::new(), content_type) => result?,
+        }
+        let url = public_url(&self.url_prefix, key);
+        if !key.is_empty()
+            && let Some(uploads) = &self.uploads
+        {
+            uploads
+                .insert_if_absent(
+                    UploadFile {
+                        id: Uuid::new_v4(),
+                        s3_key: key.to_owned(),
+                        public_url: url.clone(),
+                        filename: object_filename(key),
+                        directory_path: parent_directory(key),
+                        content_type: content_type.to_owned(),
+                        byte_size: 0,
+                        width: None,
+                        height: None,
+                        blurhash: None,
+                        created_by: None,
+                        web: None,
+                        preview: None,
+                    },
+                    Utc::now(),
+                )
+                .await?;
+        }
+        Ok(RecordedUpload {
+            id: None,
+            key: key.to_owned(),
+            url,
+            content_type: content_type.to_owned(),
+            byte_size: 0,
+            width: None,
+            height: None,
+            blurhash: None,
+            web: None,
+            preview: None,
+        })
+    }
+}
+
+struct FolderAccum {
+    last_modified: DateTime<Utc>,
+    file_count: i32,
+}
+
+fn library_listing(directory: &str, rows: Vec<UploadListing>) -> ListResult {
+    let mut files = Vec::new();
+    let mut folders: BTreeMap<String, FolderAccum> = BTreeMap::new();
+    for row in rows {
+        if !in_directory_tree(directory, &row.file.directory_path, &row.file.s3_key) {
+            continue;
+        }
+        let is_marker = row.file.s3_key.ends_with('/');
+        if row.file.directory_path == directory && !is_marker {
+            files.push(file_data_from(&row));
+            continue;
+        }
+        let Some(name) = child_folder_name(directory, &row.file) else {
+            continue;
+        };
+        let entry = folders.entry(name).or_insert(FolderAccum {
+            last_modified: row.created_at,
+            file_count: 0,
+        });
+        if row.created_at > entry.last_modified {
+            entry.last_modified = row.created_at;
+        }
+        if !is_marker {
+            entry.file_count = entry.file_count.saturating_add(1);
+        }
+    }
+    files.sort_unstable_by(|left, right| {
+        right
+            .last_modified
+            .cmp(&left.last_modified)
+            .then_with(|| left.key.cmp(&right.key))
+    });
+    let folders = folders
+        .into_iter()
+        .map(|(name, accumulated)| {
+            let path = if directory.is_empty() {
+                format!("{name}/")
+            } else {
+                format!("{directory}/{name}/")
+            };
+            FolderData {
+                is_hidden: name.starts_with('.'),
+                name,
+                path,
+                last_modified: accumulated.last_modified,
+                file_count: accumulated.file_count,
+            }
+        })
+        .collect();
+    ListResult { files, folders }
+}
+
+fn file_data_from(row: &UploadListing) -> FileData {
+    let asset = row.file.asset();
+    FileData {
+        key: row.file.s3_key.clone(),
+        last_modified: row.created_at,
+        size: format_byte_size(row.file.byte_size),
+        size_raw: row.file.byte_size,
+        url: row.file.public_url.clone(),
+        is_image: is_image_file(&row.file.s3_key),
+        id: Some(row.file.id),
+        blurhash: row.file.blurhash.clone(),
+        width: row.file.width,
+        height: row.file.height,
+        web_url: asset.web_url,
+        preview_url: asset.preview_url,
+    }
+}
+
+fn child_folder_name(directory: &str, file: &UploadFile) -> Option<String> {
+    if file.directory_path == directory {
+        if file.s3_key.ends_with('/') {
+            let name = object_filename(&file.s3_key);
+            if name.is_empty() { None } else { Some(name) }
+        } else {
+            None
+        }
+    } else if directory.is_empty() {
+        file.directory_path
+            .split('/')
+            .next()
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned)
+    } else {
+        let prefix = format!("{directory}/");
+        let rest = file.directory_path.strip_prefix(&prefix)?;
+        rest.split('/')
+            .next()
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned)
+    }
 }
 
 fn format_byte_size(mut size: i64) -> String {
@@ -566,21 +697,4 @@ pub fn public_url(prefix: &str, key: &str) -> String {
         prefix.trim_end_matches('/'),
         key.trim_start_matches('/')
     )
-}
-
-fn filename_from_key(key: &str) -> String {
-    key.rsplit('/')
-        .next()
-        .filter(|name| !name.is_empty())
-        .unwrap_or(key)
-        .to_owned()
-}
-
-fn directory_path(key: &str) -> String {
-    match key.rsplit_once('/') {
-        Some((directory, file)) if !directory.is_empty() && !file.is_empty() => {
-            directory.to_owned()
-        }
-        _ => String::new(),
-    }
 }
