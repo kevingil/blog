@@ -54,6 +54,8 @@ export interface Particle {
   spiralArm: boolean;
   /** For particles that respond to the density wave: arm angles at this radius (see `armAngles`). */
   arms: readonly number[] | null;
+  /** Andromeda is the default; Milky Way particles use the travelling camera. */
+  system?: 'andromeda' | 'milkyway';
 }
 
 const TWO_PI = 2 * Math.PI;
