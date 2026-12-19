@@ -16,13 +16,16 @@ use crate::{
         parent_directory, public_url, unlinked_image_like_patterns, urls_match_upload,
     },
     database::{
-        models::upload::{NewUploadFileRow, UploadFileRow},
+        models::upload::{
+            NewUploadFileMetadataRow, NewUploadFileRow, UploadFileMetadataRow,
+            UploadFileMetadataWithEmbeddingRow, UploadFileRow,
+        },
         pool::PgPool,
     },
     error::AppError,
     schema::{
-        account, article, article_version, organization, page, project, upload_file_refs,
-        upload_files,
+        account, article, article_version, organization, page, project, upload_file_metadata,
+        upload_file_refs, upload_files,
     },
 };
 
@@ -77,9 +80,6 @@ impl UploadRepository for DieselUploadRepository {
                 preview_width: file.preview.as_ref().map(|v| v.width),
                 preview_height: file.preview.as_ref().map(|v| v.height),
                 variants_generated_at: generated_at,
-                alt_text: file.alt_text.clone(),
-                description: file.description.clone(),
-                tags: file.tags.clone(),
             })
             .on_conflict(upload_files::s3_key)
             .do_update()
@@ -107,28 +107,78 @@ impl UploadRepository for DieselUploadRepository {
                     upload_files::preview_width.eq(file.preview.as_ref().map(|v| v.width)),
                     upload_files::preview_height.eq(file.preview.as_ref().map(|v| v.height)),
                     upload_files::variants_generated_at.eq(generated_at),
-                    upload_files::alt_text.eq(&file.alt_text),
-                    upload_files::description.eq(&file.description),
-                    upload_files::tags.eq(&file.tags),
                 ),
             ))
             .returning(UploadFileRow::as_returning())
             .get_result::<UploadFileRow>(&mut connection)
             .await
             .map_err(AppError::database)?;
-        Ok(row.into())
+
+        let has_metadata_values = file.alt_text.is_some()
+            || file.description.is_some()
+            || !file.tags.is_empty()
+            || file.indexed_at.is_some()
+            || file.alt_text_edited
+            || file.description_edited
+            || file.tags_edited
+            || file.enrichment_attempts > 0
+            || file.enrichment_failed_at.is_some();
+
+        let existing_meta = upload_file_metadata::table
+            .find(row.id)
+            .select(UploadFileMetadataRow::as_select())
+            .first::<UploadFileMetadataRow>(&mut connection)
+            .await
+            .optional()
+            .map_err(AppError::database)?;
+
+        let meta = if has_metadata_values || existing_meta.is_some() {
+            let saved_meta = diesel::insert_into(upload_file_metadata::table)
+                .values(NewUploadFileMetadataRow {
+                    upload_file_id: row.id,
+                    alt_text: file.alt_text.clone(),
+                    description: file.description.clone(),
+                    tags: file.tags.clone(),
+                    indexed_at: file.indexed_at,
+                    embedding: None,
+                    alt_text_edited: file.alt_text_edited,
+                    description_edited: file.description_edited,
+                    tags_edited: file.tags_edited,
+                    enrichment_attempts: file.enrichment_attempts,
+                    enrichment_failed_at: file.enrichment_failed_at,
+                })
+                .on_conflict(upload_file_metadata::upload_file_id)
+                .do_update()
+                .set((
+                    upload_file_metadata::alt_text.eq(&file.alt_text),
+                    upload_file_metadata::description.eq(&file.description),
+                    upload_file_metadata::tags.eq(&file.tags),
+                ))
+                .returning(UploadFileMetadataRow::as_returning())
+                .get_result::<UploadFileMetadataRow>(&mut connection)
+                .await
+                .map_err(AppError::database)?;
+            Some(saved_meta)
+        } else {
+            None
+        };
+        Ok(upload_file_from(row, meta))
     }
 
     async fn find_by_id(&self, id: Uuid) -> Result<Option<UploadFile>, AppError> {
         let mut connection = self.connection().await?;
         upload_files::table
             .find(id)
-            .select(UploadFileRow::as_select())
-            .first::<UploadFileRow>(&mut connection)
+            .left_join(upload_file_metadata::table)
+            .select((
+                UploadFileRow::as_select(),
+                Option::<UploadFileMetadataRow>::as_select(),
+            ))
+            .first::<(UploadFileRow, Option<UploadFileMetadataRow>)>(&mut connection)
             .await
             .optional()
             .map_err(AppError::database)
-            .map(|row| row.map(Into::into))
+            .map(|pair| pair.map(|(row, meta)| upload_file_from(row, meta)))
     }
 
     async fn find_by_ids(&self, ids: &[Uuid]) -> Result<Vec<UploadFile>, AppError> {
@@ -138,11 +188,19 @@ impl UploadRepository for DieselUploadRepository {
         let mut connection = self.connection().await?;
         upload_files::table
             .filter(upload_files::id.eq_any(ids))
-            .select(UploadFileRow::as_select())
-            .load::<UploadFileRow>(&mut connection)
+            .left_join(upload_file_metadata::table)
+            .select((
+                UploadFileRow::as_select(),
+                Option::<UploadFileMetadataRow>::as_select(),
+            ))
+            .load::<(UploadFileRow, Option<UploadFileMetadataRow>)>(&mut connection)
             .await
             .map_err(AppError::database)
-            .map(|rows| rows.into_iter().map(Into::into).collect())
+            .map(|rows| {
+                rows.into_iter()
+                    .map(|(row, meta)| upload_file_from(row, meta))
+                    .collect()
+            })
     }
 
     async fn find_by_keys(&self, keys: &[String]) -> Result<Vec<UploadFile>, AppError> {
@@ -152,17 +210,26 @@ impl UploadRepository for DieselUploadRepository {
         let mut connection = self.connection().await?;
         upload_files::table
             .filter(upload_files::s3_key.eq_any(keys))
-            .select(UploadFileRow::as_select())
-            .load::<UploadFileRow>(&mut connection)
+            .left_join(upload_file_metadata::table)
+            .select((
+                UploadFileRow::as_select(),
+                Option::<UploadFileMetadataRow>::as_select(),
+            ))
+            .load::<(UploadFileRow, Option<UploadFileMetadataRow>)>(&mut connection)
             .await
             .map_err(AppError::database)
-            .map(|rows| rows.into_iter().map(Into::into).collect())
+            .map(|rows| {
+                rows.into_iter()
+                    .map(|(row, meta)| upload_file_from(row, meta))
+                    .collect()
+            })
     }
 
     async fn list_tree(&self, directory: &str) -> Result<Vec<UploadListing>, AppError> {
         let directory = directory.trim().trim_matches('/');
         let mut connection = self.connection().await?;
         let mut query = upload_files::table
+            .left_join(upload_file_metadata::table)
             .filter(upload_files::s3_key.not_like(format!("{VARIANTS_PREFIX}%")))
             .into_boxed();
         if !directory.is_empty() {
@@ -174,11 +241,18 @@ impl UploadRepository for DieselUploadRepository {
         }
         query
             .order(upload_files::created_at.desc())
-            .select(UploadFileRow::as_select())
-            .load::<UploadFileRow>(&mut connection)
+            .select((
+                UploadFileRow::as_select(),
+                Option::<UploadFileMetadataRow>::as_select(),
+            ))
+            .load::<(UploadFileRow, Option<UploadFileMetadataRow>)>(&mut connection)
             .await
             .map_err(AppError::database)
-            .map(|rows| rows.into_iter().map(listing_from).collect())
+            .map(|rows| {
+                rows.into_iter()
+                    .map(|(row, meta)| listing_from(row, meta))
+                    .collect()
+            })
     }
 
     async fn insert_if_absent(
@@ -215,12 +289,16 @@ impl UploadRepository for DieselUploadRepository {
         let mut connection = self.connection().await?;
         upload_files::table
             .filter(upload_files::public_url.eq(url))
-            .select(UploadFileRow::as_select())
-            .first::<UploadFileRow>(&mut connection)
+            .left_join(upload_file_metadata::table)
+            .select((
+                UploadFileRow::as_select(),
+                Option::<UploadFileMetadataRow>::as_select(),
+            ))
+            .first::<(UploadFileRow, Option<UploadFileMetadataRow>)>(&mut connection)
             .await
             .optional()
             .map_err(AppError::database)
-            .map(|row| row.map(Into::into))
+            .map(|pair| pair.map(|(row, meta)| upload_file_from(row, meta)))
     }
 
     async fn find_by_public_urls(&self, urls: &[String]) -> Result<Vec<UploadFile>, AppError> {
@@ -230,11 +308,19 @@ impl UploadRepository for DieselUploadRepository {
         let mut connection = self.connection().await?;
         upload_files::table
             .filter(upload_files::public_url.eq_any(urls))
-            .select(UploadFileRow::as_select())
-            .load::<UploadFileRow>(&mut connection)
+            .left_join(upload_file_metadata::table)
+            .select((
+                UploadFileRow::as_select(),
+                Option::<UploadFileMetadataRow>::as_select(),
+            ))
+            .load::<(UploadFileRow, Option<UploadFileMetadataRow>)>(&mut connection)
             .await
             .map_err(AppError::database)
-            .map(|rows| rows.into_iter().map(Into::into).collect())
+            .map(|rows| {
+                rows.into_iter()
+                    .map(|(row, meta)| upload_file_from(row, meta))
+                    .collect()
+            })
     }
 
     async fn delete_by_key(&self, key: &str) -> Result<(), AppError> {
@@ -365,50 +451,84 @@ impl UploadRepository for DieselUploadRepository {
         let mut connection = self.connection().await?;
         let existing = upload_files::table
             .find(id)
-            .select(UploadFileRow::as_select())
-            .first::<UploadFileRow>(&mut connection)
+            .left_join(upload_file_metadata::table)
+            .select((
+                UploadFileRow::as_select(),
+                Option::<UploadFileMetadataWithEmbeddingRow>::as_select(),
+            ))
+            .first::<(UploadFileRow, Option<UploadFileMetadataWithEmbeddingRow>)>(&mut connection)
             .await
             .optional()
             .map_err(AppError::database)?;
-        let Some(existing) = existing else {
+        let Some((file_row, existing_meta)) = existing else {
             return Ok(None);
         };
-        let embedding = update.embedding.map(Vector::from).or(existing.embedding);
-        let alt_text_edited = update.alt_text_edited.unwrap_or(existing.alt_text_edited);
+        let embedding = update
+            .embedding
+            .map(Vector::from)
+            .or_else(|| existing_meta.as_ref().and_then(|m| m.embedding.clone()));
+        let alt_text_edited = update
+            .alt_text_edited
+            .unwrap_or_else(|| existing_meta.as_ref().is_some_and(|m| m.alt_text_edited));
         let description_edited = update
             .description_edited
-            .unwrap_or(existing.description_edited);
-        let tags_edited = update.tags_edited.unwrap_or(existing.tags_edited);
+            .unwrap_or_else(|| existing_meta.as_ref().is_some_and(|m| m.description_edited));
+        let tags_edited = update
+            .tags_edited
+            .unwrap_or_else(|| existing_meta.as_ref().is_some_and(|m| m.tags_edited));
         let failed_at = if update.clear_failure {
             None
         } else {
-            existing.enrichment_failed_at
+            existing_meta.as_ref().and_then(|m| m.enrichment_failed_at)
         };
         let attempts = if update.clear_failure {
             0
         } else {
-            existing.enrichment_attempts
+            existing_meta.as_ref().map_or(0, |m| m.enrichment_attempts)
         };
-        diesel::update(upload_files::table.find(id))
+        let saved_meta = diesel::insert_into(upload_file_metadata::table)
+            .values(NewUploadFileMetadataRow {
+                upload_file_id: id,
+                alt_text: update.caption.clone(),
+                description: update.description.clone(),
+                tags: update.tags.clone(),
+                indexed_at: update.indexed_at,
+                embedding: embedding.clone(),
+                alt_text_edited,
+                description_edited,
+                tags_edited,
+                enrichment_attempts: attempts,
+                enrichment_failed_at: failed_at,
+            })
+            .on_conflict(upload_file_metadata::upload_file_id)
+            .do_update()
             .set((
-                upload_files::alt_text.eq(update.caption),
-                upload_files::description.eq(update.description),
-                upload_files::tags.eq(update.tags),
-                upload_files::embedding.eq(embedding),
-                upload_files::indexed_at.eq(update.indexed_at),
-                upload_files::alt_text_edited.eq(alt_text_edited),
-                upload_files::description_edited.eq(description_edited),
-                upload_files::tags_edited.eq(tags_edited),
-                upload_files::enrichment_attempts.eq(attempts),
-                upload_files::enrichment_failed_at.eq(failed_at),
-                upload_files::updated_at.eq(Utc::now()),
+                upload_file_metadata::alt_text.eq(update.caption),
+                upload_file_metadata::description.eq(update.description),
+                upload_file_metadata::tags.eq(update.tags),
+                upload_file_metadata::embedding.eq(embedding),
+                upload_file_metadata::indexed_at.eq(update.indexed_at),
+                upload_file_metadata::alt_text_edited.eq(alt_text_edited),
+                upload_file_metadata::description_edited.eq(description_edited),
+                upload_file_metadata::tags_edited.eq(tags_edited),
+                upload_file_metadata::enrichment_attempts.eq(attempts),
+                upload_file_metadata::enrichment_failed_at.eq(failed_at),
             ))
+            .returning(UploadFileMetadataRow::as_returning())
+            .get_result::<UploadFileMetadataRow>(&mut connection)
+            .await
+            .map_err(AppError::database)?;
+        let updated_file = diesel::update(upload_files::table.find(id))
+            .set(upload_files::updated_at.eq(Utc::now()))
             .returning(UploadFileRow::as_returning())
             .get_result::<UploadFileRow>(&mut connection)
             .await
             .optional()
-            .map_err(AppError::database)
-            .map(|row| row.map(Into::into))
+            .map_err(AppError::database)?;
+        Ok(Some(upload_file_from(
+            updated_file.unwrap_or(file_row),
+            Some(saved_meta),
+        )))
     }
 
     async fn list_references(&self, id: Uuid) -> Result<Vec<FileUsageRef>, AppError> {
@@ -492,31 +612,36 @@ impl UploadRepository for DieselUploadRepository {
             return Ok(Vec::new());
         }
         let mut connection = self.connection().await?;
-        let target = upload_files::table
+        let target_embedding = upload_file_metadata::table
             .find(id)
-            .select(UploadFileRow::as_select())
-            .first::<UploadFileRow>(&mut connection)
+            .select(upload_file_metadata::embedding)
+            .first::<Option<Vector>>(&mut connection)
             .await
             .optional()
-            .map_err(AppError::database)?;
-        let Some(target) = target else {
-            return Ok(Vec::new());
-        };
-        let Some(embedding) = target.embedding else {
+            .map_err(AppError::database)?
+            .flatten();
+        let Some(embedding) = target_embedding else {
             return Ok(Vec::new());
         };
         let rows = upload_files::table
+            .inner_join(upload_file_metadata::table)
             .filter(upload_files::id.ne(id))
             .filter(upload_files::s3_key.not_like(format!("{VARIANTS_PREFIX}%")))
             .filter(upload_files::archived_at.is_null())
-            .filter(upload_files::embedding.is_not_null())
-            .order(upload_files::embedding.cosine_distance(embedding))
+            .filter(upload_file_metadata::embedding.is_not_null())
+            .order(upload_file_metadata::embedding.cosine_distance(embedding))
             .limit(i64::try_from(limit).unwrap_or(6))
-            .select(UploadFileRow::as_select())
-            .load::<UploadFileRow>(&mut connection)
+            .select((
+                UploadFileRow::as_select(),
+                UploadFileMetadataRow::as_select(),
+            ))
+            .load::<(UploadFileRow, UploadFileMetadataRow)>(&mut connection)
             .await
             .map_err(AppError::database)?;
-        Ok(rows.into_iter().map(listing_from).collect())
+        Ok(rows
+            .into_iter()
+            .map(|(row, meta)| listing_from(row, Some(meta)))
+            .collect())
     }
 
     async fn set_archived(
@@ -543,12 +668,32 @@ impl UploadRepository for DieselUploadRepository {
 
     async fn record_enrichment_failure(&self, id: Uuid, attempts: i32) -> Result<(), AppError> {
         let mut connection = self.connection().await?;
-        diesel::update(upload_files::table.find(id))
+        let now = Utc::now();
+        diesel::insert_into(upload_file_metadata::table)
+            .values(NewUploadFileMetadataRow {
+                upload_file_id: id,
+                alt_text: None,
+                description: None,
+                tags: Vec::new(),
+                indexed_at: None,
+                embedding: None,
+                alt_text_edited: false,
+                description_edited: false,
+                tags_edited: false,
+                enrichment_attempts: attempts,
+                enrichment_failed_at: Some(now),
+            })
+            .on_conflict(upload_file_metadata::upload_file_id)
+            .do_update()
             .set((
-                upload_files::enrichment_attempts.eq(attempts),
-                upload_files::enrichment_failed_at.eq(Some(Utc::now())),
-                upload_files::updated_at.eq(Utc::now()),
+                upload_file_metadata::enrichment_attempts.eq(attempts),
+                upload_file_metadata::enrichment_failed_at.eq(Some(now)),
             ))
+            .execute(&mut connection)
+            .await
+            .map_err(AppError::database)?;
+        diesel::update(upload_files::table.find(id))
+            .set(upload_files::updated_at.eq(now))
             .execute(&mut connection)
             .await
             .map(|_| ())
@@ -568,8 +713,9 @@ impl UploadRepository for DieselUploadRepository {
         let mut connection = self.connection().await?;
         let vector = Vector::from(embedding.to_vec());
         let mut query = upload_files::table
+            .inner_join(upload_file_metadata::table)
             .filter(upload_files::s3_key.not_like(format!("{VARIANTS_PREFIX}%")))
-            .filter(upload_files::embedding.is_not_null())
+            .filter(upload_file_metadata::embedding.is_not_null())
             .into_boxed();
         if !directory.is_empty() {
             query = query.filter(
@@ -579,19 +725,20 @@ impl UploadRepository for DieselUploadRepository {
             );
         }
         let rows = query
-            .order(upload_files::embedding.cosine_distance(vector.clone()))
+            .order(upload_file_metadata::embedding.cosine_distance(vector.clone()))
             .limit(i64::try_from(limit).unwrap_or(i64::MAX))
             .select((
                 UploadFileRow::as_select(),
-                upload_files::embedding.cosine_distance(vector),
+                UploadFileMetadataRow::as_select(),
+                upload_file_metadata::embedding.cosine_distance(vector),
             ))
-            .load::<(UploadFileRow, Option<f64>)>(&mut connection)
+            .load::<(UploadFileRow, UploadFileMetadataRow, Option<f64>)>(&mut connection)
             .await
             .map_err(AppError::database)?;
         Ok(rows
             .into_iter()
-            .map(|(row, distance)| SemanticCandidate {
-                listing: listing_from(row),
+            .map(|(row, meta, distance)| SemanticCandidate {
+                listing: listing_from(row, Some(meta)),
                 similarity: (1.0 - distance.unwrap_or(1.0)).clamp(0.0, 1.0) as f32,
             })
             .collect())
@@ -812,11 +959,11 @@ async fn matching_image_ids(
         .collect())
 }
 
-fn listing_from(row: UploadFileRow) -> UploadListing {
+fn listing_from(row: UploadFileRow, meta: Option<UploadFileMetadataRow>) -> UploadListing {
     let created_at = row.created_at;
     UploadListing {
         created_at,
-        file: row.into(),
+        file: upload_file_from(row, meta),
     }
 }
 
@@ -834,45 +981,67 @@ fn like_child_pattern(directory: &str) -> String {
     escaped
 }
 
-impl From<UploadFileRow> for UploadFile {
-    fn from(row: UploadFileRow) -> Self {
-        Self {
-            id: row.id,
-            s3_key: row.s3_key,
-            public_url: row.public_url,
-            filename: row.filename,
-            directory_path: row.directory_path,
-            content_type: row.content_type,
-            byte_size: row.byte_size,
-            width: row.width,
-            height: row.height,
-            blurhash: row.blurhash,
-            created_by: row.created_by,
-            web: stored_variant(
-                row.web_key,
-                row.web_content_type,
-                row.web_byte_size,
-                row.web_width,
-                row.web_height,
-            ),
-            preview: stored_variant(
-                row.preview_key,
-                row.preview_content_type,
-                row.preview_byte_size,
-                row.preview_width,
-                row.preview_height,
-            ),
-            alt_text: row.alt_text,
-            description: row.description,
-            tags: row.tags,
-            indexed_at: row.indexed_at,
-            alt_text_edited: row.alt_text_edited,
-            description_edited: row.description_edited,
-            tags_edited: row.tags_edited,
-            enrichment_attempts: row.enrichment_attempts,
-            enrichment_failed_at: row.enrichment_failed_at,
-            archived_at: row.archived_at,
-        }
+fn upload_file_from(row: UploadFileRow, meta: Option<UploadFileMetadataRow>) -> UploadFile {
+    let (
+        alt_text,
+        description,
+        tags,
+        indexed_at,
+        alt_text_edited,
+        description_edited,
+        tags_edited,
+        enrichment_attempts,
+        enrichment_failed_at,
+    ) = match meta {
+        Some(meta) => (
+            meta.alt_text,
+            meta.description,
+            meta.tags,
+            meta.indexed_at,
+            meta.alt_text_edited,
+            meta.description_edited,
+            meta.tags_edited,
+            meta.enrichment_attempts,
+            meta.enrichment_failed_at,
+        ),
+        None => (None, None, Vec::new(), None, false, false, false, 0, None),
+    };
+    UploadFile {
+        id: row.id,
+        s3_key: row.s3_key,
+        public_url: row.public_url,
+        filename: row.filename,
+        directory_path: row.directory_path,
+        content_type: row.content_type,
+        byte_size: row.byte_size,
+        width: row.width,
+        height: row.height,
+        blurhash: row.blurhash,
+        created_by: row.created_by,
+        web: stored_variant(
+            row.web_key,
+            row.web_content_type,
+            row.web_byte_size,
+            row.web_width,
+            row.web_height,
+        ),
+        preview: stored_variant(
+            row.preview_key,
+            row.preview_content_type,
+            row.preview_byte_size,
+            row.preview_width,
+            row.preview_height,
+        ),
+        alt_text,
+        description,
+        tags,
+        indexed_at,
+        alt_text_edited,
+        description_edited,
+        tags_edited,
+        enrichment_attempts,
+        enrichment_failed_at,
+        archived_at: row.archived_at,
     }
 }
 
