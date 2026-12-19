@@ -12,7 +12,7 @@ Every raster upload keeps up to three files. All of them share the row's single 
 | --- | --- | --- | --- |
 | original | `<key>` | as uploaded (HEIC is converted to JPEG first) | "Open full image" and downloads only |
 | web | `.variants/web/<key>` | long edge 1600px | article hero and body, about page, project detail, uploads dialog |
-| preview | `.variants/preview/<key>` | long edge 480px | article rows, uploads grid and table, image picker, project cards |
+| preview | `.variants/preview/<key>` | long edge 480px | article rows, dashboard article and project lists, uploads grid and table, image picker, project cards |
 
 - Opaque images are re-encoded as JPEG (quality 82). Images with real transparency stay PNG.
 - A rendition is not written when the original is already within its size and under 200 KB, or when the re-encode would be larger than the original. GIFs (animation) and SVGs keep only the original.
