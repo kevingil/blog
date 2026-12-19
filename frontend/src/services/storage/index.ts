@@ -1,13 +1,18 @@
 import { Storage } from "@/client";
 import type {
-    AgentSearchStepResponse,
+    ArchiveFilesResponse,
     BatchDeleteResponse,
+    DateRangeFilterDto,
     FileDataResponse,
+    FileDetailResponse,
+    FileUsageRefResponse,
     FolderDataResponse,
     GenerateBlurhashResponse,
     IndexFilesResponse,
     ListFilesResponse,
+    MediaTypeFilterDto,
     OrientationFilterDto,
+    ParseQueryResponse,
     SearchFilesResponse,
     SearchModeDto,
     SearchSortDto,
@@ -19,9 +24,13 @@ import { generatedData } from "../generatedClient";
 export type SearchMode = SearchModeDto;
 export type SearchSort = SearchSortDto;
 export type OrientationFilter = OrientationFilterDto;
-export type AgentSearchStep = AgentSearchStepResponse;
+export type MediaTypeFilter = MediaTypeFilterDto;
+export type DateRangeFilter = DateRangeFilterDto;
 export type StorageStats = StorageStatsResponse;
 export type BatchDeleteResult = BatchDeleteResponse;
+export type ArchiveFilesResult = ArchiveFilesResponse;
+export type FileUsageRef = FileUsageRefResponse;
+export type ParsedQueryResult = ParseQueryResponse;
 export type { TagCountResponse };
 
 export type FileData = {
@@ -38,10 +47,12 @@ export type FileData = {
     height?: number | null;
     web_url?: string | null;
     preview_url?: string | null;
-    ai_caption?: string | null;
-    ai_description?: string | null;
-    ai_tags: string[];
-    ai_indexed_at?: Date | null;
+    alt_text?: string | null;
+    description?: string | null;
+    tags: string[];
+    indexed_at?: Date | null;
+    enrichment_failed: boolean;
+    archived_at?: Date | null;
     reference_count: number;
 };
 
@@ -62,10 +73,14 @@ export type FileSearchHit = {
 export type FileSearchResult = {
     mode_used: SearchMode;
     fallback_used: boolean;
-    answer?: string | null;
-    steps: AgentSearchStep[];
     hits: FileSearchHit[];
     total: number;
+};
+
+export type FileDetail = {
+    file: FileData;
+    used_in: FileUsageRef[];
+    similar: FileData[];
 };
 
 export type SearchFilesInput = {
@@ -73,8 +88,11 @@ export type SearchFilesInput = {
     mode?: SearchMode;
     prefix?: string | null;
     only_images?: boolean;
+    media_type?: MediaTypeFilter;
+    used?: boolean | null;
     unused_only?: boolean;
-    indexed_only?: boolean;
+    archived?: boolean | null;
+    date_range?: DateRangeFilter | null;
     tags?: string[];
     orientation?: OrientationFilter | null;
     min_size?: number | null;
@@ -83,32 +101,25 @@ export type SearchFilesInput = {
     limit?: number;
 };
 
-export type IndexFilesInput = {
-    id?: string;
-    key?: string;
-    prefix?: string | null;
-    force?: boolean;
-    limit?: number;
-};
-
-export type IndexFilesResult = {
-    indexed: number;
-    skipped: number;
-    failed: number;
-    files: FileData[];
-};
-
 export type UpdateFileMetadataInput = {
     id?: string;
     key?: string;
-    ai_caption?: string | null;
-    ai_description?: string | null;
-    ai_tags?: string[];
+    alt_text?: string | null;
+    description?: string | null;
+    tags?: string[];
 };
 
-export async function listFiles(prefix: string | null): Promise<{ files: FileData[], folders: FolderData[] }> {
+export async function listFiles(
+    prefix: string | null,
+    includeArchived = false,
+): Promise<{ files: FileData[]; folders: FolderData[] }> {
     const data = await generatedData<ListFilesResponse>(
-        Storage.listStorageFiles({ query: { prefix: prefix ?? undefined } }),
+        Storage.listStorageFiles({
+            query: {
+                prefix: prefix ?? undefined,
+                include_archived: includeArchived || undefined,
+            },
+        }),
     );
     return {
         files: data.files.map(toFileData),
@@ -122,6 +133,33 @@ export async function getStorageStats(prefix: string | null): Promise<StorageSta
     );
 }
 
+export async function getFileDetail(input: {
+    id?: string;
+    key?: string;
+}): Promise<FileDetail> {
+    const data = await generatedData<FileDetailResponse>(
+        Storage.getStorageFileDetail({
+            query: {
+                id: input.id,
+                key: input.key,
+            },
+        }),
+    );
+    return {
+        file: toFileData(data.file),
+        used_in: data.used_in ?? [],
+        similar: (data.similar ?? []).map(toFileData),
+    };
+}
+
+export async function parseSearchQuery(query: string): Promise<ParsedQueryResult> {
+    return generatedData<ParseQueryResponse>(
+        Storage.parseStorageQuery({
+            body: { query },
+        }),
+    );
+}
+
 export async function searchFiles(input: SearchFilesInput): Promise<FileSearchResult> {
     const data = await generatedData<SearchFilesResponse>(
         Storage.searchStorageFiles({
@@ -130,22 +168,23 @@ export async function searchFiles(input: SearchFilesInput): Promise<FileSearchRe
                 mode: input.mode ?? "hybrid",
                 prefix: input.prefix ?? undefined,
                 only_images: input.only_images ?? false,
+                media_type: input.media_type ?? "all",
+                used: input.used ?? undefined,
                 unused_only: input.unused_only ?? false,
-                indexed_only: input.indexed_only ?? false,
+                archived: input.archived ?? undefined,
+                date_range: input.date_range ?? undefined,
                 tags: input.tags ?? [],
                 orientation: input.orientation ?? undefined,
                 min_size: input.min_size ?? undefined,
                 max_size: input.max_size ?? undefined,
                 sort: input.sort ?? "relevance",
-                limit: input.limit ?? 60,
+                limit: input.limit ?? 80,
             },
         }),
     );
     return {
         mode_used: data.mode_used,
         fallback_used: data.fallback_used,
-        answer: data.answer ?? null,
-        steps: data.steps ?? [],
         hits: data.hits.map((hit) => ({
             file: toFileData(hit.file),
             score: hit.score,
@@ -155,24 +194,20 @@ export async function searchFiles(input: SearchFilesInput): Promise<FileSearchRe
     };
 }
 
-export async function indexFiles(input: IndexFilesInput): Promise<IndexFilesResult> {
-    const data = await generatedData<IndexFilesResponse>(
+export async function retryDescribeFile(input: {
+    id?: string;
+    key?: string;
+}): Promise<IndexFilesResponse> {
+    return generatedData<IndexFilesResponse>(
         Storage.indexStorageFiles({
             body: {
                 id: input.id,
                 key: input.key,
-                prefix: input.prefix ?? undefined,
-                force: input.force ?? false,
-                limit: input.limit ?? 20,
+                force: true,
+                limit: 1,
             },
         }),
     );
-    return {
-        indexed: data.indexed,
-        skipped: data.skipped,
-        failed: data.failed,
-        files: data.files.map(toFileData),
-    };
 }
 
 export async function updateFileMetadata(input: UpdateFileMetadataInput): Promise<FileData> {
@@ -181,13 +216,24 @@ export async function updateFileMetadata(input: UpdateFileMetadataInput): Promis
             body: {
                 id: input.id,
                 key: input.key,
-                ai_caption: input.ai_caption ?? undefined,
-                ai_description: input.ai_description ?? undefined,
-                ai_tags: input.ai_tags ?? [],
+                alt_text: input.alt_text ?? undefined,
+                description: input.description ?? undefined,
+                tags: input.tags ?? [],
             },
         }),
     );
     return toFileData(data);
+}
+
+export async function archiveFiles(
+    keys: string[],
+    archived: boolean,
+): Promise<ArchiveFilesResult> {
+    return generatedData<ArchiveFilesResponse>(
+        Storage.archiveStorageFiles({
+            body: { keys, archived },
+        }),
+    );
 }
 
 export async function uploadFile(key: string, file: File) {
@@ -245,10 +291,12 @@ function toFileData(file: FileDataResponse): FileData {
         height: file.height ?? null,
         web_url: file.web_url ?? null,
         preview_url: file.preview_url ?? null,
-        ai_caption: file.ai_caption ?? null,
-        ai_description: file.ai_description ?? null,
-        ai_tags: file.ai_tags ?? [],
-        ai_indexed_at: file.ai_indexed_at ? new Date(file.ai_indexed_at) : null,
+        alt_text: file.alt_text ?? null,
+        description: file.description ?? null,
+        tags: file.tags ?? [],
+        indexed_at: file.indexed_at ? new Date(file.indexed_at) : null,
+        enrichment_failed: Boolean(file.enrichment_failed),
+        archived_at: file.archived_at ? new Date(file.archived_at) : null,
         reference_count: file.reference_count ?? 0,
     };
 }

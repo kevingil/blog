@@ -2,28 +2,30 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   listFiles,
   getStorageStats,
+  getFileDetail,
   searchFiles,
-  indexFiles,
+  retryDescribeFile,
   updateFileMetadata,
+  archiveFiles,
   uploadFile as uploadFileApi,
   deleteFile as deleteFileApi,
   batchDeleteFiles as batchDeleteFilesApi,
   createFolder as createFolderApi,
   updateFolder as updateFolderApi,
   type SearchFilesInput,
-  type IndexFilesInput,
   type UpdateFileMetadataInput,
 } from '@/services/storage';
 
 const STORAGE_ROOT_KEY = ['storage'] as const;
 const STORAGE_FILES_KEY = ['storage', 'files'] as const;
 const STORAGE_STATS_KEY = ['storage', 'stats'] as const;
+const STORAGE_DETAIL_KEY = ['storage', 'detail'] as const;
 const STORAGE_SEARCH_KEY = ['storage', 'search'] as const;
 
-export function useStorageFiles(prefix: string) {
+export function useStorageFiles(prefix: string, includeArchived = false) {
   return useQuery({
-    queryKey: [...STORAGE_FILES_KEY, prefix],
-    queryFn: () => listFiles(prefix || null),
+    queryKey: [...STORAGE_FILES_KEY, prefix, includeArchived],
+    queryFn: () => listFiles(prefix || null, includeArchived),
   });
 }
 
@@ -34,12 +36,25 @@ export function useStorageStats(prefix: string | null) {
   });
 }
 
-export function useStorageSearch(input: SearchFilesInput | null, enabled: boolean) {
+export function useStorageFileDetail(input: { id?: string; key?: string } | null) {
   return useQuery({
-    queryKey: [...STORAGE_SEARCH_KEY, input],
+    queryKey: [...STORAGE_DETAIL_KEY, input?.id ?? input?.key ?? ''],
+    queryFn: () => getFileDetail(input!),
+    enabled: Boolean(input && (input.id || input.key)),
+  });
+}
+
+export function useStorageSearch(
+  input: SearchFilesInput | null,
+  enabled: boolean,
+  variant: 'lexical' | 'semantic' | 'count' = 'semantic',
+) {
+  return useQuery({
+    queryKey: [...STORAGE_SEARCH_KEY, variant, input],
     queryFn: () => searchFiles(input!),
     enabled: Boolean(enabled && input),
-    staleTime: 15_000,
+    staleTime: 10_000,
+    placeholderData: (prev) => prev,
   });
 }
 
@@ -75,10 +90,21 @@ export function useStorageBatchDeleteMutation() {
   });
 }
 
-export function useStorageIndexMutation() {
+export function useStorageArchiveMutation() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: IndexFilesInput) => indexFiles(input),
+    mutationFn: ({ keys, archived }: { keys: string[]; archived: boolean }) =>
+      archiveFiles(keys, archived),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: STORAGE_ROOT_KEY });
+    },
+  });
+}
+
+export function useStorageRetryDescribeMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { id?: string; key?: string }) => retryDescribeFile(input),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: STORAGE_ROOT_KEY });
     },

@@ -1,18 +1,17 @@
 import { Button } from "@/components/ui/button";
-import { Copy, Sparkles, Trash2, X, CheckSquare, Loader2 } from "lucide-react";
+import { Archive, ArchiveRestore, Copy, Trash2, X, Loader2 } from "lucide-react";
 import type { FileData } from "@/services/storage";
 
 interface SelectionActionBarProps {
   selectedFiles: FileData[];
   totalVisibleCount: number;
-  unusedVisibleCount: number;
+  viewingArchived: boolean;
   isDeleting: boolean;
-  isIndexing: boolean;
+  isArchiving: boolean;
   onSelectAllVisible: () => void;
-  onSelectUnusedVisible: () => void;
   onClearSelection: () => void;
   onCopyUrls: () => void;
-  onIndexSelected: () => void;
+  onArchiveSelected: (archived: boolean) => void;
   onDeleteSelected: () => void;
 }
 
@@ -31,24 +30,25 @@ function formatBytes(bytes: number): string {
 export function SelectionActionBar({
   selectedFiles,
   totalVisibleCount,
-  unusedVisibleCount,
+  viewingArchived,
   isDeleting,
-  isIndexing,
+  isArchiving,
   onSelectAllVisible,
-  onSelectUnusedVisible,
   onClearSelection,
   onCopyUrls,
-  onIndexSelected,
+  onArchiveSelected,
   onDeleteSelected,
 }: SelectionActionBarProps) {
   if (selectedFiles.length === 0) return null;
 
-  const totalBytes = selectedFiles.reduce((sum, file) => sum + (file.size_raw || 0), 0);
-  const selectedImages = selectedFiles.filter((file) => file.is_image).length;
+  const totalBytes = selectedFiles.reduce(
+    (sum, file) => sum + (file.size_raw || 0),
+    0
+  );
 
   return (
     <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 max-w-[94vw]">
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-background/95 backdrop-blur-md shadow-xl px-3.5 py-2.5">
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-background/95 backdrop-blur-md shadow-xl px-3.5 py-2">
         <div className="flex items-center gap-2 pr-2 border-r">
           <span className="text-xs font-semibold tabular-nums">
             {selectedFiles.length} selected
@@ -67,20 +67,7 @@ export function SelectionActionBar({
               className="h-7 px-2 text-xs"
               onClick={onSelectAllVisible}
             >
-              <CheckSquare className="h-3.5 w-3.5 mr-1" />
-              All ({totalVisibleCount})
-            </Button>
-          ) : null}
-
-          {unusedVisibleCount > 0 ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="h-7 px-2 text-xs"
-              onClick={onSelectUnusedVisible}
-            >
-              Unused ({unusedVisibleCount})
+              Select all ({totalVisibleCount})
             </Button>
           ) : null}
 
@@ -92,32 +79,32 @@ export function SelectionActionBar({
             onClick={onCopyUrls}
           >
             <Copy className="h-3.5 w-3.5 mr-1" />
-            Copy URLs
+            Copy links
           </Button>
-
-          {selectedImages > 0 ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-7 px-2.5 text-xs"
-              onClick={onIndexSelected}
-              disabled={isIndexing}
-            >
-              {isIndexing ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />
-              ) : (
-                <Sparkles className="h-3.5 w-3.5 mr-1 text-violet-500" />
-              )}
-              AI Index
-            </Button>
-          ) : null}
 
           <Button
             type="button"
-            variant="destructive"
+            variant="outline"
             size="sm"
             className="h-7 px-2.5 text-xs"
+            onClick={() => onArchiveSelected(!viewingArchived)}
+            disabled={isArchiving}
+          >
+            {isArchiving ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />
+            ) : viewingArchived ? (
+              <ArchiveRestore className="h-3.5 w-3.5 mr-1" />
+            ) : (
+              <Archive className="h-3.5 w-3.5 mr-1" />
+            )}
+            {viewingArchived ? "Restore" : "Archive"}
+          </Button>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-7 px-2.5 text-xs border-destructive/40 text-destructive hover:bg-destructive/10"
             onClick={onDeleteSelected}
             disabled={isDeleting}
           >

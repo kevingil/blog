@@ -13,7 +13,7 @@ use crate::{
 
 const QUEUE_CAPACITY: usize = 32;
 const PROVIDER: &str = "openai";
-const MODEL: &str = "gpt-image-1";
+const MODEL: &str = "gpt-image-2.6-sunburst";
 const IMAGE_PROMPT_INSTRUCTIONS: &str = "Turn the supplied article or image idea into a vivid, concise image-generation prompt. Include subject, setting, composition, style, lighting, mood, and colors. Return only the prompt.";
 
 #[derive(Clone)]

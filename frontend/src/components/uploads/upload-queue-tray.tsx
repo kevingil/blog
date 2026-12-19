@@ -48,7 +48,7 @@ export function UploadQueueTray({
                   : `Uploaded ${completed} file${completed === 1 ? "" : "s"}`}
             </p>
             <p className="text-[10px] text-muted-foreground">
-              Queue limit: {concurrencyLimit} at a time
+              Uploading up to {concurrencyLimit} at a time
             </p>
           </div>
         </div>

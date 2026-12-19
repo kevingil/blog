@@ -130,10 +130,16 @@ pub struct UploadFile {
     pub created_by: Option<Uuid>,
     pub web: Option<StoredVariant>,
     pub preview: Option<StoredVariant>,
-    pub ai_caption: Option<String>,
-    pub ai_description: Option<String>,
-    pub ai_tags: Vec<String>,
-    pub ai_indexed_at: Option<DateTime<Utc>>,
+    pub alt_text: Option<String>,
+    pub description: Option<String>,
+    pub tags: Vec<String>,
+    pub indexed_at: Option<DateTime<Utc>>,
+    pub alt_text_edited: bool,
+    pub description_edited: bool,
+    pub tags_edited: bool,
+    pub enrichment_attempts: i32,
+    pub enrichment_failed_at: Option<DateTime<Utc>>,
+    pub archived_at: Option<DateTime<Utc>>,
 }
 
 impl UploadFile {
@@ -202,13 +208,16 @@ pub struct FileData {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub preview_url: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub ai_caption: Option<String>,
+    pub alt_text: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub ai_description: Option<String>,
+    pub description: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub ai_tags: Vec<String>,
+    pub tags: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub ai_indexed_at: Option<DateTime<Utc>>,
+    pub indexed_at: Option<DateTime<Utc>>,
+    pub enrichment_failed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub archived_at: Option<DateTime<Utc>>,
     pub reference_count: i64,
 }
 

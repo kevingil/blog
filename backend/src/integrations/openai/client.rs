@@ -26,8 +26,9 @@ use crate::{
         source,
         storage::{
             AgentFilterInput, AgentSearchStep, AgenticSearchOutput, AgenticSearchPlanner,
-            AgenticSearchSelection, ImageAnalysis, ImageEmbeddingProvider, ImageVisionAnalyzer,
-            StorageAgentToolbox, normalize_tags,
+            AgenticSearchSelection, DateRangeFilter, ImageAnalysis, ImageEmbeddingProvider,
+            ImageVisionAnalyzer, MediaTypeFilter, OrientationFilter, ParsedQueryFilters,
+            ParsedSearchQuery, QueryParser, StorageAgentToolbox, normalize_tags,
         },
     },
     error::AppError,
@@ -36,12 +37,13 @@ use crate::{
 const DEFAULT_BASE_URL: &str = "https://api.openai.com/v1";
 const DEFAULT_EMBEDDING_MODEL: &str = "text-embedding-3-small";
 const DEFAULT_GENERATION_MODEL: &str = "gpt-5-2025-08-07";
-const DEFAULT_VISION_MODEL: &str = "gpt-4.1-mini";
-const DEFAULT_SEARCH_AGENT_MODEL: &str = "gpt-4.1-mini";
+const DEFAULT_VISION_MODEL: &str = "gpt-6-luna";
+const DEFAULT_QUERY_PARSER_MODEL: &str = "gpt-6-luna";
+const DEFAULT_SEARCH_AGENT_MODEL: &str = "gpt-6-luna";
 const COPILOT_MODEL_ID: &str = "gpt-6.1-sol";
 const COPILOT_API_MODEL: &str = "gpt-6.1-sol";
 const COPILOT_MAX_OUTPUT_TOKENS: i64 = 16_384;
-const DEFAULT_IMAGE_MODEL: &str = "gpt-image-1";
+const DEFAULT_IMAGE_MODEL: &str = "gpt-image-2.6-sunburst";
 const EMBEDDING_DIMENSIONS: usize = 1536;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -522,9 +524,9 @@ impl ImageVisionAnalyzer for OpenAiClient {
         let prompt = format!(
             "Analyze this uploaded image (filename: {filename}, folder: {directory}). \
              Respond with ONLY valid JSON matching this schema: \
-             {{\"caption\": \"concise 1-sentence alt text under 15 words\", \
-               \"description\": \"2-3 sentences describing subjects, setting, lighting, mood, dominant colors, composition, and any visible text\", \
-               \"tags\": [\"5 to 12 concise lowercase search keywords\"]}}."
+             {{\"caption\": \"short alt text under 12 words\", \
+               \"description\": \"1-2 plain sentences describing what is visible, mood, lighting, and setting\", \
+               \"tags\": [\"3 to 6 concise lowercase tags\"]}}."
         );
         let input = serde_json::json!([{
             "type": "message",
@@ -680,6 +682,157 @@ impl AgenticSearchPlanner for OpenAiClient {
             steps,
         })
     }
+}
+
+#[async_trait]
+impl QueryParser for OpenAiClient {
+    async fn parse_query(
+        &self,
+        query: &str,
+        available_folders: &[String],
+        cancellation: tokio_util::sync::CancellationToken,
+    ) -> Result<ParsedSearchQuery, AppError> {
+        if !self.is_configured() {
+            return Err(AppError::external("OpenAI client is not configured"));
+        }
+        let folders_list = if available_folders.is_empty() {
+            "(none)".to_owned()
+        } else {
+            available_folders.join(", ")
+        };
+        let instructions = "You parse file search sentences into structured filters plus leftover free text. \
+            Return ONLY valid JSON: \
+            {\"filters\": {\"used\": true|false|null, \"orientation\": \"landscape\"|\"portrait\"|\"square\"|null, \
+              \"folder\": string|null, \"media_type\": \"images\"|\"documents\"|\"other\"|null, \
+              \"date_range\": \"today\"|\"7d\"|\"30d\"|\"year\"|null, \
+              \"min_size\": integer_bytes|null, \"max_size\": integer_bytes|null, \"archived\": true|false|null}, \
+             \"free_text\": \"remaining descriptive search terms\"}. \
+            Rules: \
+            1. Only set `folder` if it matches one of the known folders listed in the prompt. \
+            2. Map words like 'wide'/'horizontal'/'banner' to orientation='landscape', 'tall'/'vertical' to 'portrait', 'square' to 'square'. \
+            3. Map 'unused'/'orphan'/'not used' to used=false; 'used'/'in use' to used=true. \
+            4. Map 'archived' to archived=true. \
+            5. If a filter is uncertain or ambiguous, set it to null and keep the words in free_text so results are broader, never wrongly narrowed.";
+        let user_prompt = format!("Known folders: {folders_list}\nQuery: {query}");
+        let request = self
+            .client
+            .post(format!("{}/responses", self.base_url))
+            .bearer_auth(self.api_key.expose_secret())
+            .timeout(Duration::from_secs(12))
+            .json(&ResponseRequest {
+                model: DEFAULT_QUERY_PARSER_MODEL,
+                instructions: instructions.to_owned(),
+                input: serde_json::Value::String(user_prompt),
+                store: Some(false),
+                stream: false,
+                tools: Vec::new(),
+                max_output_tokens: Some(250),
+                reasoning: None,
+            })
+            .send();
+        let response = tokio::select! {
+            biased;
+            () = cancellation.cancelled() => return Err(AppError::internal("query parse cancelled")),
+            response = request => response.map_err(AppError::external)?,
+        };
+        if !response.status().is_success() {
+            return Err(AppError::external(format!(
+                "upstream returned {}",
+                response.status()
+            )));
+        }
+        let body: ResponseBody = response.json().await.map_err(AppError::external)?;
+        let raw_text = extract_response_text(&body);
+        parse_structured_query(&raw_text, available_folders, query)
+    }
+}
+
+#[derive(Deserialize, Default)]
+struct RawParsedQuery {
+    #[serde(default)]
+    filters: RawParsedFilters,
+    #[serde(default)]
+    free_text: String,
+}
+
+#[derive(Deserialize, Default)]
+struct RawParsedFilters {
+    used: Option<bool>,
+    orientation: Option<String>,
+    folder: Option<String>,
+    media_type: Option<String>,
+    date_range: Option<String>,
+    min_size: Option<i64>,
+    max_size: Option<i64>,
+    archived: Option<bool>,
+}
+
+fn parse_structured_query(
+    raw: &str,
+    available_folders: &[String],
+    original_query: &str,
+) -> Result<ParsedSearchQuery, AppError> {
+    let cleaned = strip_json_fence(raw);
+    let parsed: RawParsedQuery = match serde_json::from_str(cleaned) {
+        Ok(value) => value,
+        Err(_) => {
+            return Ok(ParsedSearchQuery {
+                filters: ParsedQueryFilters::default(),
+                free_text: original_query.trim().to_owned(),
+            });
+        }
+    };
+    let folder = parsed.filters.folder.and_then(|raw_folder| {
+        let trimmed = raw_folder.trim().trim_matches('/');
+        available_folders
+            .iter()
+            .find(|known| known.eq_ignore_ascii_case(trimmed))
+            .cloned()
+    });
+    let orientation = parsed
+        .filters
+        .orientation
+        .as_deref()
+        .and_then(|value| match value.to_ascii_lowercase().as_str() {
+            "landscape" | "wide" | "horizontal" => Some(OrientationFilter::Landscape),
+            "portrait" | "tall" | "vertical" => Some(OrientationFilter::Portrait),
+            "square" => Some(OrientationFilter::Square),
+            _ => None,
+        });
+    let media_type = parsed
+        .filters
+        .media_type
+        .as_deref()
+        .and_then(|value| match value.to_ascii_lowercase().as_str() {
+            "image" | "images" | "photo" | "photos" => Some(MediaTypeFilter::Images),
+            "document" | "documents" | "doc" | "pdf" => Some(MediaTypeFilter::Documents),
+            "other" => Some(MediaTypeFilter::Other),
+            _ => None,
+        });
+    let date_range = parsed
+        .filters
+        .date_range
+        .as_deref()
+        .and_then(|value| match value.to_ascii_lowercase().as_str() {
+            "today" => Some(DateRangeFilter::Today),
+            "7d" | "week" => Some(DateRangeFilter::Last7Days),
+            "30d" | "month" => Some(DateRangeFilter::Last30Days),
+            "year" | "365d" => Some(DateRangeFilter::LastYear),
+            _ => None,
+        });
+    Ok(ParsedSearchQuery {
+        filters: ParsedQueryFilters {
+            used: parsed.filters.used,
+            orientation,
+            folder,
+            media_type,
+            date_range,
+            min_size: parsed.filters.min_size.filter(|size| *size > 0),
+            max_size: parsed.filters.max_size.filter(|size| *size > 0),
+            archived: parsed.filters.archived,
+        },
+        free_text: parsed.free_text.trim().to_owned(),
+    })
 }
 
 fn extract_response_text(body: &ResponseBody) -> String {
@@ -1044,9 +1197,9 @@ fn compact_hit_json(hit: &crate::core::storage::FileSearchHit) -> serde_json::Va
         "width": hit.file.width,
         "height": hit.file.height,
         "reference_count": hit.file.reference_count,
-        "ai_caption": hit.file.ai_caption,
-        "ai_description": hit.file.ai_description,
-        "ai_tags": hit.file.ai_tags,
+        "alt_text": hit.file.alt_text,
+        "description": hit.file.description,
+        "tags": hit.file.tags,
         "score": hit.score,
         "match_reason": hit.match_reason,
     })

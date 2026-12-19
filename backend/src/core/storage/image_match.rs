@@ -169,10 +169,16 @@ mod tests {
             created_by: None,
             web: None,
             preview: None,
-            ai_caption: None,
-            ai_description: None,
-            ai_tags: Vec::new(),
-            ai_indexed_at: None,
+            alt_text: None,
+            description: None,
+            tags: Vec::new(),
+            indexed_at: None,
+            alt_text_edited: false,
+            description_edited: false,
+            tags_edited: false,
+            enrichment_attempts: 0,
+            enrichment_failed_at: None,
+            archived_at: None,
         }
     }
 

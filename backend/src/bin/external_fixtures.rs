@@ -244,6 +244,9 @@ fn fixture_response(request: &Value) -> FixtureDecision {
     if has_image_input(request) {
         return vision_fixture_response(request);
     }
+    if is_query_parser_request(request) {
+        return query_parser_fixture_response(request);
+    }
     if has_storage_search_tools(request) {
         return storage_agent_fixture_response(request);
     }
@@ -341,6 +344,134 @@ fn has_image_input(request: &Value) -> bool {
                     })
             })
         })
+}
+
+fn is_query_parser_request(request: &Value) -> bool {
+    request
+        .get("instructions")
+        .and_then(Value::as_str)
+        .is_some_and(|text| text.contains("parse file search sentences into structured filters"))
+}
+
+fn query_parser_fixture_response(request: &Value) -> FixtureDecision {
+    let prompt = latest_user_text(request);
+    let known_folders: Vec<String> = prompt
+        .lines()
+        .find_map(|line| line.strip_prefix("Known folders:"))
+        .map(|rest| {
+            rest.split(',')
+                .map(|s| s.trim().to_ascii_lowercase())
+                .filter(|s| !s.is_empty() && s != "(none)")
+                .collect()
+        })
+        .unwrap_or_default();
+    let raw_query = prompt
+        .lines()
+        .find_map(|line| line.strip_prefix("Query:"))
+        .map(str::trim)
+        .unwrap_or(prompt.trim());
+    let lower = raw_query.to_ascii_lowercase();
+    let words: Vec<&str> = lower.split_whitespace().collect();
+
+    let mut used: Option<bool> = None;
+    let mut orientation: Option<&str> = None;
+    let mut folder: Option<String> = None;
+    let mut media_type: Option<&str> = None;
+    let mut date_range: Option<&str> = None;
+    let mut archived: Option<bool> = None;
+
+    let mut remaining = Vec::new();
+    let mut skip_next = false;
+    for (idx, &word) in words.iter().enumerate() {
+        if skip_next {
+            skip_next = false;
+            continue;
+        }
+        let clean = word.trim_matches(|c: char| !c.is_alphanumeric() && c != '-' && c != '_');
+        if clean.is_empty() {
+            continue;
+        }
+        if matches!(clean, "unused" | "orphaned" | "orphan" | "unreferenced") {
+            used = Some(false);
+            continue;
+        }
+        if clean == "not" && words.get(idx + 1).copied() == Some("used") {
+            used = Some(false);
+            skip_next = true;
+            continue;
+        }
+        if clean == "in" && words.get(idx + 1).copied() == Some("use") {
+            used = Some(true);
+            skip_next = true;
+            continue;
+        }
+        if clean == "used" {
+            used = Some(true);
+            continue;
+        }
+        if clean == "archived" {
+            archived = Some(true);
+            continue;
+        }
+        if matches!(clean, "wide" | "landscape" | "horizontal" | "banner") {
+            orientation = Some("landscape");
+            continue;
+        }
+        if matches!(clean, "portrait" | "vertical" | "tall") {
+            orientation = Some("portrait");
+            continue;
+        }
+        if clean == "square" {
+            orientation = Some("square");
+            continue;
+        }
+        if matches!(clean, "image" | "images" | "photo" | "photos" | "picture" | "pictures") {
+            media_type = Some("images");
+            continue;
+        }
+        if matches!(clean, "document" | "documents" | "pdf" | "pdfs") {
+            media_type = Some("documents");
+            continue;
+        }
+        if clean == "today" {
+            date_range = Some("today");
+            continue;
+        }
+        if clean == "week" {
+            date_range = Some("7d");
+            continue;
+        }
+        if clean == "month" {
+            date_range = Some("30d");
+            continue;
+        }
+        if folder.is_none() && known_folders.iter().any(|known| known == clean) {
+            folder = Some(clean.to_owned());
+            continue;
+        }
+        if matches!(clean, "of" | "the" | "a" | "an" | "in" | "from" | "with" | "for" | "files" | "file" | "last" | "this" | "show" | "me" | "find") {
+            continue;
+        }
+        remaining.push(clean);
+    }
+
+    FixtureDecision {
+        text: json!({
+            "filters": {
+                "used": used,
+                "orientation": orientation,
+                "folder": folder,
+                "media_type": media_type,
+                "date_range": date_range,
+                "min_size": Value::Null,
+                "max_size": Value::Null,
+                "archived": archived
+            },
+            "free_text": remaining.join(" ")
+        })
+        .to_string(),
+        calls: Vec::new(),
+    }
 }
 
 fn has_storage_search_tools(request: &Value) -> bool {
@@ -541,7 +672,7 @@ fn storage_agent_fixture_response(request: &Value) -> FixtureDecision {
                     };
                     let score = hit.get("score").and_then(Value::as_f64).unwrap_or(0.5);
                     let caption = hit
-                        .get("ai_caption")
+                        .get("alt_text")
                         .and_then(Value::as_str)
                         .unwrap_or("Matches query criteria");
                     let unused = hit.get("reference_count").and_then(Value::as_i64).unwrap_or(0) == 0;

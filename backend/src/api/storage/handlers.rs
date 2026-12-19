@@ -16,12 +16,13 @@ use crate::{
 
 use super::{
     dto::{
-        BatchDeleteRequest, BatchDeleteResponse, CreateFolderRequest, CreateUploadLinkRequest,
-        FileDataResponse, GenerateBlurhashRequest, GenerateBlurhashResponse, ImportFileRequest,
+        ArchiveFilesRequest, ArchiveFilesResponse, BatchDeleteRequest, BatchDeleteResponse,
+        CreateFolderRequest, CreateUploadLinkRequest, FileDataResponse, FileDetailQuery,
+        FileDetailResponse, GenerateBlurhashRequest, GenerateBlurhashResponse, ImportFileRequest,
         IndexFilesRequest, IndexFilesResponse, ListFilesQuery, ListFilesResponse,
-        SearchFilesRequest, SearchFilesResponse, StorageStatsResponse, SuccessFlagResponse,
-        UpdateFileMetadataRequest, UpdateFolderRequest, UploadFileRequest, UploadFileResponse,
-        UploadLinkResponse, UploadWithLinkRequest,
+        ParseQueryRequest, ParseQueryResponse, SearchFilesRequest, SearchFilesResponse,
+        StorageStatsResponse, SuccessFlagResponse, UpdateFileMetadataRequest, UpdateFolderRequest,
+        UploadFileRequest, UploadFileResponse, UploadLinkResponse, UploadWithLinkRequest,
     },
     state::StorageState,
 };
@@ -109,7 +110,10 @@ pub async fn list_files(
 ) -> ApiResult<ListFilesResponse> {
     let result = state
         .service()?
-        .list_files(query.prefix.as_deref().unwrap_or_default())
+        .list_files_with_options(
+            query.prefix.as_deref().unwrap_or_default(),
+            query.include_archived.unwrap_or(false),
+        )
         .await?;
     Ok(Json(SuccessResponse::new(ListFilesResponse {
         files: result.files.into_iter().map(Into::into).collect(),
@@ -287,9 +291,9 @@ pub async fn update_file_metadata(
         .update_file_metadata(
             request.id,
             request.key.as_deref(),
-            request.ai_caption,
-            request.ai_description,
-            request.ai_tags,
+            request.alt_text,
+            request.description,
+            request.tags,
         )
         .await?;
     Ok(Json(SuccessResponse::new(updated.into())))
@@ -321,6 +325,88 @@ pub async fn batch_delete_files(
         ));
     }
     let result = state.service()?.batch_delete_files(&request.keys).await?;
+    Ok(Json(SuccessResponse::new(result.into())))
+}
+
+#[utoipa::path(
+    post,
+    path = "/storage/parse-query",
+    request_body = ParseQueryRequest,
+    responses(
+        (status = 200, body = SuccessResponse<ParseQueryResponse>),
+        (status = 401, body = crate::error::ErrorEnvelope),
+        (status = 500, body = crate::error::ErrorEnvelope)
+    ),
+    security(("bearerAuth" = [])),
+    tag = "storage",
+    operation_id = "parseStorageQuery",
+    description = "Parse a natural-language file search sentence into structured filter chips plus remaining free text."
+)]
+pub async fn parse_query(
+    _authenticated: AuthenticatedAccount,
+    State(state): State<StorageState>,
+    JsonBody(request): JsonBody<ParseQueryRequest>,
+) -> ApiResult<ParseQueryResponse> {
+    let parsed = state.service()?.parse_query(&request.query).await?;
+    Ok(Json(SuccessResponse::new(parsed.into())))
+}
+
+#[utoipa::path(
+    get,
+    path = "/storage/file-detail",
+    params(FileDetailQuery),
+    responses(
+        (status = 200, body = SuccessResponse<FileDetailResponse>),
+        (status = 401, body = crate::error::ErrorEnvelope),
+        (status = 404, body = crate::error::ErrorEnvelope),
+        (status = 500, body = crate::error::ErrorEnvelope)
+    ),
+    security(("bearerAuth" = [])),
+    tag = "storage",
+    operation_id = "getStorageFileDetail",
+    description = "Return full details for one file, including where it is used (articles, pages, projects) and visually similar files."
+)]
+pub async fn get_file_detail(
+    _authenticated: AuthenticatedAccount,
+    State(state): State<StorageState>,
+    Query(query): Query<FileDetailQuery>,
+) -> ApiResult<FileDetailResponse> {
+    let detail = state
+        .service()?
+        .get_file_detail(query.id, query.key.as_deref())
+        .await?;
+    Ok(Json(SuccessResponse::new(detail.into())))
+}
+
+#[utoipa::path(
+    post,
+    path = "/storage/archive",
+    request_body = ArchiveFilesRequest,
+    responses(
+        (status = 200, body = SuccessResponse<ArchiveFilesResponse>),
+        (status = 400, body = crate::error::ErrorEnvelope),
+        (status = 401, body = crate::error::ErrorEnvelope),
+        (status = 500, body = crate::error::ErrorEnvelope)
+    ),
+    security(("bearerAuth" = [])),
+    tag = "storage",
+    operation_id = "archiveStorageFiles",
+    description = "Archive or restore one or more files without deleting object bytes or breaking references."
+)]
+pub async fn archive_files(
+    _authenticated: AuthenticatedAccount,
+    State(state): State<StorageState>,
+    JsonBody(request): JsonBody<ArchiveFilesRequest>,
+) -> ApiResult<ArchiveFilesResponse> {
+    if request.keys.is_empty() {
+        return Err(AppError::InvalidInput(
+            "At least one file key is required".to_owned(),
+        ));
+    }
+    let result = state
+        .service()?
+        .set_archived(&request.keys, request.archived)
+        .await?;
     Ok(Json(SuccessResponse::new(result.into())))
 }
 

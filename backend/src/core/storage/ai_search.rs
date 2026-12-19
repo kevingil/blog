@@ -3,6 +3,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
 
 use crate::error::AppError;
 
@@ -45,14 +46,79 @@ pub enum OrientationFilter {
     Square,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MediaTypeFilter {
+    #[default]
+    All,
+    Images,
+    Documents,
+    Other,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DateRangeFilter {
+    Today,
+    #[serde(rename = "7d")]
+    Last7Days,
+    #[serde(rename = "30d")]
+    Last30Days,
+    #[serde(rename = "year")]
+    LastYear,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ParsedQueryFilters {
+    pub used: Option<bool>,
+    pub orientation: Option<OrientationFilter>,
+    pub folder: Option<String>,
+    pub media_type: Option<MediaTypeFilter>,
+    pub date_range: Option<DateRangeFilter>,
+    pub min_size: Option<i64>,
+    pub max_size: Option<i64>,
+    pub archived: Option<bool>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ParsedSearchQuery {
+    pub filters: ParsedQueryFilters,
+    pub free_text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileUsageRef {
+    pub kind: String,
+    pub id: Uuid,
+    pub title: String,
+    pub path: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileDetailResult {
+    pub file: FileData,
+    pub used_in: Vec<FileUsageRef>,
+    pub similar: Vec<FileData>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArchiveResult {
+    pub updated: Vec<String>,
+    pub archived: bool,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct FileSearchQuery {
     pub query: String,
     pub mode: SearchMode,
     pub prefix: Option<String>,
     pub only_images: bool,
+    pub media_type: MediaTypeFilter,
+    pub used: Option<bool>,
     pub unused_only: bool,
     pub indexed_only: bool,
+    pub archived: Option<bool>,
+    pub date_range: Option<DateRangeFilter>,
     pub tags: Vec<String>,
     pub orientation: Option<OrientationFilter>,
     pub min_size: Option<i64>,
@@ -99,6 +165,7 @@ pub struct StorageStats {
     pub indexed_images: i64,
     pub unindexed_images: i64,
     pub unused_files: i64,
+    pub archived_files: i64,
     pub top_tags: Vec<TagCount>,
 }
 
@@ -185,6 +252,16 @@ pub trait AgenticSearchPlanner: Send + Sync {
         toolbox: Arc<dyn StorageAgentToolbox>,
         cancellation: CancellationToken,
     ) -> Result<AgenticSearchOutput, AppError>;
+}
+
+#[async_trait]
+pub trait QueryParser: Send + Sync {
+    async fn parse_query(
+        &self,
+        query: &str,
+        available_folders: &[String],
+        cancellation: CancellationToken,
+    ) -> Result<ParsedSearchQuery, AppError>;
 }
 
 pub fn normalize_tags(tags: Vec<String>) -> Vec<String> {

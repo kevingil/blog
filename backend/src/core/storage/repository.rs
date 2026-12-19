@@ -6,7 +6,7 @@ use uuid::Uuid;
 
 use crate::error::AppError;
 
-use super::{ImageAsset, UploadFile, UploadListing};
+use super::{FileUsageRef, ImageAsset, UploadFile, UploadListing};
 
 #[derive(Debug, Clone)]
 pub struct AiMetadataUpdate {
@@ -15,6 +15,10 @@ pub struct AiMetadataUpdate {
     pub tags: Vec<String>,
     pub embedding: Option<Vec<f32>>,
     pub indexed_at: Option<DateTime<Utc>>,
+    pub alt_text_edited: Option<bool>,
+    pub description_edited: Option<bool>,
+    pub tags_edited: Option<bool>,
+    pub clear_failure: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -73,6 +77,34 @@ pub trait UploadRepository: Send + Sync {
     ) -> Result<Vec<SemanticCandidate>, AppError> {
         let _ = (directory, embedding, limit);
         Ok(Vec::new())
+    }
+    async fn list_references(&self, id: Uuid) -> Result<Vec<FileUsageRef>, AppError> {
+        let _ = id;
+        Ok(Vec::new())
+    }
+    async fn find_similar(
+        &self,
+        id: Uuid,
+        limit: usize,
+    ) -> Result<Vec<UploadListing>, AppError> {
+        let _ = (id, limit);
+        Ok(Vec::new())
+    }
+    async fn set_archived(
+        &self,
+        keys: &[String],
+        archived: bool,
+    ) -> Result<Vec<String>, AppError> {
+        let _ = (keys, archived);
+        Ok(Vec::new())
+    }
+    async fn record_enrichment_failure(
+        &self,
+        id: Uuid,
+        attempts: i32,
+    ) -> Result<(), AppError> {
+        let _ = (id, attempts);
+        Ok(())
     }
     async fn rename_prefix(
         &self,

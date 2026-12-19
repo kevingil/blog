@@ -1,9 +1,8 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
-use std::time::Duration;
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Duration as ChronoDuration, Utc};
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 
@@ -12,19 +11,19 @@ use crate::error::AppError;
 use uuid::Uuid;
 
 use super::{
-    AgentFilterInput, AgenticSearchPlanner, AiMetadataUpdate, BatchDeleteFailure,
-    BatchDeleteResult, FileData, FileSearchHit, FileSearchQuery, FileSearchResult, FolderData,
-    ImageEmbeddingProvider, ImageVisionAnalyzer, IndexBatchResult, ObjectEntry, ObjectListing,
-    OrientationFilter, ProcessedImage, SearchMode, SearchSort, StorageAgentToolbox, StorageStats,
-    StoredVariant, TagCount, UploadFile, UploadListing, UploadRepository, VariantKind,
-    embedding_document,
+    AgentFilterInput, AgenticSearchPlanner, AiMetadataUpdate, ArchiveResult, BatchDeleteFailure,
+    BatchDeleteResult, DateRangeFilter, EnrichmentQueue, FileData, FileDetailResult, FileSearchHit,
+    FileSearchQuery, FileSearchResult, FolderData, ImageEmbeddingProvider, ImageVisionAnalyzer,
+    IndexBatchResult, MediaTypeFilter, ObjectEntry, ObjectListing, OrientationFilter,
+    ParsedSearchQuery, ProcessedImage, QueryParser, SearchMode, SearchSort, StorageAgentToolbox,
+    StorageStats, StoredVariant, TagCount, UploadFile, UploadListing, UploadRepository,
+    VariantKind, embedding_document,
     heif::{is_heif_upload, transcode_heif_to_jpeg, with_jpeg_extension},
     in_directory_tree, is_rendition_key, normalize_tags, object_filename, parent_directory,
     process_image, wants_variants,
 };
 
 const MAX_VISION_BYTES: usize = 2 * 1024 * 1024;
-const AUTO_INDEX_TIMEOUT: Duration = Duration::from_secs(15);
 
 #[async_trait]
 pub trait ObjectStore: Send + Sync {
@@ -83,6 +82,8 @@ pub struct StorageService {
     vision: Option<Arc<dyn ImageVisionAnalyzer>>,
     embeddings: Option<Arc<dyn ImageEmbeddingProvider>>,
     agent_planner: Option<Arc<dyn AgenticSearchPlanner>>,
+    query_parser: Option<Arc<dyn QueryParser>>,
+    enrichment_queue: Option<EnrichmentQueue>,
     url_prefix: Arc<str>,
     cancellation: CancellationToken,
     /// One image decode at a time. A decoded phone photo is tens of megabytes
@@ -102,6 +103,8 @@ impl StorageService {
             vision: None,
             embeddings: None,
             agent_planner: None,
+            query_parser: None,
+            enrichment_queue: None,
             url_prefix: url_prefix.into(),
             cancellation,
             image_permits: Arc::new(Semaphore::new(1)),
@@ -131,7 +134,25 @@ impl StorageService {
         self
     }
 
+    pub fn with_query_parser(mut self, query_parser: Arc<dyn QueryParser>) -> Self {
+        self.query_parser = Some(query_parser);
+        self
+    }
+
+    pub fn with_enrichment_queue(mut self, queue: EnrichmentQueue) -> Self {
+        self.enrichment_queue = Some(queue);
+        self
+    }
+
     pub async fn list_files(&self, prefix: &str) -> Result<ListResult, AppError> {
+        self.list_files_with_options(prefix, false).await
+    }
+
+    pub async fn list_files_with_options(
+        &self,
+        prefix: &str,
+        include_archived: bool,
+    ) -> Result<ListResult, AppError> {
         let Some(uploads) = &self.uploads else {
             return Ok(ListResult {
                 files: Vec::new(),
@@ -144,6 +165,12 @@ impl StorageService {
             () = self.cancellation.cancelled() => return Err(AppError::internal("request cancelled")),
             result = uploads.list_tree(&directory) => result?,
         };
+        let rows: Vec<UploadListing> = rows
+            .into_iter()
+            .filter(|row| {
+                row.file.s3_key.ends_with('/') || include_archived || row.file.archived_at.is_none()
+            })
+            .collect();
         let ids: Vec<Uuid> = rows
             .iter()
             .filter(|row| row.file.directory_path == directory && !row.file.s3_key.ends_with('/'))
@@ -182,10 +209,16 @@ impl StorageService {
             created_by: None,
             web: None,
             preview: None,
-            ai_caption: None,
-            ai_description: None,
-            ai_tags: Vec::new(),
-            ai_indexed_at: None,
+            alt_text: None,
+            description: None,
+            tags: Vec::new(),
+            indexed_at: None,
+            alt_text_edited: false,
+            description_edited: false,
+            tags_edited: false,
+            enrichment_attempts: 0,
+            enrichment_failed_at: None,
+            archived_at: None,
         };
         uploads.insert_if_absent(file, object.last_modified).await
     }
@@ -231,20 +264,6 @@ impl StorageService {
         } else {
             (data, None)
         };
-        let preview_bytes = processed.as_ref().and_then(|image| {
-            image
-                .variants
-                .iter()
-                .find(|variant| variant.kind == VariantKind::Preview)
-                .map(|variant| (variant.bytes.clone(), variant.content_type.to_owned()))
-        });
-        let inline_vision_bytes = if preview_bytes.is_some() {
-            preview_bytes
-        } else if is_raster_image(&key, &content_type) && data.len() <= MAX_VISION_BYTES {
-            Some((data.clone(), content_type.clone()))
-        } else {
-            None
-        };
         tokio::select! {
             biased;
             () = self.cancellation.cancelled() => return Err(AppError::internal("request cancelled")),
@@ -284,39 +303,39 @@ impl StorageService {
                     created_by,
                     web: web.clone(),
                     preview: preview.clone(),
-                    ai_caption: existing.as_ref().and_then(|file| file.ai_caption.clone()),
-                    ai_description: existing
+                    alt_text: existing.as_ref().and_then(|file| file.alt_text.clone()),
+                    description: existing
                         .as_ref()
-                        .and_then(|file| file.ai_description.clone()),
-                    ai_tags: existing
+                        .and_then(|file| file.description.clone()),
+                    tags: existing
                         .as_ref()
-                        .map(|file| file.ai_tags.clone())
+                        .map(|file| file.tags.clone())
                         .unwrap_or_default(),
-                    ai_indexed_at: existing.as_ref().and_then(|file| file.ai_indexed_at),
+                    indexed_at: existing.as_ref().and_then(|file| file.indexed_at),
+                    alt_text_edited: existing.as_ref().is_some_and(|file| file.alt_text_edited),
+                    description_edited: existing
+                        .as_ref()
+                        .is_some_and(|file| file.description_edited),
+                    tags_edited: existing.as_ref().is_some_and(|file| file.tags_edited),
+                    enrichment_attempts: existing
+                        .as_ref()
+                        .map_or(0, |file| file.enrichment_attempts),
+                    enrichment_failed_at: existing
+                        .as_ref()
+                        .and_then(|file| file.enrichment_failed_at),
+                    archived_at: existing.as_ref().and_then(|file| file.archived_at),
                 })
                 .await?;
             Some(saved)
         } else {
             None
         };
-        if let (Some(saved), Some((vision_bytes, vision_mime))) =
-            (saved_upload.as_ref(), inline_vision_bytes)
-            && (self.vision.is_some() || self.embeddings.is_some())
+        // Enrich asynchronously in the background: upload never waits on vision or embeddings.
+        if let Some(saved) = saved_upload.as_ref()
+            && is_raster_image(&key, &content_type)
+            && let Some(queue) = &self.enrichment_queue
         {
-            match tokio::time::timeout(
-                AUTO_INDEX_TIMEOUT,
-                self.index_upload_with_bytes(saved, Some((&vision_bytes, &vision_mime))),
-            )
-            .await
-            {
-                Ok(Ok(_)) => {}
-                Ok(Err(error)) => {
-                    tracing::warn!(key = %saved.s3_key, %error, "best-effort AI indexing failed after upload");
-                }
-                Err(_) => {
-                    tracing::warn!(key = %saved.s3_key, "best-effort AI indexing timed out after upload");
-                }
-            }
+            queue.enqueue(saved.id);
         }
         let id = saved_upload.map(|file| file.id);
         Ok(RecordedUpload {
@@ -494,15 +513,27 @@ impl StorageService {
                     created_by: existing.as_ref().and_then(|file| file.created_by),
                     web: web.clone(),
                     preview: preview.clone(),
-                    ai_caption: existing.as_ref().and_then(|file| file.ai_caption.clone()),
-                    ai_description: existing
+                    alt_text: existing.as_ref().and_then(|file| file.alt_text.clone()),
+                    description: existing
                         .as_ref()
-                        .and_then(|file| file.ai_description.clone()),
-                    ai_tags: existing
+                        .and_then(|file| file.description.clone()),
+                    tags: existing
                         .as_ref()
-                        .map(|file| file.ai_tags.clone())
+                        .map(|file| file.tags.clone())
                         .unwrap_or_default(),
-                    ai_indexed_at: existing.as_ref().and_then(|file| file.ai_indexed_at),
+                    indexed_at: existing.as_ref().and_then(|file| file.indexed_at),
+                    alt_text_edited: existing.as_ref().is_some_and(|file| file.alt_text_edited),
+                    description_edited: existing
+                        .as_ref()
+                        .is_some_and(|file| file.description_edited),
+                    tags_edited: existing.as_ref().is_some_and(|file| file.tags_edited),
+                    enrichment_attempts: existing
+                        .as_ref()
+                        .map_or(0, |file| file.enrichment_attempts),
+                    enrichment_failed_at: existing
+                        .as_ref()
+                        .and_then(|file| file.enrichment_failed_at),
+                    archived_at: existing.as_ref().and_then(|file| file.archived_at),
                 })
                 .await?;
             uploads.attach_unlinked_images(&saved).await?;
@@ -639,12 +670,16 @@ impl StorageService {
         let mut stats = StorageStats::default();
         let mut tag_counts: HashMap<String, i64> = HashMap::new();
         for row in files {
+            if row.file.archived_at.is_some() {
+                stats.archived_files += 1;
+                continue;
+            }
             stats.total_files += 1;
             stats.total_bytes += row.file.byte_size.max(0);
             let is_img = is_image_like(&row.file);
             if is_img {
                 stats.total_images += 1;
-                if row.file.ai_indexed_at.is_some() {
+                if row.file.indexed_at.is_some() {
                     stats.indexed_images += 1;
                 } else {
                     stats.unindexed_images += 1;
@@ -653,7 +688,7 @@ impl StorageService {
             if refs.get(&row.file.id).copied().unwrap_or(0) == 0 {
                 stats.unused_files += 1;
             }
-            for tag in &row.file.ai_tags {
+            for tag in &row.file.tags {
                 *tag_counts.entry(tag.clone()).or_insert(0) += 1;
             }
         }
@@ -721,6 +756,9 @@ impl StorageService {
         } else {
             None
         };
+        let caption_changed = caption != file.alt_text;
+        let description_changed = description != file.description;
+        let tags_changed = tags != file.tags;
         let updated = uploads
             .update_ai_metadata(
                 file.id,
@@ -730,6 +768,10 @@ impl StorageService {
                     tags,
                     embedding,
                     indexed_at,
+                    alt_text_edited: caption_changed.then_some(true),
+                    description_edited: description_changed.then_some(true),
+                    tags_edited: tags_changed.then_some(true),
+                    clear_failure: true,
                 },
             )
             .await?
@@ -742,6 +784,113 @@ impl StorageService {
             },
             &refs,
         ))
+    }
+
+    pub async fn get_file_detail(
+        &self,
+        id: Option<Uuid>,
+        key: Option<&str>,
+    ) -> Result<FileDetailResult, AppError> {
+        let uploads = self
+            .uploads
+            .as_ref()
+            .ok_or_else(|| AppError::InvalidInput("image library is unavailable".to_owned()))?;
+        let file = self.resolve_upload(id, key).await?;
+        let used_in = uploads.list_references(file.id).await?;
+        let similar_rows = uploads.find_similar(file.id, 6).await?;
+        let mut all_ids = vec![file.id];
+        all_ids.extend(similar_rows.iter().map(|row| row.file.id));
+        let refs = uploads.reference_counts(&all_ids).await?;
+        let similar = similar_rows
+            .iter()
+            .map(|row| file_data_from(row, &refs))
+            .collect();
+        let file_data = file_data_from(
+            &UploadListing {
+                created_at: Utc::now(),
+                file,
+            },
+            &refs,
+        );
+        Ok(FileDetailResult {
+            file: file_data,
+            used_in,
+            similar,
+        })
+    }
+
+    pub async fn set_archived(
+        &self,
+        keys: &[String],
+        archived: bool,
+    ) -> Result<ArchiveResult, AppError> {
+        let uploads = self
+            .uploads
+            .as_ref()
+            .ok_or_else(|| AppError::InvalidInput("image library is unavailable".to_owned()))?;
+        let clean: Vec<String> = keys
+            .iter()
+            .map(|k| k.trim().to_owned())
+            .filter(|k| !k.is_empty())
+            .collect();
+        let updated = uploads.set_archived(&clean, archived).await?;
+        Ok(ArchiveResult { updated, archived })
+    }
+
+    pub async fn parse_query(&self, query: &str) -> Result<ParsedSearchQuery, AppError> {
+        let trimmed = query.trim();
+        if trimmed.is_empty() {
+            return Ok(ParsedSearchQuery::default());
+        }
+        let Some(parser) = &self.query_parser else {
+            return Ok(ParsedSearchQuery {
+                filters: Default::default(),
+                free_text: trimmed.to_owned(),
+            });
+        };
+        let folders = if let Some(uploads) = &self.uploads {
+            let rows = uploads.list_tree("").await.unwrap_or_default();
+            let mut set = std::collections::BTreeSet::new();
+            for row in rows {
+                if let Some(name) = child_folder_name("", &row.file)
+                    && !name.starts_with('.')
+                {
+                    set.insert(name);
+                }
+            }
+            set.into_iter().collect::<Vec<_>>()
+        } else {
+            Vec::new()
+        };
+        match parser
+            .parse_query(trimmed, &folders, self.cancellation.child_token())
+            .await
+        {
+            Ok(parsed) => {
+                // Privacy: log only structured filters produced, never the raw query text.
+                tracing::info!(filters = ?parsed.filters, "parsed file search filters");
+                Ok(parsed)
+            }
+            Err(error) => {
+                tracing::warn!(%error, "query parser unavailable; falling back to free text");
+                Ok(ParsedSearchQuery {
+                    filters: Default::default(),
+                    free_text: trimmed.to_owned(),
+                })
+            }
+        }
+    }
+
+    pub async fn enrich_upload_by_id(&self, id: Uuid) -> Result<UploadFile, AppError> {
+        let file = self.resolve_upload(Some(id), None).await?;
+        self.index_upload_with_bytes(&file, None).await
+    }
+
+    pub async fn record_enrichment_failure(&self, id: Uuid, attempts: i32) -> Result<(), AppError> {
+        let Some(uploads) = &self.uploads else {
+            return Ok(());
+        };
+        uploads.record_enrichment_failure(id, attempts).await
     }
 
     pub async fn index_files(
@@ -784,7 +933,7 @@ impl StorageService {
             if !is_image_like(&row.file) {
                 continue;
             }
-            if !force && row.file.ai_indexed_at.is_some() {
+            if !force && row.file.indexed_at.is_some() {
                 result.skipped += 1;
                 continue;
             }
@@ -1064,10 +1213,7 @@ impl StorageService {
                     if sem <= 0.15 {
                         continue;
                     }
-                    (
-                        sem,
-                        format!("{}% visual similarity", (sem * 100.0).round() as i32),
-                    )
+                    (sem, plain_description_reason(&file))
                 }
                 SearchMode::Keyword => {
                     if kw_score <= 0.0 {
@@ -1086,16 +1232,10 @@ impl StorageService {
                     if combined < 0.18 && kw_score <= 0.0 {
                         continue;
                     }
-                    let reason = match (sem > 0.2, !kw_reason.is_empty()) {
-                        (true, true) => format!(
-                            "{}% semantic match · {kw_reason}",
-                            (sem * 100.0).round() as i32
-                        ),
-                        (true, false) => {
-                            format!("{}% semantic match", (sem * 100.0).round() as i32)
-                        }
-                        (false, true) => kw_reason,
-                        (false, false) => "Semantic match".to_owned(),
+                    let reason = if !kw_reason.is_empty() {
+                        kw_reason
+                    } else {
+                        plain_description_reason(&file)
                     };
                     (combined, reason)
                 }
@@ -1149,9 +1289,9 @@ impl StorageService {
             .uploads
             .as_ref()
             .ok_or_else(|| AppError::InvalidInput("image library is unavailable".to_owned()))?;
-        let mut caption = file.ai_caption.clone();
-        let mut description = file.ai_description.clone();
-        let mut tags = file.ai_tags.clone();
+        let mut caption = file.alt_text.clone();
+        let mut description = file.description.clone();
+        let mut tags = file.tags.clone();
 
         if let Some(vision) = &self.vision
             && is_image_like(file)
@@ -1179,9 +1319,17 @@ impl StorageService {
             let analysis = vision
                 .analyze_image(bytes, mime, &file.filename, &file.directory_path)
                 .await?;
-            caption = Some(analysis.caption.trim().to_owned()).filter(|v| !v.is_empty());
-            description = Some(analysis.description.trim().to_owned()).filter(|v| !v.is_empty());
-            tags = normalize_tags(analysis.tags);
+            // User edits always win: never overwrite fields edited by a human.
+            if !file.alt_text_edited {
+                caption = Some(analysis.caption.trim().to_owned()).filter(|v| !v.is_empty());
+            }
+            if !file.description_edited {
+                description =
+                    Some(analysis.description.trim().to_owned()).filter(|v| !v.is_empty());
+            }
+            if !file.tags_edited {
+                tags = normalize_tags(analysis.tags);
+            }
         }
 
         let doc = embedding_document(
@@ -1208,6 +1356,10 @@ impl StorageService {
                     tags,
                     embedding,
                     indexed_at,
+                    alt_text_edited: None,
+                    description_edited: None,
+                    tags_edited: None,
+                    clear_failure: true,
                 },
             )
             .await?
@@ -1245,10 +1397,16 @@ impl StorageService {
                         created_by: None,
                         web: None,
                         preview: None,
-                        ai_caption: None,
-                        ai_description: None,
-                        ai_tags: Vec::new(),
-                        ai_indexed_at: None,
+                        alt_text: None,
+                        description: None,
+                        tags: Vec::new(),
+                        indexed_at: None,
+                        alt_text_edited: false,
+                        description_edited: false,
+                        tags_edited: false,
+                        enrichment_attempts: 0,
+                        enrichment_failed_at: None,
+                        archived_at: None,
                     },
                     Utc::now(),
                 )
@@ -1348,14 +1506,47 @@ fn is_image_like(file: &UploadFile) -> bool {
 }
 
 fn matches_filters(file: &FileData, query: &FileSearchQuery) -> bool {
-    if query.only_images && !file.is_image && !file.content_type.starts_with("image/") {
+    // Archive filter: default hides archived files unless explicitly requested.
+    match query.archived.or(Some(false)) {
+        Some(false) if file.archived_at.is_some() => return false,
+        Some(true) if file.archived_at.is_none() => return false,
+        _ => {}
+    }
+    let is_img = file.is_image || file.content_type.starts_with("image/");
+    let is_doc = file.content_type.starts_with("application/pdf")
+        || file.content_type.starts_with("text/")
+        || file.key.to_ascii_lowercase().ends_with(".pdf")
+        || file.key.to_ascii_lowercase().ends_with(".md")
+        || file.key.to_ascii_lowercase().ends_with(".txt");
+    if query.only_images && !is_img {
         return false;
     }
-    if query.unused_only && file.reference_count > 0 {
+    match query.media_type {
+        MediaTypeFilter::All => {}
+        MediaTypeFilter::Images if !is_img => return false,
+        MediaTypeFilter::Documents if !is_doc => return false,
+        MediaTypeFilter::Other if is_img || is_doc => return false,
+        _ => {}
+    }
+    let effective_used = query.used.or_else(|| query.unused_only.then_some(false));
+    match effective_used {
+        Some(false) if file.reference_count > 0 => return false,
+        Some(true) if file.reference_count == 0 => return false,
+        _ => {}
+    }
+    if query.indexed_only && file.indexed_at.is_none() {
         return false;
     }
-    if query.indexed_only && file.ai_indexed_at.is_none() {
-        return false;
+    if let Some(range) = query.date_range {
+        let cutoff = match range {
+            DateRangeFilter::Today => Utc::now() - ChronoDuration::hours(24),
+            DateRangeFilter::Last7Days => Utc::now() - ChronoDuration::days(7),
+            DateRangeFilter::Last30Days => Utc::now() - ChronoDuration::days(30),
+            DateRangeFilter::LastYear => Utc::now() - ChronoDuration::days(365),
+        };
+        if file.last_modified < cutoff {
+            return false;
+        }
     }
     if let Some(min_size) = query.min_size
         && file.size_raw < min_size
@@ -1384,12 +1575,33 @@ fn matches_filters(file: &FileData, query: &FileSearchQuery) -> bool {
         let wanted = normalize_tags(query.tags.clone());
         let has_all = wanted
             .iter()
-            .all(|tag| file.ai_tags.iter().any(|existing| existing == tag));
+            .all(|tag| file.tags.iter().any(|existing| existing == tag));
         if !has_all {
             return false;
         }
     }
     true
+}
+
+fn plain_description_reason(file: &FileData) -> String {
+    if let Some(desc) = file
+        .alt_text
+        .as_deref()
+        .or(file.description.as_deref())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        let snippet: String = desc.chars().take(72).collect();
+        if desc.chars().count() > 72 {
+            format!("Described as: {snippet}…")
+        } else {
+            format!("Described as: {snippet}")
+        }
+    } else if !file.tags.is_empty() {
+        format!("Tagged: {}", file.tags.iter().take(3).cloned().collect::<Vec<_>>().join(", "))
+    } else {
+        String::new()
+    }
 }
 
 fn keyword_score(file: &FileData, terms: &[String], raw_query: &str) -> (f32, String) {
@@ -1398,12 +1610,12 @@ fn keyword_score(file: &FileData, terms: &[String], raw_query: &str) -> (f32, St
     }
     let key_lower = file.key.to_ascii_lowercase();
     let caption_lower = file
-        .ai_caption
+        .alt_text
         .as_deref()
         .unwrap_or_default()
         .to_ascii_lowercase();
     let desc_lower = file
-        .ai_description
+        .description
         .as_deref()
         .unwrap_or_default()
         .to_ascii_lowercase();
@@ -1419,7 +1631,7 @@ fn keyword_score(file: &FileData, terms: &[String], raw_query: &str) -> (f32, St
             name_hits += 1;
         }
         if file
-            .ai_tags
+            .tags
             .iter()
             .any(|tag| tag == term || tag.contains(term))
         {
@@ -1452,17 +1664,21 @@ fn keyword_score(file: &FileData, terms: &[String], raw_query: &str) -> (f32, St
     if score <= 0.0 {
         return (0.0, String::new());
     }
-    let mut reasons = Vec::new();
-    if !matched_tags.is_empty() {
-        reasons.push(format!("tags: {}", matched_tags.join(", ")));
-    }
-    if caption_hits > 0 || desc_hits > 0 {
-        reasons.push("AI description match".to_owned());
-    }
-    if name_hits > 0 {
-        reasons.push("filename match".to_owned());
-    }
-    (score, reasons.join(" · "))
+    let reason = if name_hits > 0 {
+        let matched = terms
+            .iter()
+            .find(|term| key_lower.contains(term.as_str()))
+            .map(String::as_str)
+            .unwrap_or(raw_query);
+        format!("Name matches \"{matched}\"")
+    } else if caption_hits > 0 || desc_hits > 0 {
+        plain_description_reason(file)
+    } else if !matched_tags.is_empty() {
+        format!("Tagged: {}", matched_tags.join(", "))
+    } else {
+        String::new()
+    };
+    (score, reason)
 }
 
 fn sort_hits(hits: &mut [FileSearchHit], sort: SearchSort) {
@@ -1581,10 +1797,13 @@ fn file_data_from(row: &UploadListing, refs: &HashMap<Uuid, i64>) -> FileData {
         height: row.file.height,
         web_url: asset.web_url,
         preview_url: asset.preview_url,
-        ai_caption: row.file.ai_caption.clone(),
-        ai_description: row.file.ai_description.clone(),
-        ai_tags: row.file.ai_tags.clone(),
-        ai_indexed_at: row.file.ai_indexed_at,
+        alt_text: row.file.alt_text.clone(),
+        description: row.file.description.clone(),
+        tags: row.file.tags.clone(),
+        indexed_at: row.file.indexed_at,
+        enrichment_failed: row.file.indexed_at.is_none()
+            && row.file.enrichment_failed_at.is_some(),
+        archived_at: row.file.archived_at,
         reference_count: refs.get(&row.file.id).copied().unwrap_or(0),
     }
 }

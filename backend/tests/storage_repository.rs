@@ -142,10 +142,16 @@ async fn upload_ai_metadata_and_pgvector_cosine_search_rank_matches() -> TestRes
         created_by: None,
         web: None,
         preview: None,
-        ai_caption: None,
-        ai_description: None,
-        ai_tags: Vec::new(),
-        ai_indexed_at: None,
+        alt_text: None,
+        description: None,
+        tags: Vec::new(),
+        indexed_at: None,
+        alt_text_edited: false,
+        description_edited: false,
+        tags_edited: false,
+        enrichment_attempts: 0,
+        enrichment_failed_at: None,
+        archived_at: None,
     })
     .await?;
     repo.upsert(UploadFile {
@@ -162,10 +168,16 @@ async fn upload_ai_metadata_and_pgvector_cosine_search_rank_matches() -> TestRes
         created_by: None,
         web: None,
         preview: None,
-        ai_caption: None,
-        ai_description: None,
-        ai_tags: Vec::new(),
-        ai_indexed_at: None,
+        alt_text: None,
+        description: None,
+        tags: Vec::new(),
+        indexed_at: None,
+        alt_text_edited: false,
+        description_edited: false,
+        tags_edited: false,
+        enrichment_attempts: 0,
+        enrichment_failed_at: None,
+        archived_at: None,
     })
     .await?;
 
@@ -183,12 +195,16 @@ async fn upload_ai_metadata_and_pgvector_cosine_search_rank_matches() -> TestRes
                 tags: vec!["sunset".to_owned(), "ocean".to_owned()],
                 embedding: Some(sunset_vec.clone()),
                 indexed_at: Some(Utc::now()),
+                alt_text_edited: None,
+                description_edited: None,
+                tags_edited: None,
+                clear_failure: true,
             },
         )
         .await?
         .ok_or_else(|| io::Error::other("sunset row missing after update"))?;
-    assert_eq!(updated.ai_caption.as_deref(), Some("Golden coastal sunset"));
-    assert_eq!(updated.ai_tags, vec!["sunset", "ocean"]);
+    assert_eq!(updated.alt_text.as_deref(), Some("Golden coastal sunset"));
+    assert_eq!(updated.tags, vec!["sunset", "ocean"]);
 
     repo.update_ai_metadata(
         mountain_id,
@@ -198,6 +214,10 @@ async fn upload_ai_metadata_and_pgvector_cosine_search_rank_matches() -> TestRes
             tags: vec!["mountain".to_owned(), "snow".to_owned()],
             embedding: Some(mountain_vec),
             indexed_at: Some(Utc::now()),
+            alt_text_edited: None,
+            description_edited: None,
+            tags_edited: None,
+            clear_failure: true,
         },
     )
     .await?;
@@ -207,6 +227,14 @@ async fn upload_ai_metadata_and_pgvector_cosine_search_rank_matches() -> TestRes
     assert_eq!(hits[0].listing.file.id, sunset_id);
     assert!(hits[0].similarity > 0.99);
     assert!(hits[1].similarity < 0.05);
+
+    let similar = repo.find_similar(sunset_id, 4).await?;
+    assert!(!similar.is_empty());
+    assert!(similar.iter().all(|row| row.file.id != sunset_id));
+
+    let archived = repo.set_archived(&[mountain_key.clone()], true).await?;
+    assert_eq!(archived, vec![mountain_key.clone()]);
+    repo.set_archived(&[mountain_key.clone()], false).await?;
 
     let counts = repo.reference_counts(&[sunset_id, mountain_id]).await?;
     assert!(counts.is_empty());

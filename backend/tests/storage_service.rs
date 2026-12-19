@@ -221,10 +221,16 @@ async fn recording_an_existing_object_keeps_the_stored_row() {
                 created_by: None,
                 web: None,
                 preview: None,
-                ai_caption: None,
-                ai_description: None,
-                ai_tags: Vec::new(),
-                ai_indexed_at: None,
+                alt_text: None,
+                description: None,
+                tags: Vec::new(),
+                indexed_at: None,
+                alt_text_edited: false,
+                description_edited: false,
+                tags_edited: false,
+                enrichment_attempts: 0,
+                enrichment_failed_at: None,
+                archived_at: None,
             },
             at(10),
         )
@@ -519,15 +525,40 @@ impl UploadRepository for MemoryUploads {
         let Some(file) = state.files.iter_mut().find(|file| file.id == id) else {
             return Ok(None);
         };
-        file.ai_caption = update.caption;
-        file.ai_description = update.description;
-        file.ai_tags = update.tags;
-        file.ai_indexed_at = update.indexed_at;
+        file.alt_text = update.caption;
+        file.description = update.description;
+        file.tags = update.tags;
+        file.indexed_at = update.indexed_at;
+        if let Some(edited) = update.alt_text_edited {
+            file.alt_text_edited = edited;
+        }
+        if let Some(edited) = update.description_edited {
+            file.description_edited = edited;
+        }
+        if let Some(edited) = update.tags_edited {
+            file.tags_edited = edited;
+        }
         let updated = file.clone();
         if let Some(embedding) = update.embedding {
             state.embeddings.insert(id, embedding);
         }
         Ok(Some(updated))
+    }
+
+    async fn set_archived(
+        &self,
+        keys: &[String],
+        archived: bool,
+    ) -> Result<Vec<String>, AppError> {
+        let mut state = self.state();
+        let mut updated = Vec::new();
+        for file in &mut state.files {
+            if keys.iter().any(|key| key == &file.s3_key) {
+                file.archived_at = archived.then_some(Utc::now());
+                updated.push(file.s3_key.clone());
+            }
+        }
+        Ok(updated)
     }
 
     async fn search_by_embedding(
@@ -615,10 +646,16 @@ async fn generate_blurhash_saves_the_hash_on_the_upload() {
         created_by: Some(owner),
         web: None,
         preview: None,
-        ai_caption: None,
-        ai_description: None,
-        ai_tags: Vec::new(),
-        ai_indexed_at: None,
+        alt_text: None,
+        description: None,
+        tags: Vec::new(),
+        indexed_at: None,
+        alt_text_edited: false,
+        description_edited: false,
+        tags_edited: false,
+        enrichment_attempts: 0,
+        enrichment_failed_at: None,
+        archived_at: None,
     });
     let service = StorageService::new(store, "https://cdn.example.test", CancellationToken::new())
         .with_uploads(uploads.clone());
@@ -919,6 +956,10 @@ async fn upload_auto_indexes_and_supports_semantic_agentic_search_and_batch_dele
         .await
         .unwrap();
 
+    // Enrich asynchronously (mirrors what the background EnrichmentWorker runs).
+    service.enrich_upload_by_id(sunset.id.unwrap()).await.unwrap();
+    service.enrich_upload_by_id(mountain.id.unwrap()).await.unwrap();
+
     // Mark sunset as referenced so batch delete keeps it and deletes the unused mountain image.
     uploads.state().referenced.insert(sunset.id.unwrap());
 
@@ -941,20 +982,7 @@ async fn upload_auto_indexes_and_supports_semantic_agentic_search_and_batch_dele
     assert_eq!(semantic.hits.len(), 1);
     assert_eq!(semantic.hits[0].file.key, "photos/coast-sunset.png");
 
-    let agentic = service
-        .search_files(FileSearchQuery {
-            query: "alpine snow".to_owned(),
-            mode: SearchMode::Agentic,
-            limit: 10,
-            ..FileSearchQuery::default()
-        })
-        .await
-        .unwrap();
-    assert_eq!(agentic.mode_used, SearchMode::Agentic);
-    assert!(!agentic.fallback_used);
-    assert_eq!(agentic.steps.len(), 2);
-    assert_eq!(agentic.hits[0].file.key, "photos/alpine-peak.png");
-
+    // User edits win and are never overwritten by later re-enrichment!
     let updated = service
         .update_file_metadata(
             mountain.id,
@@ -965,8 +993,37 @@ async fn upload_auto_indexes_and_supports_semantic_agentic_search_and_batch_dele
         )
         .await
         .unwrap();
-    assert_eq!(updated.ai_caption.as_deref(), Some("Updated alpine caption"));
-    assert_eq!(updated.ai_tags, vec!["alpine", "winter-peak"]);
+    assert_eq!(updated.alt_text.as_deref(), Some("Updated alpine caption"));
+    assert_eq!(updated.tags, vec!["alpine", "winter-peak"]);
+
+    let re_enriched = service.enrich_upload_by_id(mountain.id.unwrap()).await.unwrap();
+    assert_eq!(re_enriched.alt_text.as_deref(), Some("Updated alpine caption"));
+    assert_eq!(re_enriched.description.as_deref(), Some("Snowy summit at dawn"));
+    assert_eq!(re_enriched.tags, vec!["alpine", "winter-peak"]);
+
+    // Archiving hides a file from default browse/search without deleting it.
+    let archived = service
+        .set_archived(&["photos/alpine-peak.png".to_owned()], true)
+        .await
+        .unwrap();
+    assert_eq!(archived.updated, vec!["photos/alpine-peak.png"]);
+    let default_list = service.list_files("photos/").await.unwrap();
+    assert_eq!(default_list.files.len(), 1);
+    assert_eq!(default_list.files[0].key, "photos/coast-sunset.png");
+    let archived_search = service
+        .search_files(FileSearchQuery {
+            archived: Some(true),
+            limit: 10,
+            ..FileSearchQuery::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(archived_search.hits.len(), 1);
+    assert_eq!(archived_search.hits[0].file.key, "photos/alpine-peak.png");
+    service
+        .set_archived(&["photos/alpine-peak.png".to_owned()], false)
+        .await
+        .unwrap();
 
     let deleted = service
         .batch_delete_files(&[

@@ -33,11 +33,17 @@ pub struct UploadFileRow {
     pub preview_width: Option<i32>,
     pub preview_height: Option<i32>,
     pub variants_generated_at: Option<DateTime<Utc>>,
-    pub ai_caption: Option<String>,
-    pub ai_description: Option<String>,
-    pub ai_tags: Vec<String>,
-    pub ai_indexed_at: Option<DateTime<Utc>>,
-    pub ai_embedding: Option<Vector>,
+    pub alt_text: Option<String>,
+    pub description: Option<String>,
+    pub tags: Vec<String>,
+    pub indexed_at: Option<DateTime<Utc>>,
+    pub embedding: Option<Vector>,
+    pub alt_text_edited: bool,
+    pub description_edited: bool,
+    pub tags_edited: bool,
+    pub enrichment_attempts: i32,
+    pub enrichment_failed_at: Option<DateTime<Utc>>,
+    pub archived_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone, Insertable)]

@@ -40,6 +40,16 @@ export type AllWorkersStatusResponse = {
     is_running: boolean;
 };
 
+export type ArchiveFilesRequest = {
+    keys: Array<string>;
+    archived: boolean;
+};
+
+export type ArchiveFilesResponse = {
+    updated: Array<string>;
+    archived: boolean;
+};
+
 export type Article = {
     id: string;
     slug: string;
@@ -351,6 +361,8 @@ export type DataSourceUpdateRequest = {
     is_enabled?: boolean | null;
 };
 
+export type DateRangeFilterDto = 'today' | '7d' | '30d' | 'year';
+
 export type DeleteAccountRequest = {
     /**
      * The account's email, typed to confirm the deletion.
@@ -393,29 +405,50 @@ export type FileDataResponse = {
     /**
      * Concise AI-generated alt text / caption for the image.
      */
-    ai_caption?: string | null;
+    alt_text?: string | null;
     /**
      * Detailed AI-generated visual description used for semantic search.
      */
-    ai_description?: string | null;
+    description?: string | null;
     /**
      * Normalized AI search tags.
      */
-    ai_tags?: Array<string>;
+    tags?: Array<string>;
     /**
-     * Timestamp when AI vision & embedding indexing last ran.
+     * Timestamp when background visual enrichment last succeeded.
      */
-    ai_indexed_at?: string | null;
+    indexed_at?: string | null;
+    /**
+     * True only when background enrichment failed after retries and the file still has no description.
+     */
+    enrichment_failed: boolean;
+    /**
+     * Non-null when the file has been archived out of default views.
+     */
+    archived_at?: string | null;
     /**
      * Number of articles, pages, projects, or profiles referencing this file.
      */
     reference_count: number;
 };
 
+export type FileDetailResponse = {
+    file: FileDataResponse;
+    used_in: Array<FileUsageRefResponse>;
+    similar: Array<FileDataResponse>;
+};
+
 export type FileSearchHitResponse = {
     file: FileDataResponse;
     score: number;
     match_reason: string;
+};
+
+export type FileUsageRefResponse = {
+    kind: string;
+    id: string;
+    title: string;
+    path: string;
 };
 
 export type FolderDataResponse = {
@@ -652,6 +685,8 @@ export type McpTokenResponse = {
     expiresAt?: string | null;
 };
 
+export type MediaTypeFilterDto = 'all' | 'images' | 'documents' | 'other';
+
 export type MessageResponse = {
     message: string;
 };
@@ -831,6 +866,26 @@ export type PageUpdateRequest = {
     } | null;
     is_published?: boolean | null;
     image_upload_id?: string | null;
+};
+
+export type ParseQueryRequest = {
+    query: string;
+};
+
+export type ParseQueryResponse = {
+    filters: ParsedQueryFiltersResponse;
+    free_text: string;
+};
+
+export type ParsedQueryFiltersResponse = {
+    used?: boolean | null;
+    orientation?: null | OrientationFilterDto;
+    folder?: string | null;
+    media_type?: null | MediaTypeFilterDto;
+    date_range?: null | DateRangeFilterDto;
+    min_size?: number | null;
+    max_size?: number | null;
+    archived?: boolean | null;
 };
 
 export type PinResponse = {
@@ -1022,8 +1077,12 @@ export type SearchFilesRequest = {
     mode?: SearchModeDto;
     prefix?: string | null;
     only_images?: boolean;
+    media_type?: MediaTypeFilterDto;
+    used?: boolean | null;
     unused_only?: boolean;
     indexed_only?: boolean;
+    archived?: boolean | null;
+    date_range?: null | DateRangeFilterDto;
     tags?: Array<string>;
     orientation?: null | OrientationFilterDto;
     min_size?: number | null;
@@ -1115,6 +1174,7 @@ export type StorageStatsResponse = {
     indexed_images: number;
     unindexed_images: number;
     unused_files: number;
+    archived_files: number;
     top_tags: Array<TagCountResponse>;
 };
 
@@ -1147,6 +1207,13 @@ export type SuccessResponseAllWorkersStatusResponse = {
     data: {
         workers: Array<WorkerStatusResponse>;
         is_running: boolean;
+    };
+};
+
+export type SuccessResponseArchiveFilesResponse = {
+    data: {
+        updated: Array<string>;
+        archived: boolean;
     };
 };
 
@@ -1327,23 +1394,39 @@ export type SuccessResponseFileDataResponse = {
         /**
          * Concise AI-generated alt text / caption for the image.
          */
-        ai_caption?: string | null;
+        alt_text?: string | null;
         /**
          * Detailed AI-generated visual description used for semantic search.
          */
-        ai_description?: string | null;
+        description?: string | null;
         /**
          * Normalized AI search tags.
          */
-        ai_tags?: Array<string>;
+        tags?: Array<string>;
         /**
-         * Timestamp when AI vision & embedding indexing last ran.
+         * Timestamp when background visual enrichment last succeeded.
          */
-        ai_indexed_at?: string | null;
+        indexed_at?: string | null;
+        /**
+         * True only when background enrichment failed after retries and the file still has no description.
+         */
+        enrichment_failed: boolean;
+        /**
+         * Non-null when the file has been archived out of default views.
+         */
+        archived_at?: string | null;
         /**
          * Number of articles, pages, projects, or profiles referencing this file.
          */
         reference_count: number;
+    };
+};
+
+export type SuccessResponseFileDetailResponse = {
+    data: {
+        file: FileDataResponse;
+        used_in: Array<FileUsageRefResponse>;
+        similar: Array<FileDataResponse>;
     };
 };
 
@@ -1553,6 +1636,13 @@ export type SuccessResponsePageResponse = {
     };
 };
 
+export type SuccessResponseParseQueryResponse = {
+    data: {
+        filters: ParsedQueryFiltersResponse;
+        free_text: string;
+    };
+};
+
 export type SuccessResponsePinResponse = {
     data: {
         success: boolean;
@@ -1726,6 +1816,7 @@ export type SuccessResponseStorageStatsResponse = {
         indexed_images: number;
         unindexed_images: number;
         unused_files: number;
+        archived_files: number;
         top_tags: Array<TagCountResponse>;
     };
 };
@@ -2154,9 +2245,9 @@ export type UpdateArticle = {
 export type UpdateFileMetadataRequest = {
     id?: string | null;
     key?: string | null;
-    ai_caption?: string | null;
-    ai_description?: string | null;
-    ai_tags?: Array<string>;
+    alt_text?: string | null;
+    description?: string | null;
+    tags?: Array<string>;
 };
 
 export type UpdateFolderRequest = {
@@ -4764,6 +4855,27 @@ export type GetVisitorResponses = {
 
 export type GetVisitorResponse = GetVisitorResponses[keyof GetVisitorResponses];
 
+export type ArchiveStorageFilesData = {
+    body: ArchiveFilesRequest;
+    path?: never;
+    query?: never;
+    url: '/storage/archive';
+};
+
+export type ArchiveStorageFilesErrors = {
+    400: ErrorEnvelope;
+    401: ErrorEnvelope;
+    500: ErrorEnvelope;
+};
+
+export type ArchiveStorageFilesError = ArchiveStorageFilesErrors[keyof ArchiveStorageFilesErrors];
+
+export type ArchiveStorageFilesResponses = {
+    200: SuccessResponseArchiveFilesResponse;
+};
+
+export type ArchiveStorageFilesResponse = ArchiveStorageFilesResponses[keyof ArchiveStorageFilesResponses];
+
 export type BatchDeleteStorageFilesData = {
     body: BatchDeleteRequest;
     path?: never;
@@ -4807,11 +4919,36 @@ export type GenerateStorageBlurhashResponses = {
 
 export type GenerateStorageBlurhashResponse = GenerateStorageBlurhashResponses[keyof GenerateStorageBlurhashResponses];
 
+export type GetStorageFileDetailData = {
+    body?: never;
+    path?: never;
+    query?: {
+        id?: string;
+        key?: string;
+    };
+    url: '/storage/file-detail';
+};
+
+export type GetStorageFileDetailErrors = {
+    401: ErrorEnvelope;
+    404: ErrorEnvelope;
+    500: ErrorEnvelope;
+};
+
+export type GetStorageFileDetailError = GetStorageFileDetailErrors[keyof GetStorageFileDetailErrors];
+
+export type GetStorageFileDetailResponses = {
+    200: SuccessResponseFileDetailResponse;
+};
+
+export type GetStorageFileDetailResponse = GetStorageFileDetailResponses[keyof GetStorageFileDetailResponses];
+
 export type ListStorageFilesData = {
     body?: never;
     path?: never;
     query?: {
         prefix?: string;
+        include_archived?: boolean;
     };
     url: '/storage/files';
 };
@@ -4935,6 +5072,26 @@ export type UpdateStorageFileMetadataResponses = {
 
 export type UpdateStorageFileMetadataResponse = UpdateStorageFileMetadataResponses[keyof UpdateStorageFileMetadataResponses];
 
+export type ParseStorageQueryData = {
+    body: ParseQueryRequest;
+    path?: never;
+    query?: never;
+    url: '/storage/parse-query';
+};
+
+export type ParseStorageQueryErrors = {
+    401: ErrorEnvelope;
+    500: ErrorEnvelope;
+};
+
+export type ParseStorageQueryError = ParseStorageQueryErrors[keyof ParseStorageQueryErrors];
+
+export type ParseStorageQueryResponses = {
+    200: SuccessResponseParseQueryResponse;
+};
+
+export type ParseStorageQueryResponse = ParseStorageQueryResponses[keyof ParseStorageQueryResponses];
+
 export type SearchStorageFilesData = {
     body: SearchFilesRequest;
     path?: never;
@@ -4961,6 +5118,7 @@ export type GetStorageStatsData = {
     path?: never;
     query?: {
         prefix?: string;
+        include_archived?: boolean;
     };
     url: '/storage/stats';
 };
