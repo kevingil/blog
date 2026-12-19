@@ -5,6 +5,7 @@ import { Pagination, PaginationContent, PaginationItem, PaginationLink, Paginati
 import { useEffect, useState } from 'react';
 import { ArrowLeft, Sparkles } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { BlurhashImage } from '@/components/media/BlurhashImage';
 import { previewSrc } from '@/lib/media';
 
 export const Route = createFileRoute('/_publicLayout/projects/')({
@@ -140,12 +141,12 @@ function ProjectCard({ project }: { project: Project }) {
     >
       <div className="relative w-44 shrink-0 aspect-[4/3] overflow-hidden">
         {project.image_url ? (
-          <img
+          <BlurhashImage
             src={previewSrc(project.image, project.image_url)}
             alt={project.title}
-            loading="lazy"
-            decoding="async"
-            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+            blurhash={project.image?.blurhash}
+            className="h-full w-full"
+            imgClassName="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
           />
         ) : (
           <div className="w-full h-full bg-muted/40 flex items-center justify-center">

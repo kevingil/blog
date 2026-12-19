@@ -9,6 +9,7 @@ import { useToast } from '@/hooks/use-toast';
 import { Pencil, X, Building2, Plus, LogOut } from 'lucide-react';
 import { ImagePickerFromUploads } from '@/components/blog/editor/ImagePickerFromUploads';
 import { BlurhashImage } from '@/components/media/BlurhashImage';
+import { previewSrc } from '@/lib/media';
 import { GenerateBlurhash } from '@/components/media/GenerateBlurhash';
 import type { FileData } from '@/services/storage';
 import { SocialLinksBuilder } from '@/components/social-links-builder';
@@ -272,7 +273,7 @@ function ProfileSettings() {
                 {profileImage?.url ? (
                   <div className="flex items-center gap-3">
                     <BlurhashImage
-                      src={profileImage.url}
+                      src={previewSrc(profileImage, profileImage.url)}
                       alt="Profile"
                       blurhash={profileImage.blurhash}
                       className="h-16 w-16 rounded-full"
@@ -344,7 +345,7 @@ function ProfileSettings() {
               <div className="flex items-center gap-4">
                 {profile?.profile_image && (
                   <BlurhashImage
-                    src={profile.profile_image}
+                    src={previewSrc(profile.image, profile.profile_image)}
                     alt="Profile"
                     blurhash={profile.image?.blurhash}
                     className="h-16 w-16 rounded-full"
