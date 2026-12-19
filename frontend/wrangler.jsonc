@@ -6,7 +6,16 @@
     "directory": "./dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    // Missing hashed files must 404 rather than fall back to index.html.
-    "run_worker_first": ["/assets/*"]
-  }
+    // Missing hashed files must 404 rather than fall back to index.html, and
+    // /media/* is read from the R2 bucket below (see docs/media.md).
+    "run_worker_first": ["/assets/*", "/media/*"]
+  },
+  "r2_buckets": [
+    {
+      // Production uploads. The API writes here over the S3 API; the site
+      // serves it at https://kevingil.com/media/<key>.
+      "binding": "MEDIA",
+      "bucket_name": "blog"
+    }
+  ]
 }

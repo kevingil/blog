@@ -8,6 +8,17 @@ pub fn blurhash_from_bytes(bytes: &[u8]) -> Option<(String, i32, i32)> {
     if width <= 0 || height <= 0 {
         return None;
     }
+    let hash = blurhash_from_image(&image)?;
+    Some((hash, width, height))
+}
+
+/// Blurhash of already-decoded pixels. Every rendition of an upload shares it.
+pub fn blurhash_from_image(image: &image::DynamicImage) -> Option<String> {
+    let width = image.width();
+    let height = image.height();
+    if width == 0 || height == 0 {
+        return None;
+    }
     let long_edge = width.max(height);
     let (target_w, target_h) = if long_edge > 64 {
         let scale = 64.0 / f64::from(long_edge);
@@ -16,15 +27,14 @@ pub fn blurhash_from_bytes(bytes: &[u8]) -> Option<(String, i32, i32)> {
             (f64::from(height) * scale).round().max(1.0) as u32,
         )
     } else {
-        (image.width().max(1), image.height().max(1))
+        (width.max(1), height.max(1))
     };
     let small = image.resize_exact(target_w, target_h, image::imageops::FilterType::Triangle);
     let rgba = small.to_rgba8();
     let (w, h) = rgba.dimensions();
     let x_components = 4.min(w).max(1);
     let y_components = 3.min(h).max(1);
-    let hash = blurhash::encode(x_components, y_components, w, h, rgba.as_raw()).ok()?;
-    Some((hash, width, height))
+    blurhash::encode(x_components, y_components, w, h, rgba.as_raw()).ok()
 }
 
 #[cfg(test)]

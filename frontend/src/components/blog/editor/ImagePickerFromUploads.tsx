@@ -4,6 +4,7 @@ import { useStorageFiles } from '@/hooks/use-storage-files';
 import { cn } from '@/lib/utils';
 import type { FileData } from '@/services/storage';
 import { BlurhashImage } from '@/components/media/BlurhashImage';
+import { previewSrc } from '@/lib/media';
 
 interface ImagePickerFromUploadsProps {
   onSelect: (file: FileData) => void;
@@ -89,7 +90,7 @@ export function ImagePickerFromUploads({ onSelect }: ImagePickerFromUploadsProps
             >
               <div className="aspect-square overflow-hidden bg-muted/30">
                 <BlurhashImage
-                  src={file.url}
+                  src={previewSrc(file)}
                   alt={fileName}
                   blurhash={file.blurhash}
                   className="h-full w-full"

@@ -24,6 +24,7 @@ import { Folder, File, Trash2, Copy, MoreVertical, FolderOpen, Image } from "luc
 import { FileData, FolderData } from "@/services/storage";
 import { GenerateBlurhash } from "@/components/media/GenerateBlurhash";
 import { VITE_PUBLIC_S3_URL_PREFIX } from "@/services/constants";
+import { previewSrc, webSrc } from "@/lib/media";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useToast } from "@/hooks/use-toast";
 
@@ -79,7 +80,7 @@ function FileDetailDialog({ file, onDelete }: { file: FileData; onDelete: (key: 
         <div className="flex-1 min-w-0 flex items-center justify-center bg-muted/20 p-[5%]">
           {file.is_image ? (
             <img
-              src={`${VITE_PUBLIC_S3_URL_PREFIX}/${file.key}`}
+              src={webSrc(file, `${VITE_PUBLIC_S3_URL_PREFIX}/${file.key}`)}
               alt={fileName}
               className="max-h-full max-w-full w-auto object-contain"
             />
@@ -249,10 +250,11 @@ function FileCard({
                 <div className="relative aspect-[4/3] flex items-center justify-center overflow-hidden bg-muted/30">
                   {file.is_image ? (
                     <img
-                      src={`${VITE_PUBLIC_S3_URL_PREFIX}/${file.key}`}
+                      src={previewSrc(file, `${VITE_PUBLIC_S3_URL_PREFIX}/${file.key}`)}
                       alt={fileName}
                       className="h-full w-full object-cover"
                       loading="lazy"
+                      decoding="async"
                     />
                   ) : (
                     <File className="h-12 w-12 text-muted-foreground" />

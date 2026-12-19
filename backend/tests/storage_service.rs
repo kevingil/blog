@@ -5,6 +5,7 @@ use async_trait::async_trait;
 use blog_backend::{
     core::storage::{
         ObjectEntry, ObjectListing, ObjectStore, StorageService, UploadFile, UploadRepository,
+        VariantKind,
     },
     error::AppError,
 };
@@ -148,10 +149,10 @@ async fn listing_preserves_go_format_sort_url_and_folder_rules() {
     assert!(result.folders[0].is_hidden);
     assert_eq!(result.folders[0].path, "images/.hidden/");
     assert!(result.folders.iter().all(|folder| folder.file_count == 0));
-    assert_eq!(store.state().operations, vec![Operation::List(
-        "images/".to_owned(),
-        Some("/".to_owned())
-    )]);
+    assert_eq!(
+        store.state().operations,
+        vec![Operation::List("images/".to_owned(), Some("/".to_owned()))]
+    );
 }
 
 #[tokio::test]
@@ -180,12 +181,15 @@ async fn folder_move_is_sequential_and_preserves_partial_failure_boundary() {
     );
     let result = service.update_folder("old/", "new/").await;
     assert!(matches!(result, Err(AppError::External(_))));
-    assert_eq!(store.state().operations, vec![
-        Operation::List("old/".to_owned(), None),
-        Operation::Copy("old/a.txt".to_owned(), "new/a.txt".to_owned()),
-        Operation::Delete("old/a.txt".to_owned()),
-        Operation::Copy("old/b.txt".to_owned(), "new/b.txt".to_owned()),
-    ]);
+    assert_eq!(
+        store.state().operations,
+        vec![
+            Operation::List("old/".to_owned(), None),
+            Operation::Copy("old/a.txt".to_owned(), "new/a.txt".to_owned()),
+            Operation::Delete("old/a.txt".to_owned()),
+            Operation::Copy("old/b.txt".to_owned(), "new/b.txt".to_owned()),
+        ]
+    );
 }
 
 #[tokio::test]
@@ -205,11 +209,14 @@ async fn folder_creation_upload_and_url_prefix_preserve_exact_keys() {
             .is_ok()
     );
     assert_eq!(service.url_prefix(), "https://cdn.example.test/");
-    assert_eq!(store.state().operations, vec![
-        Operation::Put("drafts/".to_owned(), Vec::new()),
-        Operation::Put("published/".to_owned(), Vec::new()),
-        Operation::Put("drafts/post.md".to_owned(), b"post".to_vec()),
-    ]);
+    assert_eq!(
+        store.state().operations,
+        vec![
+            Operation::Put("drafts/".to_owned(), Vec::new()),
+            Operation::Put("published/".to_owned(), Vec::new()),
+            Operation::Put("drafts/post.md".to_owned(), b"post".to_vec()),
+        ]
+    );
 }
 
 #[tokio::test]
@@ -370,6 +377,8 @@ async fn generate_blurhash_saves_the_hash_on_the_upload() {
         height: None,
         blurhash: None,
         created_by: Some(owner),
+        web: None,
+        preview: None,
     });
     let service = StorageService::new(store, "https://cdn.example.test", CancellationToken::new())
         .with_uploads(uploads.clone());
@@ -456,4 +465,110 @@ async fn heic_upload_is_stored_as_jpeg() {
         )
         .await;
     assert!(matches!(rejected, Err(AppError::InvalidInput(_))));
+}
+
+fn noisy_png(width: u32, height: u32) -> Vec<u8> {
+    let mut seed: u32 = 0x1234_5678;
+    let image = image::RgbImage::from_fn(width, height, |_, _| {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        let [r, g, b, _] = seed.to_le_bytes();
+        image::Rgb([r, g, b])
+    });
+    let mut bytes = Vec::new();
+    image::DynamicImage::ImageRgb8(image)
+        .write_to(
+            &mut std::io::Cursor::new(&mut bytes),
+            image::ImageFormat::Png,
+        )
+        .unwrap();
+    bytes
+}
+
+#[tokio::test]
+async fn large_upload_records_web_and_preview_renditions_and_delete_removes_them() {
+    let store = Arc::new(MemoryObjectStore::default());
+    let uploads = Arc::new(MemoryUploads::default());
+    let service = StorageService::new(
+        store.clone(),
+        "https://kevingil.com/media",
+        CancellationToken::new(),
+    )
+    .with_uploads(uploads.clone());
+
+    let recorded = service
+        .put_recorded("blog/cover.png", "image/png", noisy_png(2000, 1000), None)
+        .await
+        .unwrap();
+
+    let web = recorded.web.clone().expect("web rendition");
+    let preview = recorded.preview.clone().expect("preview rendition");
+    assert_eq!(web.key, ".variants/web/blog/cover.png");
+    assert_eq!((web.width, web.height), (1600, 800));
+    assert_eq!(web.content_type, "image/jpeg");
+    assert_eq!(preview.key, ".variants/preview/blog/cover.png");
+    assert_eq!((preview.width, preview.height), (480, 240));
+    assert_eq!(
+        recorded.variant_url(VariantKind::Web).as_deref(),
+        Some("https://kevingil.com/media/.variants/web/blog/cover.png")
+    );
+    {
+        let state = store.state();
+        assert!(state.objects.contains_key("blog/cover.png"));
+        assert!(state.objects.contains_key(".variants/web/blog/cover.png"));
+        assert!(
+            state
+                .objects
+                .contains_key(".variants/preview/blog/cover.png")
+        );
+    }
+
+    let saved = uploads.files.lock().unwrap()[0].clone();
+    let asset = saved.asset();
+    assert_eq!(asset.url, "https://kevingil.com/media/blog/cover.png");
+    assert_eq!(
+        asset.preview_url.as_deref(),
+        Some("https://kevingil.com/media/.variants/preview/blog/cover.png")
+    );
+    assert_eq!(asset.blurhash, recorded.blurhash);
+
+    service.delete_file("blog/cover.png").await.unwrap();
+    let deleted: Vec<String> = store
+        .state()
+        .operations
+        .iter()
+        .filter_map(|operation| match operation {
+            Operation::Delete(key) => Some(key.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        deleted,
+        vec![
+            "blog/cover.png".to_owned(),
+            ".variants/web/blog/cover.png".to_owned(),
+            ".variants/preview/blog/cover.png".to_owned(),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn small_upload_keeps_only_the_original_and_preview_falls_back() {
+    let store = Arc::new(MemoryObjectStore::default());
+    let uploads = Arc::new(MemoryUploads::default());
+    let service = StorageService::new(
+        store.clone(),
+        "https://kevingil.com/media",
+        CancellationToken::new(),
+    )
+    .with_uploads(uploads.clone());
+    let recorded = service
+        .put_recorded("about/me.png", "image/png", solid_red_png(), None)
+        .await
+        .unwrap();
+    assert!(recorded.web.is_none() && recorded.preview.is_none());
+    let asset = uploads.files.lock().unwrap()[0].asset();
+    assert_eq!(asset.web_url, None);
+    assert_eq!(asset.preview_url, None);
 }

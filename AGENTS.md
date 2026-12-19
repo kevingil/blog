@@ -4,7 +4,11 @@ This repository is the CMS for the blog and the MCP server an external agent use
 
 The in-app copilot is gone. Article generation, insights, OAuth, and the worker-status websocket stay. An agent edits articles, pages, projects, sources, and storage through `/mcp`: call `search`, then `execute`. See [docs/mcp.md](docs/mcp.md).
 
-This file is the shared setup entry point (Cursor, Claude Code, Codex, and humans). Backend-specific rules live in `backend/AGENTS.md`. The short overview is `README.md`. Production deploy is [docs/deploy.md](docs/deploy.md).
+This file is the shared setup entry point (Cursor, Claude Code, Codex, and humans). Backend-specific rules live in `backend/AGENTS.md`. The short overview is `README.md`. Production deploy is [docs/deploy.md](docs/deploy.md). Image uploads, renditions, delivery, and the media backfill are in [docs/media.md](docs/media.md).
+
+## Images
+
+Postgres (`upload_files`) is the inventory and object storage holds the bytes. Every raster upload keeps the original plus a `web` rendition (long edge 1600px) and a `preview` rendition (long edge 480px) under `.variants/<rendition>/<key>`, all sharing one blurhash. Write uploads through `StorageService::put_recorded` so renditions are made; never write image objects to the bucket directly. In the frontend, load `previewSrc` in grids and rows, `webSrc` on pages, and the original only when a reader opens or downloads it (`frontend/src/lib/media.ts`). Readers fetch from `https://kevingil.com/media/<key>` through the site Worker, not the bucket URL. Keys under `private/` are never served publicly.
 
 ## Run the whole stack
 

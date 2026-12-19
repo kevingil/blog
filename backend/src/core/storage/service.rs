@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use chrono::Utc;
+use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 
 use crate::error::AppError;
@@ -9,8 +10,10 @@ use crate::error::AppError;
 use uuid::Uuid;
 
 use super::{
-    FileData, FolderData, ObjectListing, UploadFile, UploadRepository, blurhash_from_bytes,
+    FileData, FolderData, ObjectListing, ProcessedImage, StoredVariant, UploadFile,
+    UploadRepository, VariantKind,
     heif::{is_heif_upload, transcode_heif_to_jpeg, with_jpeg_extension},
+    process_image, wants_variants,
 };
 
 #[async_trait]
@@ -47,6 +50,20 @@ pub struct RecordedUpload {
     pub width: Option<i32>,
     pub height: Option<i32>,
     pub blurhash: Option<String>,
+    pub web: Option<StoredVariant>,
+    pub preview: Option<StoredVariant>,
+}
+
+impl RecordedUpload {
+    /// Public URL of a stored rendition, beside the original's URL.
+    pub fn variant_url(&self, kind: VariantKind) -> Option<String> {
+        let variant = match kind {
+            VariantKind::Web => self.web.as_ref(),
+            VariantKind::Preview => self.preview.as_ref(),
+        }?;
+        let prefix = self.url.strip_suffix(self.key.as_str())?;
+        Some(format!("{prefix}{}", variant.key))
+    }
 }
 
 #[derive(Clone)]
@@ -55,6 +72,9 @@ pub struct StorageService {
     uploads: Option<Arc<dyn UploadRepository>>,
     url_prefix: Arc<str>,
     cancellation: CancellationToken,
+    /// One image decode at a time. A decoded phone photo is tens of megabytes
+    /// and the API runs on a 256 MB machine.
+    image_permits: Arc<Semaphore>,
 }
 
 impl StorageService {
@@ -68,6 +88,7 @@ impl StorageService {
             uploads: None,
             url_prefix: url_prefix.into(),
             cancellation,
+            image_permits: Arc::new(Semaphore::new(1)),
         }
     }
 
@@ -96,6 +117,8 @@ impl StorageService {
                 blurhash: None,
                 width: None,
                 height: None,
+                web_url: None,
+                preview_url: None,
             })
             .collect::<Vec<_>>();
         let mut folders = listing
@@ -126,10 +149,13 @@ impl StorageService {
                 let records = uploads.find_by_keys(&keys).await?;
                 for file in &mut files {
                     if let Some(record) = records.iter().find(|record| record.s3_key == file.key) {
+                        let asset = record.asset();
                         file.id = Some(record.id);
                         file.blurhash.clone_from(&record.blurhash);
                         file.width = record.width;
                         file.height = record.height;
+                        file.web_url = asset.web_url;
+                        file.preview_url = asset.preview_url;
                     }
                 }
             }
@@ -166,18 +192,31 @@ impl StorageService {
             content_type = "image/jpeg".to_owned();
         }
         let byte_size = i64::try_from(data.len()).unwrap_or(i64::MAX);
-        let (blurhash, width, height) = if is_raster_image(&key, &content_type) {
-            blurhash_from_bytes(&data)
-                .map(|(hash, width, height)| (Some(hash), Some(width), Some(height)))
-                .unwrap_or((None, None, None))
+        let processed = if is_raster_image(&key, &content_type) {
+            self.process(data.clone(), wants_variants(&key, &content_type))
+                .await?
         } else {
-            (None, None, None)
+            None
         };
         tokio::select! {
             biased;
             () = self.cancellation.cancelled() => return Err(AppError::internal("request cancelled")),
             result = self.store.put_with_content_type(&key, data, &content_type) => result?,
         }
+        let existing = self.existing(&key).await?;
+        let (web, preview) = match &processed {
+            Some(processed) => {
+                self.store_variants(&key, processed, existing.as_ref())
+                    .await?
+            }
+            None => {
+                self.remove_variants(&key, existing.as_ref()).await?;
+                (None, None)
+            }
+        };
+        let blurhash = processed.as_ref().and_then(|image| image.blurhash.clone());
+        let width = processed.as_ref().map(|image| image.width);
+        let height = processed.as_ref().map(|image| image.height);
         let url = public_url(&self.url_prefix, &key);
         let id = if key.is_empty() || key.ends_with('/') {
             None
@@ -185,7 +224,7 @@ impl StorageService {
             let filename = filename_from_key(&key);
             let saved = uploads
                 .upsert(UploadFile {
-                    id: Uuid::new_v4(),
+                    id: existing.as_ref().map_or_else(Uuid::new_v4, |file| file.id),
                     s3_key: key.clone(),
                     public_url: url.clone(),
                     filename,
@@ -196,6 +235,8 @@ impl StorageService {
                     height,
                     blurhash: blurhash.clone(),
                     created_by,
+                    web: web.clone(),
+                    preview: preview.clone(),
                 })
                 .await?;
             Some(saved.id)
@@ -211,9 +252,110 @@ impl StorageService {
             width,
             height,
             blurhash,
+            web,
+            preview,
         })
     }
 
+    /// Decode an image once on a blocking thread and build its blurhash and
+    /// renditions. Returns `None` for bytes that do not decode.
+    async fn process(
+        &self,
+        data: Vec<u8>,
+        make_variants: bool,
+    ) -> Result<Option<ProcessedImage>, AppError> {
+        let _permit = tokio::select! {
+            biased;
+            () = self.cancellation.cancelled() => return Err(AppError::internal("request cancelled")),
+            permit = self.image_permits.acquire() => permit.map_err(AppError::internal)?,
+        };
+        // The blocking task cannot be interrupted; it is bounded by one decode
+        // and its result is awaited here (or dropped on cancellation).
+        let task = tokio::task::spawn_blocking(move || process_image(&data, make_variants));
+        tokio::select! {
+            biased;
+            () = self.cancellation.cancelled() => Err(AppError::internal("request cancelled")),
+            joined = task => joined.map_err(AppError::internal),
+        }
+    }
+
+    async fn existing(&self, key: &str) -> Result<Option<UploadFile>, AppError> {
+        match &self.uploads {
+            Some(uploads) => Ok(uploads
+                .find_by_keys(&[key.to_owned()])
+                .await?
+                .into_iter()
+                .next()),
+            None => Ok(None),
+        }
+    }
+
+    /// Write each generated rendition beside the original, and delete any
+    /// rendition recorded earlier that this pass no longer produces.
+    async fn store_variants(
+        &self,
+        key: &str,
+        processed: &ProcessedImage,
+        existing: Option<&UploadFile>,
+    ) -> Result<(Option<StoredVariant>, Option<StoredVariant>), AppError> {
+        let mut web = None;
+        let mut preview = None;
+        for kind in VariantKind::ALL {
+            let variant_key = kind.key_for(key);
+            let Some(encoded) = processed.variants.iter().find(|v| v.kind == kind) else {
+                if existing.and_then(|file| file.variant(kind)).is_some() {
+                    self.delete_object(&variant_key).await?;
+                }
+                continue;
+            };
+            let stored = StoredVariant {
+                key: variant_key.clone(),
+                content_type: encoded.content_type.to_owned(),
+                byte_size: i64::try_from(encoded.bytes.len()).unwrap_or(i64::MAX),
+                width: i32::try_from(encoded.width).unwrap_or(i32::MAX),
+                height: i32::try_from(encoded.height).unwrap_or(i32::MAX),
+            };
+            tokio::select! {
+                biased;
+                () = self.cancellation.cancelled() => return Err(AppError::internal("request cancelled")),
+                result = self.store.put_with_content_type(
+                    &variant_key,
+                    encoded.bytes.clone(),
+                    encoded.content_type,
+                ) => result?,
+            }
+            match kind {
+                VariantKind::Web => web = Some(stored),
+                VariantKind::Preview => preview = Some(stored),
+            }
+        }
+        Ok((web, preview))
+    }
+
+    async fn remove_variants(
+        &self,
+        key: &str,
+        existing: Option<&UploadFile>,
+    ) -> Result<(), AppError> {
+        for kind in VariantKind::ALL {
+            if existing.and_then(|file| file.variant(kind)).is_some() {
+                self.delete_object(&kind.key_for(key)).await?;
+            }
+        }
+        Ok(())
+    }
+
+    async fn delete_object(&self, key: &str) -> Result<(), AppError> {
+        tokio::select! {
+            biased;
+            () = self.cancellation.cancelled() => Err(AppError::internal("request cancelled")),
+            result = self.store.delete(key) => result,
+        }
+    }
+
+    /// Re-read an original from storage and rebuild its blurhash, dimensions,
+    /// and web/preview renditions. The dashboard's "generate blurhash" action
+    /// and the media backfill both use this.
     pub async fn generate_blurhash(&self, key: &str) -> Result<RecordedUpload, AppError> {
         let key = key.trim();
         if key.is_empty() || key.ends_with('/') {
@@ -230,23 +372,24 @@ impl StorageService {
             () = self.cancellation.cancelled() => return Err(AppError::internal("request cancelled")),
             result = self.store.get(key) => result?,
         };
-        let (hash, width, height) = blurhash_from_bytes(&bytes)
-            .ok_or_else(|| AppError::InvalidInput("Could not read this image".to_owned()))?;
         let byte_size = i64::try_from(bytes.len()).unwrap_or(i64::MAX);
-        let url = public_url(&self.url_prefix, key);
-        let existing = if let Some(uploads) = &self.uploads {
-            uploads
-                .find_by_keys(&[key.to_owned()])
-                .await?
-                .into_iter()
-                .next()
-        } else {
-            None
-        };
+        let existing = self.existing(key).await?;
         let saved_content_type = existing
             .as_ref()
             .map(|file| file.content_type.clone())
             .unwrap_or_else(|| content_type.clone());
+        let processed = self
+            .process(bytes, wants_variants(key, &saved_content_type))
+            .await?
+            .ok_or_else(|| AppError::InvalidInput("Could not read this image".to_owned()))?;
+        let hash = processed
+            .blurhash
+            .clone()
+            .ok_or_else(|| AppError::InvalidInput("Could not read this image".to_owned()))?;
+        let (web, preview) = self
+            .store_variants(key, &processed, existing.as_ref())
+            .await?;
+        let url = public_url(&self.url_prefix, key);
         let saved_size = existing
             .as_ref()
             .map(|file| file.byte_size)
@@ -264,10 +407,12 @@ impl StorageService {
                     directory_path: directory_path(key),
                     content_type: saved_content_type.clone(),
                     byte_size: saved_size,
-                    width: Some(width),
-                    height: Some(height),
+                    width: Some(processed.width),
+                    height: Some(processed.height),
                     blurhash: Some(hash.clone()),
                     created_by: existing.and_then(|file| file.created_by),
+                    web: web.clone(),
+                    preview: preview.clone(),
                 })
                 .await?;
             uploads.attach_unlinked_images(&saved).await?;
@@ -281,9 +426,11 @@ impl StorageService {
             url,
             content_type: saved_content_type,
             byte_size: saved_size,
-            width: Some(width),
-            height: Some(height),
+            width: Some(processed.width),
+            height: Some(processed.height),
             blurhash: Some(hash),
+            web,
+            preview,
         })
     }
 
@@ -309,11 +456,9 @@ impl StorageService {
                 "this file is still used by a page".to_owned(),
             ));
         }
-        tokio::select! {
-            biased;
-            () = self.cancellation.cancelled() => return Err(AppError::internal("request cancelled")),
-            result = self.store.delete(key) => result?,
-        }
+        let existing = self.existing(key).await?;
+        self.delete_object(key).await?;
+        self.remove_variants(key, existing.as_ref()).await?;
         if let Some(uploads) = &self.uploads {
             uploads.delete_by_key(key).await?;
         }
@@ -330,6 +475,20 @@ impl StorageService {
     }
 
     pub async fn update_folder(&self, old_path: &str, new_path: &str) -> Result<(), AppError> {
+        self.move_prefix(old_path, new_path).await?;
+        for kind in VariantKind::ALL {
+            self.move_prefix(&kind.key_for(old_path), &kind.key_for(new_path))
+                .await?;
+        }
+        if let Some(uploads) = &self.uploads {
+            uploads
+                .rename_prefix(old_path, new_path, &self.url_prefix)
+                .await?;
+        }
+        Ok(())
+    }
+
+    async fn move_prefix(&self, old_path: &str, new_path: &str) -> Result<(), AppError> {
         let listing = tokio::select! {
             biased;
             () = self.cancellation.cancelled() => return Err(AppError::internal("request cancelled")),
@@ -350,11 +509,6 @@ impl StorageService {
                 () = self.cancellation.cancelled() => return Err(AppError::internal("request cancelled")),
                 result = self.store.delete(&object.key) => result?,
             }
-        }
-        if let Some(uploads) = &self.uploads {
-            uploads
-                .rename_prefix(old_path, new_path, &self.url_prefix)
-                .await?;
         }
         Ok(())
     }

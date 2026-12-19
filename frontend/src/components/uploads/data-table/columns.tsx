@@ -19,6 +19,7 @@ import { ArrowUpDown, MoreHorizontal, Folder, File, Trash2, Copy } from "lucide-
 import { FileData, FolderData } from "@/services/storage";
 import { GenerateBlurhash } from "@/components/media/GenerateBlurhash";
 import { VITE_PUBLIC_S3_URL_PREFIX } from "@/services/constants";
+import { previewSrc, webSrc } from "@/lib/media";
 
 export type UploadItem = 
   | (FileData & { type: 'file' })
@@ -55,9 +56,11 @@ export const createColumns = (actions: ColumnActions): ColumnDef<UploadItem>[] =
       if (item.is_image) {
         return (
           <img
-            src={`${VITE_PUBLIC_S3_URL_PREFIX}/${item.key}`}
+            src={previewSrc(item, `${VITE_PUBLIC_S3_URL_PREFIX}/${item.key}`)}
             className="w-10 h-10 rounded object-cover"
             alt={item.key}
+            loading="lazy"
+            decoding="async"
           />
         );
       }
@@ -112,7 +115,7 @@ export const createColumns = (actions: ColumnActions): ColumnDef<UploadItem>[] =
               {item.is_image ? (
                 <div className="flex justify-center">
                   <img
-                    src={`${VITE_PUBLIC_S3_URL_PREFIX}/${item.key}`}
+                    src={webSrc(item, `${VITE_PUBLIC_S3_URL_PREFIX}/${item.key}`)}
                     alt={item.key}
                     className="max-h-[500px] p-4"
                   />

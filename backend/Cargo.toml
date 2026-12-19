@@ -34,6 +34,10 @@ path = "src/bin/stamp_diesel_migrations.rs"
 name = "external-fixtures"
 path = "src/bin/external_fixtures.rs"
 
+[[bin]]
+name = "backfill-media"
+path = "src/bin/backfill_media.rs"
+
 [dependencies]
 anyhow = "=1.0.102"
 async-trait = "=0.1.89"

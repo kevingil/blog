@@ -9,6 +9,7 @@ use axum::{
 
 use crate::{
     api::{auth::AuthenticatedAccount, request::JsonBody, response::SuccessResponse},
+    core::storage::VariantKind,
     error::AppError,
 };
 
@@ -124,7 +125,13 @@ pub async fn upload_file(
             Some(_authenticated.0.into_inner()),
         )
         .await?;
+    let web_url = recorded.variant_url(VariantKind::Web);
+    let preview_url = recorded
+        .variant_url(VariantKind::Preview)
+        .or_else(|| web_url.clone());
     Ok(Json(SuccessResponse::new(UploadFileResponse {
+        web_url,
+        preview_url,
         success: true,
         url: recorded.url,
         key: recorded.key,
@@ -163,10 +170,16 @@ pub async fn generate_blurhash(
     } else {
         service.generate_blurhash(&request.key).await?
     };
+    let web_url = recorded.variant_url(VariantKind::Web);
+    let preview_url = recorded
+        .variant_url(VariantKind::Preview)
+        .or_else(|| web_url.clone());
     let blurhash = recorded
         .blurhash
         .ok_or_else(|| AppError::InvalidInput("Could not read this image".to_owned()))?;
     Ok(Json(SuccessResponse::new(GenerateBlurhashResponse {
+        web_url,
+        preview_url,
         id: recorded.id,
         key: recorded.key,
         url: recorded.url,

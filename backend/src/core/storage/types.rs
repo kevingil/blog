@@ -14,6 +14,60 @@ pub struct ImageAsset {
     pub width: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub height: Option<i32>,
+    /// Resized rendition for article and page bodies. Falls back to `url`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub web_url: Option<String>,
+    /// Small rendition for grids, rows, and thumbnails. Falls back to `web_url`, then `url`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preview_url: Option<String>,
+}
+
+/// Which stored rendition of an upload.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VariantKind {
+    Web,
+    Preview,
+}
+
+impl VariantKind {
+    pub const ALL: [Self; 2] = [Self::Web, Self::Preview];
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Web => "web",
+            Self::Preview => "preview",
+        }
+    }
+
+    /// Longest edge, in pixels, of this rendition.
+    pub const fn max_edge(self) -> u32 {
+        match self {
+            Self::Web => 1600,
+            Self::Preview => 480,
+        }
+    }
+
+    /// Object key of this rendition for an original key.
+    pub fn key_for(self, original_key: &str) -> String {
+        format!(
+            "{VARIANTS_PREFIX}{}/{}",
+            self.name(),
+            original_key.trim_start_matches('/')
+        )
+    }
+}
+
+/// Renditions live under this hidden prefix so the uploads browser skips them.
+pub const VARIANTS_PREFIX: &str = ".variants/";
+
+/// One generated rendition, as recorded in Postgres.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredVariant {
+    pub key: String,
+    pub content_type: String,
+    pub byte_size: i64,
+    pub width: i32,
+    pub height: i32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,17 +83,40 @@ pub struct UploadFile {
     pub height: Option<i32>,
     pub blurhash: Option<String>,
     pub created_by: Option<Uuid>,
+    pub web: Option<StoredVariant>,
+    pub preview: Option<StoredVariant>,
 }
 
 impl UploadFile {
     pub fn asset(&self) -> ImageAsset {
+        let web_url = self.variant_url(self.web.as_ref());
+        let preview_url = self
+            .variant_url(self.preview.as_ref())
+            .or_else(|| web_url.clone());
         ImageAsset {
             id: self.id,
             url: self.public_url.clone(),
             blurhash: self.blurhash.clone(),
             width: self.width,
             height: self.height,
+            web_url,
+            preview_url,
         }
+    }
+
+    pub fn variant(&self, kind: VariantKind) -> Option<&StoredVariant> {
+        match kind {
+            VariantKind::Web => self.web.as_ref(),
+            VariantKind::Preview => self.preview.as_ref(),
+        }
+    }
+
+    /// Public URL of a rendition. `public_url` is `<prefix>/<s3_key>`, so the
+    /// rendition shares that prefix without needing the configured one here.
+    fn variant_url(&self, variant: Option<&StoredVariant>) -> Option<String> {
+        let variant = variant?;
+        let prefix = self.public_url.strip_suffix(self.s3_key.as_str())?;
+        Some(format!("{prefix}{}", variant.key))
     }
 }
 
@@ -59,6 +136,10 @@ pub struct FileData {
     pub width: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub height: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub web_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preview_url: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

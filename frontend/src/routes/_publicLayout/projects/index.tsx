@@ -5,6 +5,7 @@ import { Pagination, PaginationContent, PaginationItem, PaginationLink, Paginati
 import { useEffect, useState } from 'react';
 import { ArrowLeft, Sparkles } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { previewSrc } from '@/lib/media';
 
 export const Route = createFileRoute('/_publicLayout/projects/')({
   component: ProjectsPage,
@@ -140,8 +141,10 @@ function ProjectCard({ project }: { project: Project }) {
       <div className="relative w-44 shrink-0 aspect-[4/3] overflow-hidden">
         {project.image_url ? (
           <img
-            src={project.image_url}
+            src={previewSrc(project.image, project.image_url)}
             alt={project.title}
+            loading="lazy"
+            decoding="async"
             className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
           />
         ) : (

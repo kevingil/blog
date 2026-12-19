@@ -492,6 +492,9 @@ async fn storage_routes_preserve_multipart_keys_urls_and_folder_methods() -> Tes
         StorageOperation::Put("images/post.txt".to_owned(), b"hello".to_vec()),
         StorageOperation::Put("drafts/".to_owned(), Vec::new()),
         StorageOperation::List("drafts/".to_owned(), None),
+        // Renaming a folder also moves its web and preview renditions.
+        StorageOperation::List(".variants/web/drafts/".to_owned(), None),
+        StorageOperation::List(".variants/preview/drafts/".to_owned(), None),
         StorageOperation::Delete("post.txt".to_owned()),
     ]);
     Ok(())
