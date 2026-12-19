@@ -32,9 +32,9 @@ export const JOURNEY = {
   nearClip: 24,
   /** Distance over which particles entering from behind the camera fade in. */
   nearFadeSpan: 110,
-  /** Travel-phase range over which the distant Sun emerges in the upper sky. */
-  sunRevealStart: 0.72,
-  sunRevealEnd: 0.98,
+  /** Travel-phase range over which the distant Sun orbits into view from off-screen right. */
+  sunRevealStart: 0.66,
+  sunRevealEnd: 1.0,
   /** Travel-phase range over which Earth rises to become the footer backdrop. */
   earthRevealStart: 0.62,
   earthRevealEnd: 1.0,
@@ -151,23 +151,31 @@ export function evaluateJourney(
   const earthY = lerp(startEarthY, finalEarthY, earthRise);
   const earthAlpha = smoothstep(JOURNEY.earthRevealStart, JOURNEY.earthRevealStart + 0.12, travel);
 
-  // Distant Sun: gleaming in the upper-right sky behind Earth, casting a sunlit
-  // orbital crescent across Earth's upper-right limb and atmospheric halo.
+  // Distant Sun: using Earth as the frame of reference, the Sun physically
+  // orbits into view along a curved arc from off-screen right instead of
+  // fading in out of nowhere, settling into the upper-right sky behind Earth.
   const sunT = smoothstep(JOURNEY.sunRevealStart, JOURNEY.sunRevealEnd, travel);
-  const sunEase = easeOutCubic(sunT);
-  const sunX = width * (width < 640 ? 0.78 : 0.76);
+  const sunOrbit = 1 - Math.pow(1 - sunT, 2.2);
+  const finalSunX = width * (width < 640 ? 0.78 : 0.76);
   const finalSunY = Math.max(102, Math.min(height * 0.24, height - finalCrestHeight - 88));
-  const sunY = lerp(finalSunY + 46, finalSunY, sunEase);
-  const sunRadius = lerp(2.2, width < 640 ? 4.2 : 5.4, sunEase);
-  const sunAlpha = sunT * sunT;
+  const startSunX = width + 115;
+  const startSunY = finalSunY + Math.min(180, height * 0.28);
+  const arcAngle = sunOrbit * (Math.PI * 0.5);
+  const sunX = finalSunX + (startSunX - finalSunX) * Math.cos(arcAngle);
+  const sunY = finalSunY + (startSunY - finalSunY) * (1 - Math.sin(arcAngle));
+  const finalSunRadius = width < 640 ? 4.2 : 5.4;
+  const sunRadius = lerp(finalSunRadius * 0.72, finalSunRadius, sunOrbit);
+  // Ramp brightness while still off-screen right so the solar disk enters the
+  // viewport edge cleanly at full luminance with a gentle sunrise rim glow first.
+  const sunAlpha = smoothstep(0, 0.22, sunT);
 
   // Lighting vector from Earth toward the distant Sun in view space
-  // (+X right, +Y up, +Z toward viewer). Tuned for the wide upper horizon so
-  // the right limb catches brilliant orbital daylight, a golden terminator
-  // sweeps across the middle, and the left/lower footer sits in serene night.
-  const sx = 0.56;
-  const sy = 0.34;
-  const sz = -0.76;
+  // (+X right, +Y up, +Z toward viewer). Rotates smoothly in lockstep with the
+  // Sun's orbital entrance so Earth's sunlit crescent and golden terminator
+  // sweep naturally across the globe as the Sun glides into place.
+  const sx = lerp(0.86, 0.56, sunOrbit);
+  const sy = lerp(0.14, 0.34, sunOrbit);
+  const sz = lerp(-0.49, -0.76, sunOrbit);
   const invLen = 1 / Math.hypot(sx, sy, sz);
   const sunDirection: readonly [number, number, number] = [sx * invLen, sy * invLen, sz * invLen];
 

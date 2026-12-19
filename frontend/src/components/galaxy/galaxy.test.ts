@@ -308,8 +308,23 @@ describe('evaluateJourney', () => {
     expect(samples[samples.length - 1].milkyWayVisibility).toBe(1);
   });
 
-  test('brings half of Earth up as the footer with the distant Sun shining from behind', () => {
+  test('brings half of Earth up as the footer and orbits the distant Sun in from off-screen right', () => {
+    const startSunP = JOURNEY.zoomStart + (1 - JOURNEY.zoomStart) * JOURNEY.sunRevealStart;
+    const midSunP = JOURNEY.zoomStart + (1 - JOURNEY.zoomStart) * ((JOURNEY.sunRevealStart + JOURNEY.sunRevealEnd) / 2);
+    const beforeSun = evaluateJourney(startSunP, 1440, 900, layout);
+    const midSun = evaluateJourney(midSunP, 1440, 900, layout);
     const end = evaluateJourney(1, 1440, 900, layout);
+
+    // Sun starts off-screen to the right and arcs smoothly upward & leftward into position.
+    expect(beforeSun.sunX).toBeGreaterThan(1440);
+    expect(midSun.sunX).toBeLessThan(beforeSun.sunX);
+    expect(end.sunX).toBeLessThan(midSun.sunX);
+    expect(end.sunX).toBeLessThan(1440);
+    expect(end.sunY).toBeLessThan(midSun.sunY);
+    expect(midSun.sunY).toBeLessThan(beforeSun.sunY);
+    // Earth's sunlight vector sweeps leftward as the Sun orbits in from the right.
+    expect(beforeSun.sunDirection[0]).toBeGreaterThan(end.sunDirection[0]);
+
     expect(end.earthAlpha).toBe(1);
     expect(end.sunAlpha).toBe(1);
     // Earth's centre sits near the viewport bottom edge so its upper hemisphere forms the footer.
