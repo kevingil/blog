@@ -1,3 +1,4 @@
+import { BlogTabs } from '@/components/blog/BlogTabs';
 import { Card, CardContent } from '@/components/ui/card';
 import { getArticles, searchArticles } from '@/services/blog';
 import { getArticleViewCounts } from '@/services/stats';
@@ -106,28 +107,31 @@ function ArticlesPage() {
     setPage(1); // Reset to first page on sort change
   };
 
-  if (error) return <div>Error loading articles</div>;
-
   return (
-    <section className="flex flex-col flex-1 min-h-0 min-w-0 p-0 md:p-4 h-full overflow-hidden">
-      <Card className="flex flex-col flex-1 min-h-0 min-w-0 overflow-hidden">
-        <CardContent className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden px-3 py-0 md:px-6">
-          <DataTable
-            columns={columns}
-            data={data?.articles || []}
-            totalPages={data?.total_pages || 1}
-            currentPage={page}
-            onPageChange={handlePageChange}
-            onSortingChange={handleSortingChange}
-            sorting={sorting}
-            searchQuery={searchQuery}
-            onSearchChange={setSearchQuery}
-            statusFilter={statusFilter}
-            onStatusFilterChange={handleStatusFilterChange}
-            isLoading={isLoading}
-          />
-        </CardContent>
-      </Card>
+    <section className="flex flex-col flex-1 min-h-0 min-w-0 gap-3 p-0 md:p-4 h-full overflow-hidden">
+      <BlogTabs active="articles" />
+      {error ? (
+        <div className="p-4">Error loading articles</div>
+      ) : (
+        <Card className="flex flex-col flex-1 min-h-0 min-w-0 overflow-hidden">
+          <CardContent className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden px-3 py-0 md:px-6">
+            <DataTable
+              columns={columns}
+              data={data?.articles || []}
+              totalPages={data?.total_pages || 1}
+              currentPage={page}
+              onPageChange={handlePageChange}
+              onSortingChange={handleSortingChange}
+              sorting={sorting}
+              searchQuery={searchQuery}
+              onSearchChange={setSearchQuery}
+              statusFilter={statusFilter}
+              onStatusFilterChange={handleStatusFilterChange}
+              isLoading={isLoading}
+            />
+          </CardContent>
+        </Card>
+      )}
     </section>
   );
 }

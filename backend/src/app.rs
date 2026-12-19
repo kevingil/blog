@@ -22,9 +22,7 @@ use crate::{
         article::ArticleState,
         auth::{AuthState, attach_resource_metadata},
         book::BookState,
-        datasource::DataSourceState,
         image::ImageState,
-        insight::InsightState,
         organization::OrganizationState,
         page::PageState,
         profile::ProfileState,
@@ -32,9 +30,7 @@ use crate::{
         source::SourceState,
         stats::StatsState,
         storage::StorageState,
-        taskrun::TaskRunState,
         websocket::WebSocketSupervisorHandle,
-        worker::WorkerState,
     },
     constants::{DEFAULT_REQUEST_TIMEOUT, MAX_REQUEST_BODY_BYTES, MCP_REQUEST_TIMEOUT},
     database::pool::PgPool,
@@ -47,9 +43,7 @@ pub struct AppState {
     auth: AuthState,
     article: ArticleState,
     book: BookState,
-    datasource: DataSourceState,
     image: ImageState,
-    insight: InsightState,
     organization: OrganizationState,
     page: PageState,
     profile: ProfileState,
@@ -57,17 +51,13 @@ pub struct AppState {
     source: SourceState,
     stats: StatsState,
     storage: StorageState,
-    taskrun: TaskRunState,
     websocket: WebSocketSupervisorHandle,
-    worker: WorkerState,
 }
 
 pub struct AppDependencies {
     pub article: ArticleState,
     pub book: BookState,
-    pub datasource: DataSourceState,
     pub image: ImageState,
-    pub insight: InsightState,
     pub organization: OrganizationState,
     pub page: PageState,
     pub profile: ProfileState,
@@ -75,8 +65,6 @@ pub struct AppDependencies {
     pub source: SourceState,
     pub stats: StatsState,
     pub storage: StorageState,
-    pub taskrun: TaskRunState,
-    pub worker: WorkerState,
 }
 
 impl AppState {
@@ -91,9 +79,7 @@ impl AppState {
             auth,
             article: dependencies.article,
             book: dependencies.book,
-            datasource: dependencies.datasource,
             image: dependencies.image,
-            insight: dependencies.insight,
             organization: dependencies.organization,
             page: dependencies.page,
             profile: dependencies.profile,
@@ -101,9 +87,7 @@ impl AppState {
             source: dependencies.source,
             stats: dependencies.stats,
             storage: dependencies.storage,
-            taskrun: dependencies.taskrun,
             websocket,
-            worker: dependencies.worker,
         }
     }
 
@@ -134,9 +118,7 @@ impl axum::extract::FromRef<AppState> for ArticleState {
     }
 }
 from_app_state!(BookState, book);
-from_app_state!(DataSourceState, datasource);
 from_app_state!(ImageState, image);
-from_app_state!(InsightState, insight);
 from_app_state!(OrganizationState, organization);
 from_app_state!(PageState, page);
 from_app_state!(ProfileState, profile);
@@ -144,8 +126,6 @@ from_app_state!(ProjectState, project);
 from_app_state!(SourceState, source);
 from_app_state!(StatsState, stats);
 from_app_state!(StorageState, storage);
-from_app_state!(TaskRunState, taskrun);
-from_app_state!(WorkerState, worker);
 
 impl axum::extract::FromRef<AppState> for WebSocketSupervisorHandle {
     fn from_ref(state: &AppState) -> Self {

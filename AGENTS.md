@@ -2,7 +2,7 @@
 
 This repository is the CMS for the blog and the MCP server an external agent uses to edit it. The stack is an Axum/Rust API, a React/Bun frontend, PostgreSQL 17.4 with pgvector, MinIO object storage, and a deterministic OpenAI/Exa/Groq fixture service, orchestrated with Docker Compose.
 
-The in-app copilot is gone. Article generation, insights, OAuth, and the worker-status websocket stay. An agent edits articles, pages, projects, sources, and storage through `/mcp`: call `search`, then `execute`. See [docs/mcp.md](docs/mcp.md).
+The in-app copilot and insights are gone. Article generation and OAuth stay. An agent edits articles, pages, projects, sources, and storage through `/mcp`: call `search`, then `execute`. See [docs/mcp.md](docs/mcp.md).
 
 This file is the shared setup entry point (Cursor, Claude Code, Codex, and humans). Backend-specific rules live in `backend/AGENTS.md`. The short overview is `README.md`. Production deploy is [docs/deploy.md](docs/deploy.md). Image uploads, renditions, delivery, and the media backfill are in [docs/media.md](docs/media.md).
 
@@ -24,7 +24,7 @@ docker compose up --build
 - Swagger UI: <http://localhost:8080/swagger>
 - MinIO console: <http://localhost:9001>
 
-No real API keys are required. `docker-compose.yml` supplies safe local values for every setting (`DATABASE_URL`, `AUTH_SECRET`, `OPENAI_*`, `GROQ_*`, `EXA_*`, `S3_*`): the database and object store run locally, and all model/search calls hit the bundled `external-fixtures` service. The full product flow (auth, articles, AI search, insights, image generation) is exercisable offline.
+No real API keys are required. `docker-compose.yml` supplies safe local values for every setting (`DATABASE_URL`, `AUTH_SECRET`, `OPENAI_*`, `GROQ_*`, `EXA_*`, `S3_*`): the database and object store run locally, and all model/search calls hit the bundled `external-fixtures` service. The full product flow (auth, articles, AI search, image generation) is exercisable offline.
 
 ## Bare VM without Docker (cloud agent sandboxes)
 
@@ -70,13 +70,6 @@ docker compose --profile test up -d \
 ```
 
 `./scripts/test-rust.sh blocking` runs the library tests and then each integration target named in that script, one at a time. Select the target that owns the change. `make test` is the same blocking script without the env wrapper, so the variables have to already be in the environment.
-
-Insight cases are compiled and executed with the stack. CI reports those 11 cases separately because that subsystem is still in progress:
-
-```bash
-make test-insights
-# ./scripts/test-rust.sh insights
-```
 
 The Go/Rust parity harness uses independent PostgreSQL 17.4 databases. It fetches the pinned [kevingil/blog-go](https://github.com/kevingil/blog-go) source as a Docker build context, so the reference implementation does not stay in this repository:
 

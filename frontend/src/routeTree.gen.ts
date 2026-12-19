@@ -27,20 +27,15 @@ import { Route as PublicLayoutReadsImport } from './routes/_publicLayout/reads'
 import { Route as PublicLayoutPrivacyImport } from './routes/_publicLayout/privacy'
 import { Route as PublicLayoutLoginImport } from './routes/_publicLayout/login'
 import { Route as PublicLayoutAboutImport } from './routes/_publicLayout/about'
-import { Route as DashboardTasksIndexImport } from './routes/dashboard/tasks/index'
 import { Route as DashboardSourcesIndexImport } from './routes/dashboard/sources/index'
 import { Route as DashboardProjectsIndexImport } from './routes/dashboard/projects/index'
 import { Route as DashboardPagesIndexImport } from './routes/dashboard/pages/index'
-import { Route as DashboardInsightsIndexImport } from './routes/dashboard/insights/index'
 import { Route as DashboardBlogIndexImport } from './routes/dashboard/blog/index'
 import { Route as PublicLayoutProjectsIndexImport } from './routes/_publicLayout/projects/index'
 import { Route as PublicLayoutBlogIndexImport } from './routes/_publicLayout/blog/index'
-import { Route as DashboardTasksTaskRunIdImport } from './routes/dashboard/tasks/$taskRunId'
 import { Route as DashboardProjectsNewImport } from './routes/dashboard/projects/new'
 import { Route as DashboardPagesNewImport } from './routes/dashboard/pages/new'
-import { Route as DashboardInsightsTopicsImport } from './routes/dashboard/insights/topics'
-import { Route as DashboardInsightsSourcesImport } from './routes/dashboard/insights/sources'
-import { Route as DashboardInsightsInsightIdImport } from './routes/dashboard/insights/$insightId'
+import { Route as DashboardBlogSourcesImport } from './routes/dashboard/blog/sources'
 import { Route as DashboardBlogNewImport } from './routes/dashboard/blog/new'
 import { Route as PublicLayoutProjectsProjectIdImport } from './routes/_publicLayout/projects/$projectId'
 import { Route as PublicLayoutOauthConsentImport } from './routes/_publicLayout/oauth.consent'
@@ -147,12 +142,6 @@ const PublicLayoutAboutRoute = PublicLayoutAboutImport.update({
   getParentRoute: () => PublicLayoutRoute,
 } as any)
 
-const DashboardTasksIndexRoute = DashboardTasksIndexImport.update({
-  id: '/tasks/',
-  path: '/tasks/',
-  getParentRoute: () => DashboardRoute,
-} as any)
-
 const DashboardSourcesIndexRoute = DashboardSourcesIndexImport.update({
   id: '/sources/',
   path: '/sources/',
@@ -168,12 +157,6 @@ const DashboardProjectsIndexRoute = DashboardProjectsIndexImport.update({
 const DashboardPagesIndexRoute = DashboardPagesIndexImport.update({
   id: '/pages/',
   path: '/pages/',
-  getParentRoute: () => DashboardRoute,
-} as any)
-
-const DashboardInsightsIndexRoute = DashboardInsightsIndexImport.update({
-  id: '/insights/',
-  path: '/insights/',
   getParentRoute: () => DashboardRoute,
 } as any)
 
@@ -195,12 +178,6 @@ const PublicLayoutBlogIndexRoute = PublicLayoutBlogIndexImport.update({
   getParentRoute: () => PublicLayoutRoute,
 } as any)
 
-const DashboardTasksTaskRunIdRoute = DashboardTasksTaskRunIdImport.update({
-  id: '/tasks/$taskRunId',
-  path: '/tasks/$taskRunId',
-  getParentRoute: () => DashboardRoute,
-} as any)
-
 const DashboardProjectsNewRoute = DashboardProjectsNewImport.update({
   id: '/projects/new',
   path: '/projects/new',
@@ -213,25 +190,11 @@ const DashboardPagesNewRoute = DashboardPagesNewImport.update({
   getParentRoute: () => DashboardRoute,
 } as any)
 
-const DashboardInsightsTopicsRoute = DashboardInsightsTopicsImport.update({
-  id: '/insights/topics',
-  path: '/insights/topics',
+const DashboardBlogSourcesRoute = DashboardBlogSourcesImport.update({
+  id: '/blog/sources',
+  path: '/blog/sources',
   getParentRoute: () => DashboardRoute,
 } as any)
-
-const DashboardInsightsSourcesRoute = DashboardInsightsSourcesImport.update({
-  id: '/insights/sources',
-  path: '/insights/sources',
-  getParentRoute: () => DashboardRoute,
-} as any)
-
-const DashboardInsightsInsightIdRoute = DashboardInsightsInsightIdImport.update(
-  {
-    id: '/insights/$insightId',
-    path: '/insights/$insightId',
-    getParentRoute: () => DashboardRoute,
-  } as any,
-)
 
 const DashboardBlogNewRoute = DashboardBlogNewImport.update({
   id: '/blog/new',
@@ -436,25 +399,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DashboardBlogNewImport
       parentRoute: typeof DashboardImport
     }
-    '/dashboard/insights/$insightId': {
-      id: '/dashboard/insights/$insightId'
-      path: '/insights/$insightId'
-      fullPath: '/dashboard/insights/$insightId'
-      preLoaderRoute: typeof DashboardInsightsInsightIdImport
-      parentRoute: typeof DashboardImport
-    }
-    '/dashboard/insights/sources': {
-      id: '/dashboard/insights/sources'
-      path: '/insights/sources'
-      fullPath: '/dashboard/insights/sources'
-      preLoaderRoute: typeof DashboardInsightsSourcesImport
-      parentRoute: typeof DashboardImport
-    }
-    '/dashboard/insights/topics': {
-      id: '/dashboard/insights/topics'
-      path: '/insights/topics'
-      fullPath: '/dashboard/insights/topics'
-      preLoaderRoute: typeof DashboardInsightsTopicsImport
+    '/dashboard/blog/sources': {
+      id: '/dashboard/blog/sources'
+      path: '/blog/sources'
+      fullPath: '/dashboard/blog/sources'
+      preLoaderRoute: typeof DashboardBlogSourcesImport
       parentRoute: typeof DashboardImport
     }
     '/dashboard/pages/new': {
@@ -469,13 +418,6 @@ declare module '@tanstack/react-router' {
       path: '/projects/new'
       fullPath: '/dashboard/projects/new'
       preLoaderRoute: typeof DashboardProjectsNewImport
-      parentRoute: typeof DashboardImport
-    }
-    '/dashboard/tasks/$taskRunId': {
-      id: '/dashboard/tasks/$taskRunId'
-      path: '/tasks/$taskRunId'
-      fullPath: '/dashboard/tasks/$taskRunId'
-      preLoaderRoute: typeof DashboardTasksTaskRunIdImport
       parentRoute: typeof DashboardImport
     }
     '/_publicLayout/blog/': {
@@ -499,13 +441,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DashboardBlogIndexImport
       parentRoute: typeof DashboardImport
     }
-    '/dashboard/insights/': {
-      id: '/dashboard/insights/'
-      path: '/insights'
-      fullPath: '/dashboard/insights'
-      preLoaderRoute: typeof DashboardInsightsIndexImport
-      parentRoute: typeof DashboardImport
-    }
     '/dashboard/pages/': {
       id: '/dashboard/pages/'
       path: '/pages'
@@ -525,13 +460,6 @@ declare module '@tanstack/react-router' {
       path: '/sources'
       fullPath: '/dashboard/sources'
       preLoaderRoute: typeof DashboardSourcesIndexImport
-      parentRoute: typeof DashboardImport
-    }
-    '/dashboard/tasks/': {
-      id: '/dashboard/tasks/'
-      path: '/tasks'
-      fullPath: '/dashboard/tasks'
-      preLoaderRoute: typeof DashboardTasksIndexImport
       parentRoute: typeof DashboardImport
     }
     '/dashboard/blog/edit/$articleId': {
@@ -603,18 +531,13 @@ interface DashboardRouteChildren {
   DashboardVisitorsRoute: typeof DashboardVisitorsRoute
   DashboardIndexRoute: typeof DashboardIndexRoute
   DashboardBlogNewRoute: typeof DashboardBlogNewRoute
-  DashboardInsightsInsightIdRoute: typeof DashboardInsightsInsightIdRoute
-  DashboardInsightsSourcesRoute: typeof DashboardInsightsSourcesRoute
-  DashboardInsightsTopicsRoute: typeof DashboardInsightsTopicsRoute
+  DashboardBlogSourcesRoute: typeof DashboardBlogSourcesRoute
   DashboardPagesNewRoute: typeof DashboardPagesNewRoute
   DashboardProjectsNewRoute: typeof DashboardProjectsNewRoute
-  DashboardTasksTaskRunIdRoute: typeof DashboardTasksTaskRunIdRoute
   DashboardBlogIndexRoute: typeof DashboardBlogIndexRoute
-  DashboardInsightsIndexRoute: typeof DashboardInsightsIndexRoute
   DashboardPagesIndexRoute: typeof DashboardPagesIndexRoute
   DashboardProjectsIndexRoute: typeof DashboardProjectsIndexRoute
   DashboardSourcesIndexRoute: typeof DashboardSourcesIndexRoute
-  DashboardTasksIndexRoute: typeof DashboardTasksIndexRoute
   DashboardBlogEditArticleIdRoute: typeof DashboardBlogEditArticleIdRoute
   DashboardPagesEditPageIdRoute: typeof DashboardPagesEditPageIdRoute
   DashboardProjectsEditProjectIdRoute: typeof DashboardProjectsEditProjectIdRoute
@@ -629,18 +552,13 @@ const DashboardRouteChildren: DashboardRouteChildren = {
   DashboardVisitorsRoute: DashboardVisitorsRoute,
   DashboardIndexRoute: DashboardIndexRoute,
   DashboardBlogNewRoute: DashboardBlogNewRoute,
-  DashboardInsightsInsightIdRoute: DashboardInsightsInsightIdRoute,
-  DashboardInsightsSourcesRoute: DashboardInsightsSourcesRoute,
-  DashboardInsightsTopicsRoute: DashboardInsightsTopicsRoute,
+  DashboardBlogSourcesRoute: DashboardBlogSourcesRoute,
   DashboardPagesNewRoute: DashboardPagesNewRoute,
   DashboardProjectsNewRoute: DashboardProjectsNewRoute,
-  DashboardTasksTaskRunIdRoute: DashboardTasksTaskRunIdRoute,
   DashboardBlogIndexRoute: DashboardBlogIndexRoute,
-  DashboardInsightsIndexRoute: DashboardInsightsIndexRoute,
   DashboardPagesIndexRoute: DashboardPagesIndexRoute,
   DashboardProjectsIndexRoute: DashboardProjectsIndexRoute,
   DashboardSourcesIndexRoute: DashboardSourcesIndexRoute,
-  DashboardTasksIndexRoute: DashboardTasksIndexRoute,
   DashboardBlogEditArticleIdRoute: DashboardBlogEditArticleIdRoute,
   DashboardPagesEditPageIdRoute: DashboardPagesEditPageIdRoute,
   DashboardProjectsEditProjectIdRoute: DashboardProjectsEditProjectIdRoute,
@@ -672,20 +590,15 @@ export interface FileRoutesByFullPath {
   '/oauth/consent': typeof PublicLayoutOauthConsentRoute
   '/projects/$projectId': typeof PublicLayoutProjectsProjectIdRoute
   '/dashboard/blog/new': typeof DashboardBlogNewRoute
-  '/dashboard/insights/$insightId': typeof DashboardInsightsInsightIdRoute
-  '/dashboard/insights/sources': typeof DashboardInsightsSourcesRoute
-  '/dashboard/insights/topics': typeof DashboardInsightsTopicsRoute
+  '/dashboard/blog/sources': typeof DashboardBlogSourcesRoute
   '/dashboard/pages/new': typeof DashboardPagesNewRoute
   '/dashboard/projects/new': typeof DashboardProjectsNewRoute
-  '/dashboard/tasks/$taskRunId': typeof DashboardTasksTaskRunIdRoute
   '/blog': typeof PublicLayoutBlogIndexRoute
   '/projects': typeof PublicLayoutProjectsIndexRoute
   '/dashboard/blog': typeof DashboardBlogIndexRoute
-  '/dashboard/insights': typeof DashboardInsightsIndexRoute
   '/dashboard/pages': typeof DashboardPagesIndexRoute
   '/dashboard/projects': typeof DashboardProjectsIndexRoute
   '/dashboard/sources': typeof DashboardSourcesIndexRoute
-  '/dashboard/tasks': typeof DashboardTasksIndexRoute
   '/dashboard/blog/edit/$articleId': typeof DashboardBlogEditArticleIdRoute
   '/dashboard/pages/edit/$pageId': typeof DashboardPagesEditPageIdRoute
   '/dashboard/projects/edit/$projectId': typeof DashboardProjectsEditProjectIdRoute
@@ -711,20 +624,15 @@ export interface FileRoutesByTo {
   '/oauth/consent': typeof PublicLayoutOauthConsentRoute
   '/projects/$projectId': typeof PublicLayoutProjectsProjectIdRoute
   '/dashboard/blog/new': typeof DashboardBlogNewRoute
-  '/dashboard/insights/$insightId': typeof DashboardInsightsInsightIdRoute
-  '/dashboard/insights/sources': typeof DashboardInsightsSourcesRoute
-  '/dashboard/insights/topics': typeof DashboardInsightsTopicsRoute
+  '/dashboard/blog/sources': typeof DashboardBlogSourcesRoute
   '/dashboard/pages/new': typeof DashboardPagesNewRoute
   '/dashboard/projects/new': typeof DashboardProjectsNewRoute
-  '/dashboard/tasks/$taskRunId': typeof DashboardTasksTaskRunIdRoute
   '/blog': typeof PublicLayoutBlogIndexRoute
   '/projects': typeof PublicLayoutProjectsIndexRoute
   '/dashboard/blog': typeof DashboardBlogIndexRoute
-  '/dashboard/insights': typeof DashboardInsightsIndexRoute
   '/dashboard/pages': typeof DashboardPagesIndexRoute
   '/dashboard/projects': typeof DashboardProjectsIndexRoute
   '/dashboard/sources': typeof DashboardSourcesIndexRoute
-  '/dashboard/tasks': typeof DashboardTasksIndexRoute
   '/dashboard/blog/edit/$articleId': typeof DashboardBlogEditArticleIdRoute
   '/dashboard/pages/edit/$pageId': typeof DashboardPagesEditPageIdRoute
   '/dashboard/projects/edit/$projectId': typeof DashboardProjectsEditProjectIdRoute
@@ -753,20 +661,15 @@ export interface FileRoutesById {
   '/_publicLayout/oauth/consent': typeof PublicLayoutOauthConsentRoute
   '/_publicLayout/projects/$projectId': typeof PublicLayoutProjectsProjectIdRoute
   '/dashboard/blog/new': typeof DashboardBlogNewRoute
-  '/dashboard/insights/$insightId': typeof DashboardInsightsInsightIdRoute
-  '/dashboard/insights/sources': typeof DashboardInsightsSourcesRoute
-  '/dashboard/insights/topics': typeof DashboardInsightsTopicsRoute
+  '/dashboard/blog/sources': typeof DashboardBlogSourcesRoute
   '/dashboard/pages/new': typeof DashboardPagesNewRoute
   '/dashboard/projects/new': typeof DashboardProjectsNewRoute
-  '/dashboard/tasks/$taskRunId': typeof DashboardTasksTaskRunIdRoute
   '/_publicLayout/blog/': typeof PublicLayoutBlogIndexRoute
   '/_publicLayout/projects/': typeof PublicLayoutProjectsIndexRoute
   '/dashboard/blog/': typeof DashboardBlogIndexRoute
-  '/dashboard/insights/': typeof DashboardInsightsIndexRoute
   '/dashboard/pages/': typeof DashboardPagesIndexRoute
   '/dashboard/projects/': typeof DashboardProjectsIndexRoute
   '/dashboard/sources/': typeof DashboardSourcesIndexRoute
-  '/dashboard/tasks/': typeof DashboardTasksIndexRoute
   '/dashboard/blog/edit/$articleId': typeof DashboardBlogEditArticleIdRoute
   '/dashboard/pages/edit/$pageId': typeof DashboardPagesEditPageIdRoute
   '/dashboard/projects/edit/$projectId': typeof DashboardProjectsEditProjectIdRoute
@@ -796,20 +699,15 @@ export interface FileRouteTypes {
     | '/oauth/consent'
     | '/projects/$projectId'
     | '/dashboard/blog/new'
-    | '/dashboard/insights/$insightId'
-    | '/dashboard/insights/sources'
-    | '/dashboard/insights/topics'
+    | '/dashboard/blog/sources'
     | '/dashboard/pages/new'
     | '/dashboard/projects/new'
-    | '/dashboard/tasks/$taskRunId'
     | '/blog'
     | '/projects'
     | '/dashboard/blog'
-    | '/dashboard/insights'
     | '/dashboard/pages'
     | '/dashboard/projects'
     | '/dashboard/sources'
-    | '/dashboard/tasks'
     | '/dashboard/blog/edit/$articleId'
     | '/dashboard/pages/edit/$pageId'
     | '/dashboard/projects/edit/$projectId'
@@ -834,20 +732,15 @@ export interface FileRouteTypes {
     | '/oauth/consent'
     | '/projects/$projectId'
     | '/dashboard/blog/new'
-    | '/dashboard/insights/$insightId'
-    | '/dashboard/insights/sources'
-    | '/dashboard/insights/topics'
+    | '/dashboard/blog/sources'
     | '/dashboard/pages/new'
     | '/dashboard/projects/new'
-    | '/dashboard/tasks/$taskRunId'
     | '/blog'
     | '/projects'
     | '/dashboard/blog'
-    | '/dashboard/insights'
     | '/dashboard/pages'
     | '/dashboard/projects'
     | '/dashboard/sources'
-    | '/dashboard/tasks'
     | '/dashboard/blog/edit/$articleId'
     | '/dashboard/pages/edit/$pageId'
     | '/dashboard/projects/edit/$projectId'
@@ -874,20 +767,15 @@ export interface FileRouteTypes {
     | '/_publicLayout/oauth/consent'
     | '/_publicLayout/projects/$projectId'
     | '/dashboard/blog/new'
-    | '/dashboard/insights/$insightId'
-    | '/dashboard/insights/sources'
-    | '/dashboard/insights/topics'
+    | '/dashboard/blog/sources'
     | '/dashboard/pages/new'
     | '/dashboard/projects/new'
-    | '/dashboard/tasks/$taskRunId'
     | '/_publicLayout/blog/'
     | '/_publicLayout/projects/'
     | '/dashboard/blog/'
-    | '/dashboard/insights/'
     | '/dashboard/pages/'
     | '/dashboard/projects/'
     | '/dashboard/sources/'
-    | '/dashboard/tasks/'
     | '/dashboard/blog/edit/$articleId'
     | '/dashboard/pages/edit/$pageId'
     | '/dashboard/projects/edit/$projectId'
@@ -949,18 +837,13 @@ export const routeTree = rootRoute
         "/dashboard/visitors",
         "/dashboard/",
         "/dashboard/blog/new",
-        "/dashboard/insights/$insightId",
-        "/dashboard/insights/sources",
-        "/dashboard/insights/topics",
+        "/dashboard/blog/sources",
         "/dashboard/pages/new",
         "/dashboard/projects/new",
-        "/dashboard/tasks/$taskRunId",
         "/dashboard/blog/",
-        "/dashboard/insights/",
         "/dashboard/pages/",
         "/dashboard/projects/",
         "/dashboard/sources/",
-        "/dashboard/tasks/",
         "/dashboard/blog/edit/$articleId",
         "/dashboard/pages/edit/$pageId",
         "/dashboard/projects/edit/$projectId"
@@ -1041,16 +924,8 @@ export const routeTree = rootRoute
       "filePath": "dashboard/blog/new.tsx",
       "parent": "/dashboard"
     },
-    "/dashboard/insights/$insightId": {
-      "filePath": "dashboard/insights/$insightId.tsx",
-      "parent": "/dashboard"
-    },
-    "/dashboard/insights/sources": {
-      "filePath": "dashboard/insights/sources.tsx",
-      "parent": "/dashboard"
-    },
-    "/dashboard/insights/topics": {
-      "filePath": "dashboard/insights/topics.tsx",
+    "/dashboard/blog/sources": {
+      "filePath": "dashboard/blog/sources.tsx",
       "parent": "/dashboard"
     },
     "/dashboard/pages/new": {
@@ -1059,10 +934,6 @@ export const routeTree = rootRoute
     },
     "/dashboard/projects/new": {
       "filePath": "dashboard/projects/new.tsx",
-      "parent": "/dashboard"
-    },
-    "/dashboard/tasks/$taskRunId": {
-      "filePath": "dashboard/tasks/$taskRunId.tsx",
       "parent": "/dashboard"
     },
     "/_publicLayout/blog/": {
@@ -1077,10 +948,6 @@ export const routeTree = rootRoute
       "filePath": "dashboard/blog/index.tsx",
       "parent": "/dashboard"
     },
-    "/dashboard/insights/": {
-      "filePath": "dashboard/insights/index.tsx",
-      "parent": "/dashboard"
-    },
     "/dashboard/pages/": {
       "filePath": "dashboard/pages/index.tsx",
       "parent": "/dashboard"
@@ -1091,10 +958,6 @@ export const routeTree = rootRoute
     },
     "/dashboard/sources/": {
       "filePath": "dashboard/sources/index.tsx",
-      "parent": "/dashboard"
-    },
-    "/dashboard/tasks/": {
-      "filePath": "dashboard/tasks/index.tsx",
       "parent": "/dashboard"
     },
     "/dashboard/blog/edit/$articleId": {

@@ -19,8 +19,6 @@ case "$mode" in
       mcp_server \
       content_crud_http_database \
       data_domain_http \
-      datasource_repository \
-      datasource_service \
       exa_client \
       fetch_extract \
       github_import \
@@ -48,23 +46,14 @@ case "$mode" in
       support_http \
       tag_repository \
       tag_service \
-      taskrun_repository \
-      taskrun_service \
       websocket_contract \
-      websocket_network \
-      worker_core \
-      worker_domains \
-      worker_http \
-      worker_adapters
+      websocket_network
     do
       cargo test --locked --test "$target" -- --test-threads=1
     done
     ;;
-  insights)
-    cargo test --locked --test insight_exceptions -- --test-threads=1
-    ;;
   *)
-    echo "usage: $0 [blocking|insights]" >&2
+    echo "usage: $0 [blocking]" >&2
     exit 2
     ;;
 esac

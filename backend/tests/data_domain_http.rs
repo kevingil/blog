@@ -10,29 +10,18 @@ use axum::{
 use blog_backend::{
     api::{
         auth::AuthState,
-        datasource::{self, DataSourceState},
-        insight::{self, InsightState},
         source::{self, SourceState},
     },
     core::{
         auth::{Account, AccountId, AccountRepository, AuthService},
-        datasource::{DataSourceService, RecommendationService},
-        insight::InsightService,
         source::SourceService,
     },
     database::{
         pool::create_pool,
-        repository::{
-            article::DieselArticleRepository,
-            content_topic_match::DieselContentTopicMatchRepository,
-            crawled_content::DieselCrawledContentRepository,
-            data_source::DieselDataSourceRepository, insight::DieselInsightRepository,
-            insight_topic::DieselInsightTopicRepository, source::DieselSourceRepository,
-            user_insight_status::DieselUserInsightStatusRepository,
-        },
+        repository::{article::DieselArticleRepository, source::DieselSourceRepository},
     },
     error::AppError,
-    integrations::{exa::ExaClient, fetch::HttpFetchExtract, openai::OpenAiClient},
+    integrations::{fetch::HttpFetchExtract, openai::OpenAiClient},
 };
 use http_body_util::BodyExt;
 use secrecy::SecretString;
@@ -47,26 +36,12 @@ type TestResult<T = ()> = Result<T, Box<dyn Error + Send + Sync>>;
 #[derive(Clone)]
 struct TestState {
     auth: AuthState,
-    datasource: DataSourceState,
-    insight: InsightState,
     source: SourceState,
 }
 
 impl FromRef<TestState> for AuthState {
     fn from_ref(state: &TestState) -> Self {
         state.auth.clone()
-    }
-}
-
-impl FromRef<TestState> for DataSourceState {
-    fn from_ref(state: &TestState) -> Self {
-        state.datasource.clone()
-    }
-}
-
-impl FromRef<TestState> for InsightState {
-    fn from_ref(state: &TestState) -> Self {
-        state.insight.clone()
     }
 }
 
@@ -150,39 +125,13 @@ fn fixture() -> TestResult<Fixture> {
         "postgres://unused:unused@127.0.0.1:1/unused".to_owned(),
     ))?;
     let accounts = Arc::new(Accounts);
-    let auth_service = Arc::new(AuthService::new(accounts.clone(), TEST_SECRET)?);
+    let auth_service = Arc::new(AuthService::new(accounts, TEST_SECRET)?);
     let bearer = format!(
         "Bearer {}",
         auth_service.issue_token(&account(AccountId(Uuid::new_v4())))?
     );
 
-    let data_sources = Arc::new(DieselDataSourceRepository::new(pool.clone()));
-    let crawled_content = Arc::new(DieselCrawledContentRepository::new(pool.clone()));
-    let datasource = DataSourceState::new(
-        Arc::new(DataSourceService::new(
-            data_sources.clone(),
-            crawled_content.clone(),
-        )),
-        Arc::new(RecommendationService::new(
-            data_sources,
-            Arc::new(ExaClient::new("")?),
-        )),
-        accounts.clone(),
-    );
-
     let embeddings = Arc::new(OpenAiClient::new("")?);
-    let insight = InsightState::new(
-        Arc::new(InsightService::new(
-            Arc::new(DieselInsightRepository::new(pool.clone())),
-            Arc::new(DieselInsightTopicRepository::new(pool.clone())),
-            Arc::new(DieselUserInsightStatusRepository::new(pool.clone())),
-            crawled_content,
-            Arc::new(DieselContentTopicMatchRepository::new(pool.clone())),
-            embeddings.clone(),
-        )),
-        accounts,
-    );
-
     let source = SourceState::new(Arc::new(SourceService::new(
         Arc::new(DieselSourceRepository::new(pool.clone())),
         Arc::new(DieselArticleRepository::new(pool)),
@@ -192,13 +141,9 @@ fn fixture() -> TestResult<Fixture> {
 
     let state = TestState {
         auth: AuthState::new(auth_service),
-        datasource,
-        insight,
         source,
     };
     let router: Router = OpenApiRouter::new()
-        .merge(datasource::router::<TestState>())
-        .merge(insight::router::<TestState>())
         .merge(source::router::<TestState>())
         .with_state(state)
         .into();
@@ -230,44 +175,10 @@ async fn call(
 }
 
 #[tokio::test]
-async fn every_data_source_insight_and_source_route_requires_authentication() -> TestResult {
+async fn every_source_route_requires_authentication() -> TestResult {
     let fixture = fixture()?;
     let id = Uuid::new_v4();
     let routes = [
-        (Method::GET, "/data-sources".to_owned()),
-        (Method::POST, "/data-sources".to_owned()),
-        (Method::POST, "/data-sources/recommendations".to_owned()),
-        (
-            Method::POST,
-            "/data-sources/recommendations/discovery".to_owned(),
-        ),
-        (Method::GET, format!("/data-sources/{id}")),
-        (Method::PUT, format!("/data-sources/{id}")),
-        (Method::DELETE, format!("/data-sources/{id}")),
-        (Method::POST, format!("/data-sources/{id}/crawl")),
-        (Method::GET, format!("/data-sources/{id}/content")),
-        (Method::GET, "/insights".to_owned()),
-        (Method::GET, "/insights/search?q=test".to_owned()),
-        (Method::GET, "/insights/unread-count".to_owned()),
-        (Method::GET, "/insights/trackers".to_owned()),
-        (Method::POST, "/insights/trackers".to_owned()),
-        (Method::PUT, format!("/insights/trackers/subject/{id}")),
-        (Method::DELETE, format!("/insights/trackers/domain/{id}")),
-        (
-            Method::POST,
-            format!("/insights/trackers/subject/{id}/check"),
-        ),
-        (Method::GET, "/insights/topics".to_owned()),
-        (Method::POST, "/insights/topics".to_owned()),
-        (Method::GET, format!("/insights/topics/{id}")),
-        (Method::PUT, format!("/insights/topics/{id}")),
-        (Method::DELETE, format!("/insights/topics/{id}")),
-        (Method::GET, "/insights/content/search?q=test".to_owned()),
-        (Method::GET, "/insights/content/recent".to_owned()),
-        (Method::GET, format!("/insights/{id}")),
-        (Method::DELETE, format!("/insights/{id}")),
-        (Method::POST, format!("/insights/{id}/read")),
-        (Method::POST, format!("/insights/{id}/pin")),
         (Method::GET, "/dashboard/sources".to_owned()),
         (Method::POST, "/sources".to_owned()),
         (Method::POST, "/sources/".to_owned()),
@@ -292,17 +203,6 @@ async fn uuid_path_rejections_preserve_domain_specific_messages() -> TestResult 
     for (method, path, message) in [
         (
             Method::GET,
-            "/data-sources/not-a-uuid",
-            "Invalid data source ID",
-        ),
-        (
-            Method::GET,
-            "/insights/topics/not-a-uuid",
-            "Invalid topic ID",
-        ),
-        (Method::GET, "/insights/not-a-uuid", "Invalid insight ID"),
-        (
-            Method::GET,
             "/sources/article/not-a-uuid",
             "Invalid article ID",
         ),
@@ -324,69 +224,9 @@ async fn uuid_path_rejections_preserve_domain_specific_messages() -> TestResult 
 }
 
 #[tokio::test]
-async fn data_source_requests_preserve_body_and_validation_errors() -> TestResult {
-    let fixture = fixture()?;
-    let (status, response) = call(
-        fixture.router.clone(),
-        Method::POST,
-        "/data-sources",
-        json!({"name": "", "url": "not-a-url"}),
-        Some(&fixture.bearer),
-    )
-    .await?;
-    assert_eq!(status, StatusCode::BAD_REQUEST, "{response}");
-    assert_eq!(response["code"], "VALIDATION_ERROR");
-
-    let (status, response) = call(
-        fixture.router.clone(),
-        Method::POST,
-        "/data-sources",
-        json!({"name": 42, "url": "https://example.test"}),
-        Some(&fixture.bearer),
-    )
-    .await?;
-    assert_eq!(status, StatusCode::BAD_REQUEST, "{response}");
-    assert_eq!(response["code"], "INVALID_INPUT");
-    assert_eq!(response["error"], "Invalid request body");
-
-    let (status, response) = call(
-        fixture.router,
-        Method::POST,
-        "/data-sources/recommendations",
-        json!({"query": "ab"}),
-        Some(&fixture.bearer),
-    )
-    .await?;
-    assert_eq!(status, StatusCode::BAD_REQUEST, "{response}");
-    assert_eq!(response["code"], "VALIDATION_ERROR");
-    Ok(())
-}
-
-#[tokio::test]
-async fn insight_and_source_rejections_match_the_go_contract() -> TestResult {
+async fn source_rejections_match_the_go_contract() -> TestResult {
     let fixture = fixture()?;
     for (method, path, body, code, message) in [
-        (
-            Method::GET,
-            "/insights?topic_id=not-a-uuid",
-            json!(null),
-            "INVALID_INPUT",
-            "Invalid topic ID",
-        ),
-        (
-            Method::GET,
-            "/insights/search?limit=not-an-integer",
-            json!(null),
-            "INVALID_INPUT",
-            "Search query required",
-        ),
-        (
-            Method::POST,
-            "/insights/topics",
-            json!({"name": ""}),
-            "VALIDATION_ERROR",
-            "name: failed validation",
-        ),
         (
             Method::POST,
             "/sources",
@@ -428,10 +268,8 @@ async fn insight_and_source_rejections_match_the_go_contract() -> TestResult {
 }
 
 #[test]
-fn generated_openapi_contains_every_data_domain_operation() -> TestResult {
+fn generated_openapi_contains_every_source_operation() -> TestResult {
     let (_, document) = OpenApiRouter::<TestState>::new()
-        .merge(datasource::router::<TestState>())
-        .merge(insight::router::<TestState>())
         .merge(source::router::<TestState>())
         .split_for_parts();
     let document = serde_json::to_value(document)?;
@@ -447,34 +285,6 @@ fn generated_openapi_contains_every_data_domain_operation() -> TestResult {
         .filter_map(|operation| operation["operationId"].as_str())
         .collect::<Vec<_>>();
     for operation_id in [
-        "listDataSources",
-        "createDataSource",
-        "recommendDataSources",
-        "discoverDataSources",
-        "getDataSource",
-        "updateDataSource",
-        "deleteDataSource",
-        "triggerDataSourceCrawl",
-        "getDataSourceContent",
-        "listTrackers",
-        "createTracker",
-        "updateTracker",
-        "deleteTracker",
-        "checkTracker",
-        "listInsights",
-        "searchInsights",
-        "getUnreadInsightCount",
-        "listInsightTopics",
-        "createInsightTopic",
-        "getInsightTopic",
-        "updateInsightTopic",
-        "deleteInsightTopic",
-        "searchInsightContent",
-        "getRecentInsightContent",
-        "getInsight",
-        "deleteInsight",
-        "markInsightRead",
-        "toggleInsightPinned",
         "listAllSources",
         "createSource",
         "scrapeAndCreateSource",
@@ -492,22 +302,10 @@ fn generated_openapi_contains_every_data_domain_operation() -> TestResult {
             "missing OpenAPI operation {operation_id}"
         );
     }
-    assert_eq!(operation_ids.len(), 39);
+    assert_eq!(operation_ids.len(), 11);
     assert_eq!(
-        document["components"]["schemas"]["DataSourceCreateRequest"]["properties"]["name"]["minLength"],
-        1
-    );
-    assert_eq!(
-        document["components"]["schemas"]["DataSourceRecommendationRequest"]["properties"]["query"]
-            ["maxLength"],
-        500
-    );
-    assert_eq!(
-        document["components"]["schemas"]["InsightTopicCreateRequest"]["properties"]["color"]["maxLength"],
-        20
-    );
-    assert_eq!(
-        document["components"]["schemas"]["CreateSourceRequest"]["properties"]["content"]["minLength"],
+        document["components"]["schemas"]["CreateSourceRequest"]["properties"]["content"]
+            ["minLength"],
         1
     );
     Ok(())
