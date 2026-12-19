@@ -57,8 +57,53 @@ impl VariantKind {
     }
 }
 
-/// Renditions live under this hidden prefix so the uploads browser skips them.
+/// Renditions live under this prefix. They are columns on the original row, not
+/// separate library entries, so listings skip them.
 pub const VARIANTS_PREFIX: &str = ".variants/";
+
+/// True for a rendition object. Those bytes stay in the bucket and are not rows.
+pub fn is_rendition_key(key: &str) -> bool {
+    let key = key.trim_start_matches('/');
+    key == ".variants" || key.starts_with(VARIANTS_PREFIX)
+}
+
+/// Directory that contains `key`. Folder markers (`images/album/`) belong to
+/// their parent (`images`), same as a file in that folder.
+pub fn parent_directory(key: &str) -> String {
+    let trimmed = key.trim_end_matches('/');
+    match trimmed.rsplit_once('/') {
+        Some((directory, file)) if !directory.is_empty() && !file.is_empty() => {
+            directory.to_owned()
+        }
+        _ => String::new(),
+    }
+}
+
+/// File or folder name at the end of `key`.
+pub fn object_filename(key: &str) -> String {
+    let trimmed = key.trim_end_matches('/');
+    trimmed
+        .rsplit('/')
+        .next()
+        .filter(|name| !name.is_empty())
+        .unwrap_or(trimmed)
+        .to_owned()
+}
+
+/// Whether a stored row is part of the folder the uploads browser is showing.
+///
+/// `directory` is the folder without slashes (`images`, or empty at the root).
+/// The SQL in `DieselUploadRepository::list_tree` matches these same rules.
+pub fn in_directory_tree(directory: &str, directory_path: &str, key: &str) -> bool {
+    if is_rendition_key(key) {
+        return false;
+    }
+    let directory = directory.trim().trim_matches('/');
+    if directory.is_empty() {
+        return true;
+    }
+    directory_path == directory || directory_path.starts_with(&format!("{directory}/"))
+}
 
 /// One generated rendition, as recorded in Postgres.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -120,6 +165,17 @@ impl UploadFile {
     }
 }
 
+/// One library row plus the timestamp the uploads browser sorts by.
+///
+/// `created_at` is when the row was inserted. The inventory backfill copies
+/// the object's R2 last-modified time into it so existing pictures keep their
+/// order. Later uploads use the insert time.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UploadListing {
+    pub file: UploadFile,
+    pub created_at: DateTime<Utc>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileData {
     pub key: String,
@@ -176,4 +232,38 @@ pub struct FileIndex {
     pub meta_data: Option<Value>,
     pub created_at: Option<DateTime<Utc>>,
     pub updated_at: Option<DateTime<Utc>>,
+}
+
+#[cfg(test)]
+mod path_tests {
+    use super::{in_directory_tree, object_filename, parent_directory};
+
+    #[test]
+    fn directory_and_filename_follow_the_object_key() {
+        assert_eq!(parent_directory("images/old.jpg"), "images");
+        assert_eq!(object_filename("images/old.jpg"), "old.jpg");
+        assert_eq!(parent_directory("photo.jpg"), "");
+        assert_eq!(object_filename("photo.jpg"), "photo.jpg");
+        assert_eq!(parent_directory("images/empty/"), "images");
+        assert_eq!(object_filename("images/empty/"), "empty");
+        assert_eq!(parent_directory("images/"), "");
+        assert_eq!(object_filename("images/"), "images");
+    }
+
+    #[test]
+    fn tree_membership_is_the_folder_and_its_descendants() {
+        assert!(in_directory_tree("", "images", "images/a.jpg"));
+        assert!(in_directory_tree("images", "images", "images/a.jpg"));
+        assert!(in_directory_tree(
+            "images",
+            "images/zebra",
+            "images/zebra/a.jpg"
+        ));
+        assert!(!in_directory_tree("images", "image", "image/a.jpg"));
+        assert!(!in_directory_tree(
+            "images",
+            ".variants/web",
+            ".variants/web/images/a.jpg"
+        ));
+    }
 }

@@ -10,8 +10,9 @@ use uuid::Uuid;
 
 use crate::{
     core::storage::{
-        ImageAsset, StoredVariant, UploadFile, UploadRepository, VariantKind, public_url,
-        unlinked_image_like_patterns, urls_match_upload,
+        ImageAsset, StoredVariant, UploadFile, UploadListing, UploadRepository, VARIANTS_PREFIX,
+        VariantKind, object_filename, parent_directory, public_url, unlinked_image_like_patterns,
+        urls_match_upload,
     },
     database::{
         models::upload::{NewUploadFileRow, UploadFileRow},
@@ -151,6 +152,58 @@ impl UploadRepository for DieselUploadRepository {
             .map(|rows| rows.into_iter().map(Into::into).collect())
     }
 
+    async fn list_tree(&self, directory: &str) -> Result<Vec<UploadListing>, AppError> {
+        let directory = directory.trim().trim_matches('/');
+        let mut connection = self.connection().await?;
+        let mut query = upload_files::table
+            .filter(upload_files::s3_key.not_like(format!("{VARIANTS_PREFIX}%")))
+            .into_boxed();
+        if !directory.is_empty() {
+            query = query.filter(
+                upload_files::directory_path
+                    .eq(directory)
+                    .or(upload_files::directory_path.like(like_child_pattern(directory))),
+            );
+        }
+        query
+            .order(upload_files::created_at.desc())
+            .select(UploadFileRow::as_select())
+            .load::<UploadFileRow>(&mut connection)
+            .await
+            .map_err(AppError::database)
+            .map(|rows| rows.into_iter().map(listing_from).collect())
+    }
+
+    async fn insert_if_absent(
+        &self,
+        file: UploadFile,
+        created_at: chrono::DateTime<chrono::Utc>,
+    ) -> Result<bool, AppError> {
+        let mut connection = self.connection().await?;
+        let inserted = diesel::insert_into(upload_files::table)
+            .values((
+                upload_files::id.eq(file.id),
+                upload_files::s3_key.eq(&file.s3_key),
+                upload_files::public_url.eq(&file.public_url),
+                upload_files::filename.eq(&file.filename),
+                upload_files::directory_path.eq(&file.directory_path),
+                upload_files::content_type.eq(&file.content_type),
+                upload_files::byte_size.eq(file.byte_size),
+                upload_files::width.eq(file.width),
+                upload_files::height.eq(file.height),
+                upload_files::blurhash.eq(&file.blurhash),
+                upload_files::created_by.eq(file.created_by),
+                upload_files::created_at.eq(created_at),
+                upload_files::updated_at.eq(created_at),
+            ))
+            .on_conflict(upload_files::s3_key)
+            .do_nothing()
+            .execute(&mut connection)
+            .await
+            .map_err(AppError::database)?;
+        Ok(inserted == 1)
+    }
+
     async fn find_by_public_url(&self, url: &str) -> Result<Option<UploadFile>, AppError> {
         let mut connection = self.connection().await?;
         upload_files::table
@@ -269,29 +322,26 @@ impl UploadRepository for DieselUploadRepository {
         url_prefix: &str,
     ) -> Result<(), AppError> {
         let mut connection = self.connection().await?;
+        let marker = if old_prefix.ends_with('/') {
+            old_prefix.to_owned()
+        } else {
+            format!("{old_prefix}/")
+        };
         let rows = upload_files::table
-            .filter(upload_files::s3_key.like(format!("{old_prefix}%")))
+            .filter(
+                upload_files::s3_key
+                    .like(format!("{old_prefix}%"))
+                    .or(upload_files::s3_key.eq(marker)),
+            )
             .select(UploadFileRow::as_select())
             .load::<UploadFileRow>(&mut connection)
             .await
             .map_err(AppError::database)?;
         for row in rows {
-            if row.s3_key.ends_with('/') {
-                continue;
-            }
             let new_key = row.s3_key.replacen(old_prefix, new_prefix, 1);
             let new_url = public_url(url_prefix, &new_key);
-            let directory = match new_key.rsplit_once('/') {
-                Some((directory, file)) if !directory.is_empty() && !file.is_empty() => {
-                    directory.to_owned()
-                }
-                _ => String::new(),
-            };
-            let filename = new_key
-                .rsplit('/')
-                .next()
-                .unwrap_or(new_key.as_str())
-                .to_owned();
+            let directory = parent_directory(&new_key);
+            let filename = object_filename(&new_key);
             let new_web_key = row
                 .web_key
                 .as_ref()
@@ -460,6 +510,28 @@ async fn matching_image_ids(
         .collect())
 }
 
+fn listing_from(row: UploadFileRow) -> UploadListing {
+    let created_at = row.created_at;
+    UploadListing {
+        created_at,
+        file: row.into(),
+    }
+}
+
+/// `directory/%` with `%`, `_`, and `\` escaped. Postgres LIKE uses `\` as its
+/// default escape character, including for bound parameters.
+fn like_child_pattern(directory: &str) -> String {
+    let mut escaped = String::new();
+    for ch in directory.chars() {
+        if matches!(ch, '%' | '_' | '\\') {
+            escaped.push('\\');
+        }
+        escaped.push(ch);
+    }
+    escaped.push_str("/%");
+    escaped
+}
+
 impl From<UploadFileRow> for UploadFile {
     fn from(row: UploadFileRow) -> Self {
         Self {
@@ -619,4 +691,15 @@ async fn rewrite_stored_url(
         .await
         .map_err(AppError::database)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::like_child_pattern;
+
+    #[test]
+    fn like_pattern_escapes_wildcards() {
+        assert_eq!(like_child_pattern("images"), "images/%");
+        assert_eq!(like_child_pattern("a_b%c\\d"), "a\\_b\\%c\\\\d/%");
+    }
 }

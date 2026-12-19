@@ -1,9 +1,10 @@
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use crate::error::AppError;
 
-use super::{ImageAsset, UploadFile};
+use super::{ImageAsset, UploadFile, UploadListing};
 
 #[async_trait]
 pub trait UploadRepository: Send + Sync {
@@ -11,6 +12,21 @@ pub trait UploadRepository: Send + Sync {
     async fn find_by_id(&self, id: Uuid) -> Result<Option<UploadFile>, AppError>;
     async fn find_by_ids(&self, ids: &[Uuid]) -> Result<Vec<UploadFile>, AppError>;
     async fn find_by_keys(&self, keys: &[String]) -> Result<Vec<UploadFile>, AppError>;
+    /// Rows in `directory` and its descendants, excluding rendition objects.
+    ///
+    /// An empty directory is the bucket root. Callers still apply
+    /// `in_directory_tree` so a folder view never includes another folder's files.
+    async fn list_tree(&self, directory: &str) -> Result<Vec<UploadListing>, AppError>;
+    /// Insert `file` when `s3_key` is not already stored.
+    ///
+    /// Returns `true` when a row was inserted. An existing row is left as it
+    /// is, including its blurhash, renditions, byte size, and `created_at`.
+    /// `created_at` is the sort time for a row this call inserts.
+    async fn insert_if_absent(
+        &self,
+        file: UploadFile,
+        created_at: DateTime<Utc>,
+    ) -> Result<bool, AppError>;
     async fn find_by_public_url(&self, url: &str) -> Result<Option<UploadFile>, AppError>;
     async fn find_by_public_urls(&self, urls: &[String]) -> Result<Vec<UploadFile>, AppError>;
     async fn delete_by_key(&self, key: &str) -> Result<(), AppError>;
