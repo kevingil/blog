@@ -15,6 +15,7 @@ import { NoteEditor } from './editor/NoteEditor';
 import { SourcesManager } from './SourcesManager';
 import { ImagePickerFromUploads } from './editor/ImagePickerFromUploads';
 import { BlurhashImage } from '@/components/media/BlurhashImage';
+import { previewSrc, webSrc } from '@/lib/media';
 import { GenerateBlurhash } from '@/components/media/GenerateBlurhash';
 import { 
   DEFAULT_IMAGE_PROMPT, 
@@ -292,7 +293,7 @@ export default function ArticleEditor({ isNew = false }: { isNew?: boolean }) {
   const getFormValuesRef = useRef<(() => ArticleFormData) | null>(null);
   
   // Image versioning state
-  const [imageVersions, setImageVersions] = useState<Array<{ url: string; prompt?: string; timestamp: number; uploadId?: string; blurhash?: string | null }>>([]);
+  const [imageVersions, setImageVersions] = useState<Array<{ url: string; web_url?: string | null; preview_url?: string | null; prompt?: string; timestamp: number; uploadId?: string; blurhash?: string | null }>>([]);
   const [currentVersionIndex, setCurrentVersionIndex] = useState(-1);
   const [previewImageUrl, setPreviewImageUrl] = useState<string>('');
   const currentHeader = currentVersionIndex >= 0 ? imageVersions[currentVersionIndex] : undefined;
@@ -306,6 +307,8 @@ export default function ArticleEditor({ isNew = false }: { isNew?: boolean }) {
       alt: file.name.replace(/\.[^.]+$/, '') || 'Image',
       uploadId: uploaded.id ?? undefined,
       blurhash: uploaded.blurhash,
+      web_url: uploaded.web_url,
+      preview_url: uploaded.preview_url,
     };
   };
 
@@ -315,6 +318,8 @@ export default function ArticleEditor({ isNew = false }: { isNew?: boolean }) {
       addImageVersion(uploaded.url, undefined, {
         uploadId: uploaded.uploadId,
         blurhash: uploaded.blurhash,
+        web_url: uploaded.web_url,
+        preview_url: uploaded.preview_url,
       });
     } catch (error) {
       const description = error instanceof Error ? error.message : 'Could not upload that image.';
@@ -333,8 +338,8 @@ export default function ArticleEditor({ isNew = false }: { isNew?: boolean }) {
     }
   };
 
-  const addImageVersion = (url: string, prompt?: string, asset?: { uploadId?: string; blurhash?: string | null }) => {
-    const newVersion = { url, prompt, timestamp: Date.now(), uploadId: asset?.uploadId, blurhash: asset?.blurhash };
+  const addImageVersion = (url: string, prompt?: string, asset?: { uploadId?: string; blurhash?: string | null; web_url?: string | null; preview_url?: string | null }) => {
+    const newVersion = { url, prompt, timestamp: Date.now(), uploadId: asset?.uploadId, blurhash: asset?.blurhash, web_url: asset?.web_url, preview_url: asset?.preview_url };
     setImageVersions(prev => [...prev, newVersion]);
     setCurrentVersionIndex(prev => prev + 1);
     setPreviewImageUrl(url);
@@ -791,6 +796,8 @@ export default function ArticleEditor({ isNew = false }: { isNew?: boolean }) {
           timestamp: Date.now(),
           uploadId: article.article.draft_image?.id ?? article.article.draft_upload_file_id ?? undefined,
           blurhash: article.article.draft_image?.blurhash,
+          web_url: article.article.draft_image?.web_url,
+          preview_url: article.article.draft_image?.preview_url,
         }]);
         setCurrentVersionIndex(0);
         setPreviewImageUrl(article.article.draft_image_url);
@@ -1079,7 +1086,7 @@ export default function ArticleEditor({ isNew = false }: { isNew?: boolean }) {
                         <div className="aspect-video rounded-lg border-2 border-dashed border-border overflow-hidden bg-muted/40">
                           {previewImageUrl ? (
                             <BlurhashImage
-                              src={previewImageUrl}
+                              src={webSrc(currentHeader, previewImageUrl)}
                               alt="Image preview"
                               blurhash={currentHeader?.blurhash}
                               className="h-full w-full"
@@ -1134,10 +1141,12 @@ export default function ArticleEditor({ isNew = false }: { isNew?: boolean }) {
                                   )}
                                   onClick={() => selectImageVersion(index)}
                                 >
-                                  <img 
-                                    src={version.url} 
+                                  <BlurhashImage
+                                    src={previewSrc(version, version.url)}
                                     alt={`Version ${index + 1}`}
-                                    className="w-full h-full object-cover"
+                                    blurhash={version.blurhash}
+                                    className="h-full w-full"
+                                    imgClassName="h-full w-full object-cover"
                                   />
                                 </div>
                               ))}
@@ -1242,7 +1251,7 @@ export default function ArticleEditor({ isNew = false }: { isNew?: boolean }) {
                           <TabsContent value="uploads" className="mt-3">
                             <ImagePickerFromUploads
                               onSelect={(file) => {
-                                addImageVersion(file.url, undefined, { uploadId: file.id, blurhash: file.blurhash });
+                                addImageVersion(file.url, undefined, { uploadId: file.id, blurhash: file.blurhash, web_url: file.web_url, preview_url: file.preview_url });
                                 setImageModalOpen(false);
                               }}
                             />
@@ -1335,7 +1344,7 @@ export default function ArticleEditor({ isNew = false }: { isNew?: boolean }) {
               onTitleChange={(value) => setValue('title', value, { shouldDirty: true, shouldValidate: true })}
               titleError={errors.title?.message}
               authorName={user?.name}
-              imageUrl={previewImageUrl}
+              imageUrl={webSrc(currentHeader, previewImageUrl)}
               imageBlurhash={currentHeader?.blurhash ?? article?.article.draft_image?.blurhash}
               onEditImage={() => setImageModalOpen(true)}
               onDropCover={dropCoverImage}

@@ -1,5 +1,7 @@
 import { ColumnDef } from "@tanstack/react-table";
-import { ArticleListItem, isPublished, hasDraftChanges, externalArticleUrl } from "@/services/types";
+import { ArticleListItem, getDisplayImage, isPublished, hasDraftChanges, externalArticleUrl } from "@/services/types";
+import { BlurhashImage } from "@/components/media/BlurhashImage";
+import { previewSrc } from "@/lib/media";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -40,13 +42,15 @@ export const createColumns = (
     cell: ({ row }) => {
       const article = row.original.article;
       const externalUrl = externalArticleUrl(article);
+      const image = getDisplayImage(article, false);
       return (
         <div className="flex min-w-0 items-center gap-2">
-          {article.draft_image_url ? (
-            <img
-              src={article.draft_image_url}
-              className="size-8 shrink-0 rounded object-cover"
-              alt=""
+          {image?.url ? (
+            <BlurhashImage
+              src={previewSrc(image)}
+              blurhash={image.blurhash}
+              className="size-8 shrink-0 rounded"
+              imgClassName="size-8 rounded object-cover"
             />
           ) : (
             <span className="size-8 shrink-0 rounded bg-muted" />

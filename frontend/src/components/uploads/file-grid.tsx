@@ -24,6 +24,7 @@ import { Folder, File, Trash2, Copy, MoreVertical, FolderOpen, Image } from "luc
 import { FileData, FolderData } from "@/services/storage";
 import { GenerateBlurhash } from "@/components/media/GenerateBlurhash";
 import { VITE_PUBLIC_S3_URL_PREFIX } from "@/services/constants";
+import { BlurhashImage } from "@/components/media/BlurhashImage";
 import { previewSrc, webSrc } from "@/lib/media";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useToast } from "@/hooks/use-toast";
@@ -249,12 +250,12 @@ function FileCard({
                 {/* Upper: Preview (~70-75%) */}
                 <div className="relative aspect-[4/3] flex items-center justify-center overflow-hidden bg-muted/30">
                   {file.is_image ? (
-                    <img
+                    <BlurhashImage
                       src={previewSrc(file, `${VITE_PUBLIC_S3_URL_PREFIX}/${file.key}`)}
                       alt={fileName}
-                      className="h-full w-full object-cover"
-                      loading="lazy"
-                      decoding="async"
+                      blurhash={file.blurhash}
+                      className="h-full w-full"
+                      imgClassName="h-full w-full object-cover"
                     />
                   ) : (
                     <File className="h-12 w-12 text-muted-foreground" />
