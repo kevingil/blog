@@ -43,6 +43,7 @@ pub fn search(document: &OpenApi, query: &str, limit: usize) -> Vec<Value> {
     if needle.is_empty() || limit == 0 {
         return Vec::new();
     }
+    let terms = unique_terms(&needle);
     let components = json!({
         "components": serde_json::to_value(&document.components).unwrap_or(Value::Null)
     });
@@ -57,7 +58,7 @@ pub fn search(document: &OpenApi, query: &str, limit: usize) -> Vec<Value> {
             if !include_operation(path, tags) {
                 continue;
             }
-            let rank = score(&needle, path, method, operation);
+            let rank = score(&needle, &terms, path, method, operation);
             if rank == 0 {
                 continue;
             }
@@ -183,7 +184,39 @@ fn operations(item: &PathItem) -> [(&'static str, Option<&Operation>); 8] {
     ]
 }
 
-fn score(query: &str, path: &str, method: &str, operation: &Operation) -> u32 {
+fn unique_terms(needle: &str) -> Vec<&str> {
+    let mut terms = Vec::new();
+    for term in needle.split_whitespace() {
+        if !terms.contains(&term) {
+            terms.push(term);
+        }
+    }
+    terms
+}
+
+fn score(needle: &str, terms: &[&str], path: &str, method: &str, operation: &Operation) -> u32 {
+    if terms.len() <= 1 {
+        return score_term(needle, path, method, operation);
+    }
+    let mut total = 0;
+    let mut matched = 0;
+    for term in terms {
+        let term_score = score_term(term, path, method, operation);
+        if term_score > 0 {
+            total += term_score;
+            matched += 1;
+        }
+    }
+    if matched == 0 {
+        return 0;
+    }
+    if matched == terms.len() {
+        total += 100;
+    }
+    total + score_term(needle, path, method, operation)
+}
+
+fn score_term(query: &str, path: &str, method: &str, operation: &Operation) -> u32 {
     let mut rank = 0;
     if path.to_ascii_lowercase().contains(query) {
         rank += 50;
@@ -373,6 +406,29 @@ mod tests {
             }
         }
         assert!(found, "POST /blog/drafts missing from {matches:?}");
+    }
+
+    #[test]
+    fn multi_word_search_ranks_all_term_matches_first_and_keeps_partial_matches() {
+        let create_draft = search(&openapi::document(), "create draft", 5);
+        assert_eq!(
+            create_draft
+                .first()
+                .and_then(|op| op["operationId"].as_str()),
+            Some("createDraft"),
+            "expected createDraft first for multi-word query: {create_draft:?}"
+        );
+
+        let articles_list = search(&openapi::document(), "articles list", 10);
+        assert!(
+            articles_list
+                .iter()
+                .any(|op| { op["method"] == "GET" && op["path"] == "/blog/articles" }),
+            "expected GET /blog/articles in multi-word results: {articles_list:?}"
+        );
+
+        let excluded = paths_for("auth login");
+        assert_content_paths_only(&excluded);
     }
 
     #[test]
