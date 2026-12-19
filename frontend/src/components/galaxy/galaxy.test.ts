@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { DENSITY_WAVE, GALAXY, layoutForWidth, NEBULA, POPULATION, STAR_HALO } from './config';
 import { FLOATS_PER_VERTEX, projectParticle, SPRITE, writeFrame, type FrameState } from './frame';
+import { earthBody, journeyAt, scrollProgress, sunBody } from './journey';
+import { generateMilkyWay, mergeScene, MILKY_WAY } from './milkyway';
 import { temperatureToRgb } from './palette';
 import { generateParticles, type Particle } from './particles';
 import { seededRandom } from './random';
@@ -16,6 +18,7 @@ function frameState(overrides: Partial<FrameState> = {}): FrameState {
     width: 1280,
     height: 800,
     theme: 'dark',
+    scroll: 0,
     ...overrides,
   };
 }
@@ -243,5 +246,76 @@ describe('writeFrame', () => {
       expect(out[base + 2]).toBeGreaterThanOrEqual(halo - 1e-4);
     }
     expect(stars).toBeGreaterThan(0);
+  });
+});
+
+describe('scroll journey', () => {
+  test('holds the opening view at rest and finishes on Earth', () => {
+    expect(scrollProgress(0, 2000, 800)).toBe(0);
+    expect(scrollProgress(1200, 2000, 800)).toBe(1);
+    expect(scrollProgress(10, 800, 800)).toBe(0);
+
+    const start = journeyAt(0);
+    expect(start.zoomOut).toBe(0);
+    expect(start.milkyWay).toBe(0);
+    expect(start.earth).toBe(0);
+
+    const far = journeyAt(0.32);
+    expect(far.zoomOut).toBeGreaterThan(0.95);
+    expect(far.earth).toBe(0);
+
+    const inside = journeyAt(0.58);
+    expect(inside.milkyWay).toBeGreaterThan(0.95);
+    expect(inside.earth).toBe(0);
+
+    const end = journeyAt(1);
+    expect(end.earth).toBe(1);
+    expect(end.milkyWay).toBe(1);
+  });
+
+  test('keeps Andromeda at the opening layout until the camera pulls back', () => {
+    const nucleus = generateParticles(seededRandom(1)).find((p) => p.kind === 'nucleus')!;
+    const rest = frameState({ time: 1e6, pitch: 0.03, yaw: -0.02, scroll: 0 });
+    const point = projectParticle(nucleus, rest);
+    expect(point.x).toBeCloseTo(rest.width / 2 + rest.layout.offsetX, 9);
+    expect(point.y).toBeCloseTo(rest.layout.offsetY, 9);
+    expect(point.scale).toBeCloseTo(rest.layout.zoom, 9);
+
+    const distant = projectParticle(nucleus, frameState({ scroll: 0.32 }));
+    expect(distant.scale).toBeLessThan(rest.layout.zoom * 0.1);
+  });
+
+  test('places half of Earth on the footer and the Sun far above it', () => {
+    const earth = earthBody(journeyAt(1), 1280, 800);
+    expect(earth.y).toBeCloseTo(800, 5);
+    expect(earth.radius).toBeCloseTo(400, 5);
+    const sun = sunBody(journeyAt(1), 1280, 800);
+    expect(sun.y).toBeLessThan(800 * 0.3);
+    expect(sun.radius).toBeLessThan(earth.radius * 0.1);
+    expect(earthBody(journeyAt(0), 1280, 800).visible).toBe(0);
+  });
+});
+
+describe('Milky Way', () => {
+  test('builds a dense disk and keeps draw order after merging with Andromeda', () => {
+    const milkyWay = generateMilkyWay(seededRandom(9));
+    expect(milkyWay.length).toBeGreaterThan(MILKY_WAY.stars);
+    expect(milkyWay.every((p) => p.system === 'milkyway')).toBe(true);
+
+    const merged = mergeScene(generateParticles(seededRandom(9)), milkyWay);
+    const isGas = (kind: string) => ['haze', 'diskLight', 'cloud', 'hii', 'satellite'].includes(kind);
+    const firstNonGas = merged.findIndex((p) => !isGas(p.kind));
+    const firstLane = merged.findIndex((p) => p.kind === 'dustLane');
+    expect(merged.slice(0, firstNonGas).every((p) => isGas(p.kind))).toBe(true);
+    expect(merged.slice(firstLane).every((p) => p.kind === 'dustLane')).toBe(true);
+  });
+
+  test('does not draw the Milky Way in the opening view', () => {
+    const scene = mergeScene(generateParticles(seededRandom(2)), generateMilkyWay(seededRandom(2)));
+    const out = new Float32Array(scene.length * FLOATS_PER_VERTEX);
+    const rest = writeFrame(scene, frameState({ scroll: 0 }), out);
+    const andromeda = generateParticles(seededRandom(2));
+    const only = writeFrame(andromeda, frameState({ scroll: 0 }), new Float32Array(andromeda.length * FLOATS_PER_VERTEX));
+    expect(rest.total).toBe(only.total);
   });
 });
