@@ -1138,7 +1138,7 @@ export class Storage {
     }
 
     /**
-     * Download an image from a public URL and store it like an upload, with web and preview renditions and a blurhash. Use the returned url in article markdown or as image_url.
+     * Download an image from a public URL and store it like an upload, with web and preview renditions and a blurhash. If you can view the image, prefill alt_text, description (1–2 sentences), and tags (3–6 lowercase tags) so the server embeds them without re-running vision. If you cannot view the image, set classify: true to trigger the server's vision classifier asynchronously. Use the returned url in article markdown or as image_url.
      */
     public static importStorageFile<ThrowOnError extends boolean = false>(options: Options<ImportStorageFileData, ThrowOnError>) {
         return (options.client ?? client).post<ImportStorageFileResponses, ImportStorageFileErrors, ThrowOnError>({
@@ -1237,7 +1237,7 @@ export class Storage {
     }
 
     /**
-     * Get a link, valid for 15 minutes, that stores one local file at key. Send it from a shell with `curl -F file=@photo.jpg <upload_url>`; no Authorization header is needed. The upload gets web and preview renditions and a blurhash, and the curl response is the same as /storage/upload.
+     * Get a link, valid for 15 minutes, that stores one local file at key. If you can view the image, prefill alt_text, description (1–2 sentences), and tags (3–6 lowercase tags) in this request so the server embeds them without re-running vision; if you cannot view the image, set classify: true so the server's vision classifier runs asynchronously on upload. Send the file from a shell with `curl -F file=@photo.jpg <upload_url>`; no Authorization header is needed.
      */
     public static createUploadLink<ThrowOnError extends boolean = false>(options: Options<CreateUploadLinkData, ThrowOnError>) {
         return (options.client ?? client).post<CreateUploadLinkResponses, CreateUploadLinkErrors, ThrowOnError>({
@@ -1252,7 +1252,7 @@ export class Storage {
     }
 
     /**
-     * Send one file with a multipart form field named file. Call it from a shell with curl, not from execute: execute only sends JSON.
+     * Send one file with a multipart form field named file (and optional alt_text, description, tags, classify fields if not already included in createUploadLink). Call it from a shell with curl, not from execute: execute only sends JSON.
      */
     public static uploadWithLink<ThrowOnError extends boolean = false>(options: Options<UploadWithLinkData, ThrowOnError>) {
         return (options.client ?? client).post<UploadWithLinkResponses, UploadWithLinkErrors, ThrowOnError>({

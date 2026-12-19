@@ -77,6 +77,9 @@ impl UploadRepository for DieselUploadRepository {
                 preview_width: file.preview.as_ref().map(|v| v.width),
                 preview_height: file.preview.as_ref().map(|v| v.height),
                 variants_generated_at: generated_at,
+                alt_text: file.alt_text.clone(),
+                description: file.description.clone(),
+                tags: file.tags.clone(),
             })
             .on_conflict(upload_files::s3_key)
             .do_update()
@@ -104,6 +107,9 @@ impl UploadRepository for DieselUploadRepository {
                     upload_files::preview_width.eq(file.preview.as_ref().map(|v| v.width)),
                     upload_files::preview_height.eq(file.preview.as_ref().map(|v| v.height)),
                     upload_files::variants_generated_at.eq(generated_at),
+                    upload_files::alt_text.eq(&file.alt_text),
+                    upload_files::description.eq(&file.description),
+                    upload_files::tags.eq(&file.tags),
                 ),
             ))
             .returning(UploadFileRow::as_returning())

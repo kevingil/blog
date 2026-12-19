@@ -7574,7 +7574,7 @@
         "tags": [
           "storage"
         ],
-        "description": "Download an image from a public URL and store it like an upload, with web and preview renditions and a blurhash. Use the returned url in article markdown or as image_url.",
+        "description": "Download an image from a public URL and store it like an upload, with web and preview renditions and a blurhash. If you can view the image, prefill alt_text, description (1–2 sentences), and tags (3–6 lowercase tags) so the server embeds them without re-running vision. If you cannot view the image, set classify: true to trigger the server's vision classifier asynchronously. Use the returned url in article markdown or as image_url.",
         "operationId": "importStorageFile",
         "requestBody": {
           "content": {
@@ -8033,7 +8033,7 @@
         "tags": [
           "storage"
         ],
-        "description": "Get a link, valid for 15 minutes, that stores one local file at key. Send it from a shell with `curl -F file=@photo.jpg <upload_url>`; no Authorization header is needed. The upload gets web and preview renditions and a blurhash, and the curl response is the same as /storage/upload.",
+        "description": "Get a link, valid for 15 minutes, that stores one local file at key. If you can view the image, prefill alt_text, description (1–2 sentences), and tags (3–6 lowercase tags) in this request so the server embeds them without re-running vision; if you cannot view the image, set classify: true so the server's vision classifier runs asynchronously on upload. Send the file from a shell with `curl -F file=@photo.jpg <upload_url>`; no Authorization header is needed.",
         "operationId": "createUploadLink",
         "requestBody": {
           "content": {
@@ -8089,7 +8089,7 @@
         "tags": [
           "storage"
         ],
-        "description": "Send one file with a multipart form field named file. Call it from a shell with curl, not from execute: execute only sends JSON.",
+        "description": "Send one file with a multipart form field named file (and optional alt_text, description, tags, classify fields if not already included in createUploadLink). Call it from a shell with curl, not from execute: execute only sends JSON.",
         "operationId": "uploadWithLink",
         "parameters": [
           {
@@ -9652,6 +9652,31 @@
           "key": {
             "type": "string",
             "description": "Storage key the uploaded file will be written to, such as `blog/my-article/figure-1.png`."
+          },
+          "alt_text": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Short alt text describing the image. Prefill this when you can view the image."
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "One- or two-sentence visual description for search. Prefill this when you can view the image."
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Three to six lowercase descriptive tags. Prefill these when you can view the image."
+          },
+          "classify": {
+            "type": "boolean",
+            "description": "Set to `true` when you cannot inspect the image (non-visual model) to run the server's\nvision classifier asynchronously once the file is uploaded."
           }
         }
       },
@@ -10726,6 +10751,31 @@
           "key": {
             "type": "string",
             "description": "Storage key to write, such as `blog/my-article/hero.jpg`. When it has no\nextension, one is added from the image type."
+          },
+          "alt_text": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Short alt text describing the image. Prefill this when you can view the image."
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "One- or two-sentence visual description for search. Prefill this when you can view the image."
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Three to six lowercase descriptive tags. Prefill these when you can view the image."
+          },
+          "classify": {
+            "type": "boolean",
+            "description": "Set to `true` when you cannot inspect the image (non-visual model) to run the server's\nvision classifier asynchronously to fill missing `alt_text`, `description`, and `tags`."
           }
         }
       },
@@ -15938,6 +15988,24 @@
                   "string",
                   "null"
                 ]
+              },
+              "alt_text": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
               }
             }
           }
@@ -17396,6 +17464,34 @@
           "file": {
             "type": "string",
             "format": "binary"
+          },
+          "alt_text": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional short alt text for the image."
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional 1–2 sentence visual description for search."
+          },
+          "tags": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional comma-separated or JSON array of 3–6 lowercase tags."
+          },
+          "classify": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Optional boolean (`\"true\"`/`\"false\"`). Defaults to `true` for direct dashboard uploads."
           }
         }
       },
@@ -17463,6 +17559,24 @@
               "string",
               "null"
             ]
+          },
+          "alt_text": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -17496,6 +17610,34 @@
           "file": {
             "type": "string",
             "format": "binary"
+          },
+          "alt_text": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional short alt text (overrides or fills the value from `createUploadLink`)."
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional 1–2 sentence visual description (overrides or fills the value from `createUploadLink`)."
+          },
+          "tags": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional comma-separated or JSON array of tags (overrides or fills `createUploadLink`)."
+          },
+          "classify": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Optional boolean (`\"true\"`/`\"false\"`) to run the server's vision classifier when you cannot inspect the image."
           }
         }
       },

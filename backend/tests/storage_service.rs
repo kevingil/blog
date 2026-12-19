@@ -1,14 +1,17 @@
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{
+    Arc, Mutex, MutexGuard,
+    atomic::{AtomicUsize, Ordering},
+};
 
 use async_trait::async_trait;
 use blog_backend::{
     core::storage::{
         AgentSearchStep, AgenticSearchOutput, AgenticSearchPlanner, AgenticSearchSelection,
-        AiMetadataUpdate, FileSearchQuery, ImageAnalysis, ImageEmbeddingProvider,
+        AiMetadataUpdate, EnrichmentQueue, FileSearchQuery, ImageAnalysis, ImageEmbeddingProvider,
         ImageVisionAnalyzer, ObjectEntry, ObjectListing, ObjectStore, SearchMode,
         SemanticCandidate, StorageAgentToolbox, StorageService, UploadFile, UploadListing,
-        UploadRepository, VariantKind,
+        UploadMetadataInput, UploadRepository, VariantKind,
     },
     error::AppError,
 };
@@ -1035,4 +1038,169 @@ async fn upload_auto_indexes_and_supports_semantic_agentic_search_and_batch_dele
     assert_eq!(deleted.deleted, vec!["photos/alpine-peak.png"]);
     assert_eq!(deleted.failed.len(), 1);
     assert_eq!(deleted.failed[0].key, "photos/coast-sunset.png");
+}
+
+struct CountingVision {
+    calls: Arc<AtomicUsize>,
+}
+
+#[async_trait]
+impl ImageVisionAnalyzer for CountingVision {
+    async fn analyze_image(
+        &self,
+        bytes: &[u8],
+        content_type: &str,
+        filename: &str,
+        directory: &str,
+    ) -> Result<ImageAnalysis, AppError> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        StubVision
+            .analyze_image(bytes, content_type, filename, directory)
+            .await
+    }
+}
+
+#[tokio::test]
+async fn mcp_upload_prefill_skips_vision_and_classify_flag_triggers_classifier() {
+    let store = Arc::new(MemoryObjectStore::default());
+    let uploads = Arc::new(MemoryUploads::default());
+    let vision_calls = Arc::new(AtomicUsize::new(0));
+    let (queue, mut rx) = EnrichmentQueue::channel();
+    let service = StorageService::new(
+        store.clone(),
+        "https://kevingil.com/media",
+        CancellationToken::new(),
+    )
+    .with_uploads(uploads.clone())
+    .with_enrichment_queue(queue)
+    .with_vision_analyzer(Arc::new(CountingVision {
+        calls: vision_calls.clone(),
+    }))
+    .with_embedding_provider(Arc::new(StubEmbeddings));
+
+    // 1. Visual agent prefills alt_text, description, and tags -> stores immediately,
+    //    queues embed-only work, and never invokes the vision classifier.
+    let prefilled = service
+        .put_recorded_with_metadata(
+            "photos/agent-prefilled.png",
+            "image/png",
+            solid_red_png(),
+            None,
+            UploadMetadataInput {
+                alt_text: Some("Warm coastal cliff sunset".to_owned()),
+                description: Some("Golden sunset waves crashing below coastal cliffs.".to_owned()),
+                tags: vec!["Sunset".to_owned(), "Ocean".to_owned(), "Warm".to_owned()],
+                classify: false,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        prefilled.alt_text.as_deref(),
+        Some("Warm coastal cliff sunset")
+    );
+    assert_eq!(prefilled.tags, vec!["sunset", "ocean", "warm"]);
+
+    let job = rx.try_recv().expect("embed-only job queued");
+    assert_eq!(job.upload_id, prefilled.id.unwrap());
+    assert!(!job.run_vision);
+    let embedded = service
+        .enrich_upload_by_id_with_mode(job.upload_id, job.run_vision)
+        .await
+        .unwrap();
+    assert_eq!(vision_calls.load(Ordering::SeqCst), 0);
+    assert!(embedded.indexed_at.is_some());
+    assert_eq!(
+        embedded.alt_text.as_deref(),
+        Some("Warm coastal cliff sunset")
+    );
+
+    // 2. Non-visual agent passes classify=true -> triggers our vision classifier.
+    let classified = service
+        .put_recorded_with_metadata(
+            "photos/non-visual-mountain.png",
+            "image/png",
+            solid_red_png(),
+            None,
+            UploadMetadataInput {
+                classify: true,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(classified.alt_text, None);
+    let job = rx.try_recv().expect("vision+embed job queued");
+    assert_eq!(job.upload_id, classified.id.unwrap());
+    assert!(job.run_vision);
+    let enriched = service
+        .enrich_upload_by_id_with_mode(job.upload_id, job.run_vision)
+        .await
+        .unwrap();
+    assert_eq!(vision_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(enriched.alt_text.as_deref(), Some("Snowy mountain ridge"));
+    assert_eq!(enriched.tags, vec!["mountain", "snow"]);
+
+    // 3. Partial prefill + classify=true -> keeps prefilled alt_text and fills missing slots.
+    let partial = service
+        .put_recorded_with_metadata(
+            "photos/partial-sunset.png",
+            "image/png",
+            solid_red_png(),
+            None,
+            UploadMetadataInput {
+                alt_text: Some("Agent custom alt text".to_owned()),
+                description: None,
+                tags: Vec::new(),
+                classify: true,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(partial.alt_text.as_deref(), Some("Agent custom alt text"));
+    let job = rx.try_recv().expect("partial vision job queued");
+    assert_eq!(job.upload_id, partial.id.unwrap());
+    assert!(job.run_vision);
+    let enriched_partial = service
+        .enrich_upload_by_id_with_mode(job.upload_id, job.run_vision)
+        .await
+        .unwrap();
+    assert_eq!(vision_calls.load(Ordering::SeqCst), 2);
+    assert_eq!(
+        enriched_partial.alt_text.as_deref(),
+        Some("Agent custom alt text")
+    );
+    assert!(enriched_partial.description.is_some());
+    assert!(!enriched_partial.tags.is_empty());
+
+    // 4. Omitting both metadata and classify=false -> does not run vision.
+    let _bare = service
+        .put_recorded_with_metadata(
+            "photos/bare.png",
+            "image/png",
+            solid_red_png(),
+            None,
+            UploadMetadataInput::default(),
+        )
+        .await
+        .unwrap();
+    assert!(rx.try_recv().is_err());
+    assert_eq!(vision_calls.load(Ordering::SeqCst), 2);
+
+    // Semantic search finds the prefilled image immediately via its background embedding.
+    let semantic = service
+        .search_files(FileSearchQuery {
+            query: "warm ocean evening".to_owned(),
+            mode: SearchMode::Semantic,
+            limit: 10,
+            ..FileSearchQuery::default()
+        })
+        .await
+        .unwrap();
+    assert!(
+        semantic
+            .hits
+            .iter()
+            .any(|hit| hit.file.key == "photos/agent-prefilled.png")
+    );
 }

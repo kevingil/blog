@@ -118,6 +118,18 @@ pub struct UploadFileRequest {
     pub key: String,
     #[schema(value_type = String, format = Binary)]
     pub file: String,
+    /// Optional short alt text for the image.
+    #[serde(default)]
+    pub alt_text: Option<String>,
+    /// Optional 1–2 sentence visual description for search.
+    #[serde(default)]
+    pub description: Option<String>,
+    /// Optional comma-separated or JSON array of 3–6 lowercase tags.
+    #[serde(default)]
+    pub tags: Option<String>,
+    /// Optional boolean (`"true"`/`"false"`). Defaults to `true` for direct dashboard uploads.
+    #[serde(default)]
+    pub classify: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -139,6 +151,12 @@ pub struct UploadFileResponse {
     pub web_url: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub preview_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub alt_text: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, ToSchema)]
@@ -190,6 +208,19 @@ pub struct ImportFileRequest {
     /// Storage key to write, such as `blog/my-article/hero.jpg`. When it has no
     /// extension, one is added from the image type.
     pub key: String,
+    /// Short alt text describing the image. Prefill this when you can view the image.
+    #[serde(default)]
+    pub alt_text: Option<String>,
+    /// One- or two-sentence visual description for search. Prefill this when you can view the image.
+    #[serde(default)]
+    pub description: Option<String>,
+    /// Three to six lowercase descriptive tags. Prefill these when you can view the image.
+    #[serde(default)]
+    pub tags: Vec<String>,
+    /// Set to `true` when you cannot inspect the image (non-visual model) to run the server's
+    /// vision classifier asynchronously to fill missing `alt_text`, `description`, and `tags`.
+    #[serde(default)]
+    pub classify: bool,
 }
 
 /// Ask for a link that accepts one multipart upload without a bearer token.
@@ -197,6 +228,19 @@ pub struct ImportFileRequest {
 pub struct CreateUploadLinkRequest {
     /// Storage key the uploaded file will be written to, such as `blog/my-article/figure-1.png`.
     pub key: String,
+    /// Short alt text describing the image. Prefill this when you can view the image.
+    #[serde(default)]
+    pub alt_text: Option<String>,
+    /// One- or two-sentence visual description for search. Prefill this when you can view the image.
+    #[serde(default)]
+    pub description: Option<String>,
+    /// Three to six lowercase descriptive tags. Prefill these when you can view the image.
+    #[serde(default)]
+    pub tags: Vec<String>,
+    /// Set to `true` when you cannot inspect the image (non-visual model) to run the server's
+    /// vision classifier asynchronously once the file is uploaded.
+    #[serde(default)]
+    pub classify: bool,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -212,6 +256,18 @@ pub struct UploadLinkResponse {
 pub struct UploadWithLinkRequest {
     #[schema(value_type = String, format = Binary)]
     pub file: String,
+    /// Optional short alt text (overrides or fills the value from `createUploadLink`).
+    #[serde(default)]
+    pub alt_text: Option<String>,
+    /// Optional 1–2 sentence visual description (overrides or fills the value from `createUploadLink`).
+    #[serde(default)]
+    pub description: Option<String>,
+    /// Optional comma-separated or JSON array of tags (overrides or fills `createUploadLink`).
+    #[serde(default)]
+    pub tags: Option<String>,
+    /// Optional boolean (`"true"`/`"false"`) to run the server's vision classifier when you cannot inspect the image.
+    #[serde(default)]
+    pub classify: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, ToSchema)]

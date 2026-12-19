@@ -71,4 +71,7 @@ pub struct NewUploadFileRow {
     pub preview_width: Option<i32>,
     pub preview_height: Option<i32>,
     pub variants_generated_at: Option<DateTime<Utc>>,
+    pub alt_text: Option<String>,
+    pub description: Option<String>,
+    pub tags: Vec<String>,
 }

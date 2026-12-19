@@ -16,8 +16,8 @@ use super::{
     FileSearchQuery, FileSearchResult, FolderData, ImageEmbeddingProvider, ImageVisionAnalyzer,
     IndexBatchResult, MediaTypeFilter, ObjectEntry, ObjectListing, OrientationFilter,
     ParsedSearchQuery, ProcessedImage, QueryParser, SearchMode, SearchSort, StorageAgentToolbox,
-    StorageStats, StoredVariant, TagCount, UploadFile, UploadListing, UploadRepository,
-    VariantKind, embedding_document,
+    StorageStats, StoredVariant, TagCount, UploadFile, UploadListing, UploadMetadataInput,
+    UploadRepository, VariantKind, embedding_document,
     heif::{is_heif_upload, transcode_heif_to_jpeg, with_jpeg_extension},
     in_directory_tree, is_rendition_key, normalize_tags, object_filename, parent_directory,
     process_image, wants_variants,
@@ -61,6 +61,9 @@ pub struct RecordedUpload {
     pub blurhash: Option<String>,
     pub web: Option<StoredVariant>,
     pub preview: Option<StoredVariant>,
+    pub alt_text: Option<String>,
+    pub description: Option<String>,
+    pub tags: Vec<String>,
 }
 
 impl RecordedUpload {
@@ -236,9 +239,31 @@ impl StorageService {
         data: Vec<u8>,
         created_by: Option<Uuid>,
     ) -> Result<RecordedUpload, AppError> {
+        self.put_recorded_with_metadata(
+            key,
+            content_type,
+            data,
+            created_by,
+            UploadMetadataInput {
+                classify: true,
+                ..Default::default()
+            },
+        )
+        .await
+    }
+
+    pub async fn put_recorded_with_metadata(
+        &self,
+        key: &str,
+        content_type: &str,
+        data: Vec<u8>,
+        created_by: Option<Uuid>,
+        metadata: UploadMetadataInput,
+    ) -> Result<RecordedUpload, AppError> {
         if key.is_empty() || key.ends_with('/') {
             return self.put_folder_marker(key).await;
         }
+        let metadata = metadata.normalized();
         let mut data = data;
         let mut key = key.to_owned();
         let mut content_type = content_type_for(&key, content_type);
@@ -303,14 +328,38 @@ impl StorageService {
                     created_by,
                     web: web.clone(),
                     preview: preview.clone(),
-                    alt_text: existing.as_ref().and_then(|file| file.alt_text.clone()),
-                    description: existing
-                        .as_ref()
-                        .and_then(|file| file.description.clone()),
-                    tags: existing
-                        .as_ref()
-                        .map(|file| file.tags.clone())
-                        .unwrap_or_default(),
+                    alt_text: metadata.alt_text.clone().or_else(|| {
+                        existing.as_ref().and_then(|file| {
+                            if metadata.classify && !file.alt_text_edited {
+                                None
+                            } else {
+                                file.alt_text.clone()
+                            }
+                        })
+                    }),
+                    description: metadata.description.clone().or_else(|| {
+                        existing.as_ref().and_then(|file| {
+                            if metadata.classify && !file.description_edited {
+                                None
+                            } else {
+                                file.description.clone()
+                            }
+                        })
+                    }),
+                    tags: if !metadata.tags.is_empty() {
+                        metadata.tags.clone()
+                    } else {
+                        existing
+                            .as_ref()
+                            .map(|file| {
+                                if metadata.classify && !file.tags_edited {
+                                    Vec::new()
+                                } else {
+                                    file.tags.clone()
+                                }
+                            })
+                            .unwrap_or_default()
+                    },
                     indexed_at: existing.as_ref().and_then(|file| file.indexed_at),
                     alt_text_edited: existing.as_ref().is_some_and(|file| file.alt_text_edited),
                     description_edited: existing
@@ -331,13 +380,35 @@ impl StorageService {
             None
         };
         // Enrich asynchronously in the background: upload never waits on vision or embeddings.
+        // - If `classify` is requested and any slot is still missing, run our vision classifier
+        //   to fill missing slots and then compute the embedding.
+        // - If all slots are already prefilled (e.g. by a visual MCP agent), skip vision and
+        //   only compute the text embedding so semantic search and Similar files work.
+        // - If `classify` is false and no metadata was provided, do not run vision.
         if let Some(saved) = saved_upload.as_ref()
             && is_raster_image(&key, &content_type)
             && let Some(queue) = &self.enrichment_queue
         {
-            queue.enqueue(saved.id);
+            let has_missing_slots =
+                saved.alt_text.is_none() || saved.description.is_none() || saved.tags.is_empty();
+            if metadata.classify && has_missing_slots {
+                queue.enqueue(saved.id);
+            } else if saved.alt_text.is_some()
+                || saved.description.is_some()
+                || !saved.tags.is_empty()
+            {
+                queue.enqueue_embed_only(saved.id);
+            }
         }
-        let id = saved_upload.map(|file| file.id);
+        let (id, saved_alt_text, saved_description, saved_tags) = match saved_upload {
+            Some(file) => (Some(file.id), file.alt_text, file.description, file.tags),
+            None => (
+                None,
+                metadata.alt_text,
+                metadata.description,
+                metadata.tags,
+            ),
+        };
         Ok(RecordedUpload {
             id,
             key,
@@ -349,6 +420,9 @@ impl StorageService {
             blurhash,
             web,
             preview,
+            alt_text: saved_alt_text,
+            description: saved_description,
+            tags: saved_tags,
         })
     }
 
@@ -552,6 +626,12 @@ impl StorageService {
             blurhash: Some(hash),
             web,
             preview,
+            alt_text: existing.as_ref().and_then(|file| file.alt_text.clone()),
+            description: existing.as_ref().and_then(|file| file.description.clone()),
+            tags: existing
+                .as_ref()
+                .map(|file| file.tags.clone())
+                .unwrap_or_default(),
         })
     }
 
@@ -882,8 +962,17 @@ impl StorageService {
     }
 
     pub async fn enrich_upload_by_id(&self, id: Uuid) -> Result<UploadFile, AppError> {
+        self.enrich_upload_by_id_with_mode(id, true).await
+    }
+
+    pub async fn enrich_upload_by_id_with_mode(
+        &self,
+        id: Uuid,
+        run_vision: bool,
+    ) -> Result<UploadFile, AppError> {
         let file = self.resolve_upload(Some(id), None).await?;
-        self.index_upload_with_bytes(&file, None).await
+        self.index_upload_with_bytes(&file, None, run_vision, false)
+            .await
     }
 
     pub async fn record_enrichment_failure(&self, id: Uuid, attempts: i32) -> Result<(), AppError> {
@@ -908,7 +997,9 @@ impl StorageService {
         let mut result = IndexBatchResult::default();
         if id.is_some() || key.is_some_and(|value| !value.trim().is_empty()) {
             let file = self.resolve_upload(id, key).await?;
-            let updated = self.index_upload_with_bytes(&file, None).await?;
+            let updated = self
+                .index_upload_with_bytes(&file, None, true, force)
+                .await?;
             let refs = uploads.reference_counts(&[updated.id]).await?;
             result.indexed = 1;
             result.files.push(file_data_from(
@@ -947,7 +1038,10 @@ impl StorageService {
             if self.cancellation.is_cancelled() {
                 break;
             }
-            match self.index_upload_with_bytes(&row.file, None).await {
+            match self
+                .index_upload_with_bytes(&row.file, None, true, force)
+                .await
+            {
                 Ok(updated) => {
                     result.indexed += 1;
                     indexed_rows.push(UploadListing {
@@ -1284,6 +1378,8 @@ impl StorageService {
         &self,
         file: &UploadFile,
         provided_bytes: Option<(&[u8], &str)>,
+        run_vision: bool,
+        overwrite_existing: bool,
     ) -> Result<UploadFile, AppError> {
         let uploads = self
             .uploads
@@ -1293,7 +1389,14 @@ impl StorageService {
         let mut description = file.description.clone();
         let mut tags = file.tags.clone();
 
-        if let Some(vision) = &self.vision
+        let needs_alt_text = !file.alt_text_edited && (overwrite_existing || caption.is_none());
+        let needs_description =
+            !file.description_edited && (overwrite_existing || description.is_none());
+        let needs_tags = !file.tags_edited && (overwrite_existing || tags.is_empty());
+
+        if run_vision
+            && (needs_alt_text || needs_description || needs_tags)
+            && let Some(vision) = &self.vision
             && is_image_like(file)
         {
             let fetched;
@@ -1319,15 +1422,15 @@ impl StorageService {
             let analysis = vision
                 .analyze_image(bytes, mime, &file.filename, &file.directory_path)
                 .await?;
-            // User edits always win: never overwrite fields edited by a human.
-            if !file.alt_text_edited {
+            // User edits always win; prefilled slots are preserved unless explicitly forced.
+            if needs_alt_text {
                 caption = Some(analysis.caption.trim().to_owned()).filter(|v| !v.is_empty());
             }
-            if !file.description_edited {
+            if needs_description {
                 description =
                     Some(analysis.description.trim().to_owned()).filter(|v| !v.is_empty());
             }
-            if !file.tags_edited {
+            if needs_tags {
                 tags = normalize_tags(analysis.tags);
             }
         }
@@ -1423,6 +1526,9 @@ impl StorageService {
             blurhash: None,
             web: None,
             preview: None,
+            alt_text: None,
+            description: None,
+            tags: Vec::new(),
         })
     }
 }

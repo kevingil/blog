@@ -45,7 +45,8 @@ How to respond to the user:
 
 Content model notes:
 - Articles use `published_title`/`draft_title`, `published_content`/`draft_content`, and `published_at` (null when unpublished). Name articles using `published_title` or `draft_title`, falling back to `slug` only if untitled.
-- Updating a published article edits only its draft copy; the live post and its URL slug do not change until published.";
+- Updating a published article edits only its draft copy; the live post and its URL slug do not change until published.
+- When uploading or importing an image via `POST /storage/import` or `POST /storage/upload-links`: if you are a visual model and can see the image, prefill `alt_text` (short), `description` (1–2 sentences), and `tags` (3–6 lowercase tags) so the server embeds them without re-running vision. If you cannot see the image, pass `classify: true` so the server's own vision classifier populates those fields asynchronously.";
 const DEFAULT_SEARCH_LIMIT: u32 = 10;
 const MAX_SEARCH_LIMIT: u32 = 25;
 /// Static tokens and OAuth access tokens issued for this server share this prefix.
@@ -100,7 +101,7 @@ impl BlogMcp {
     }
 
     #[tool(
-        description = "Run a short async JavaScript snippet against the blog API. The snippet is an async function body: await blog.request({ method, path, query, body }) and return a JSON value. blog.request calls one articles, pages, projects, sources, or storage route in-process and returns { status, body }, using the same bearer token that called this tool. console.log is returned with the result. fetch, files, timers, and imports are not available. A thrown error, a disallowed path, a timeout, or a limit is a tool error. Images: POST /storage/import copies one from a public URL; for a local file, POST /storage/upload-links returns an upload_url to send with curl -F file=@path from a shell. Editing a published article changes only its draft until POST /blog/articles/{slug}/publish."
+        description = "Run a short async JavaScript snippet against the blog API. The snippet is an async function body: await blog.request({ method, path, query, body }) and return a JSON value. blog.request calls one articles, pages, projects, sources, or storage route in-process and returns { status, body }, using the same bearer token that called this tool. console.log is returned with the result. fetch, files, timers, and imports are not available. A thrown error, a disallowed path, a timeout, or a limit is a tool error. Images: POST /storage/import copies one from a public URL; for a local file, POST /storage/upload-links returns an upload_url to send with curl -F file=@path from a shell. On both image routes, prefill alt_text, description, and tags when you can view the image, or pass classify: true when you cannot view it so the server runs its own classifier. Editing a published article changes only its draft until POST /blog/articles/{slug}/publish."
     )]
     async fn execute(
         &self,

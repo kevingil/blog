@@ -252,6 +252,23 @@ export type CreateUploadLinkRequest = {
      * Storage key the uploaded file will be written to, such as `blog/my-article/figure-1.png`.
      */
     key: string;
+    /**
+     * Short alt text describing the image. Prefill this when you can view the image.
+     */
+    alt_text?: string | null;
+    /**
+     * One- or two-sentence visual description for search. Prefill this when you can view the image.
+     */
+    description?: string | null;
+    /**
+     * Three to six lowercase descriptive tags. Prefill these when you can view the image.
+     */
+    tags?: Array<string>;
+    /**
+     * Set to `true` when you cannot inspect the image (non-visual model) to run the server's
+     * vision classifier asynchronously once the file is uploaded.
+     */
+    classify?: boolean;
 };
 
 export type DashboardResponse = {
@@ -566,6 +583,23 @@ export type ImportFileRequest = {
      * extension, one is added from the image type.
      */
     key: string;
+    /**
+     * Short alt text describing the image. Prefill this when you can view the image.
+     */
+    alt_text?: string | null;
+    /**
+     * One- or two-sentence visual description for search. Prefill this when you can view the image.
+     */
+    description?: string | null;
+    /**
+     * Three to six lowercase descriptive tags. Prefill these when you can view the image.
+     */
+    tags?: Array<string>;
+    /**
+     * Set to `true` when you cannot inspect the image (non-visual model) to run the server's
+     * vision classifier asynchronously to fill missing `alt_text`, `description`, and `tags`.
+     */
+    classify?: boolean;
 };
 
 export type IndexFilesRequest = {
@@ -1893,6 +1927,9 @@ export type SuccessResponseUploadFileResponse = {
         blurhash?: string | null;
         web_url?: string | null;
         preview_url?: string | null;
+        alt_text?: string | null;
+        description?: string | null;
+        tags?: Array<string>;
     };
 };
 
@@ -2268,6 +2305,22 @@ export type UpdateSourceRequest = {
 export type UploadFileRequest = {
     key: string;
     file: Blob | File;
+    /**
+     * Optional short alt text for the image.
+     */
+    alt_text?: string | null;
+    /**
+     * Optional 1–2 sentence visual description for search.
+     */
+    description?: string | null;
+    /**
+     * Optional comma-separated or JSON array of 3–6 lowercase tags.
+     */
+    tags?: string | null;
+    /**
+     * Optional boolean (`"true"`/`"false"`). Defaults to `true` for direct dashboard uploads.
+     */
+    classify?: boolean | null;
 };
 
 export type UploadFileResponse = {
@@ -2282,6 +2335,9 @@ export type UploadFileResponse = {
     blurhash?: string | null;
     web_url?: string | null;
     preview_url?: string | null;
+    alt_text?: string | null;
+    description?: string | null;
+    tags?: Array<string>;
 };
 
 export type UploadLinkResponse = {
@@ -2296,6 +2352,22 @@ export type UploadLinkResponse = {
 
 export type UploadWithLinkRequest = {
     file: Blob | File;
+    /**
+     * Optional short alt text (overrides or fills the value from `createUploadLink`).
+     */
+    alt_text?: string | null;
+    /**
+     * Optional 1–2 sentence visual description (overrides or fills the value from `createUploadLink`).
+     */
+    description?: string | null;
+    /**
+     * Optional comma-separated or JSON array of tags (overrides or fills `createUploadLink`).
+     */
+    tags?: string | null;
+    /**
+     * Optional boolean (`"true"`/`"false"`) to run the server's vision classifier when you cannot inspect the image.
+     */
+    classify?: boolean | null;
 };
 
 export type UpsertArticleSource = {

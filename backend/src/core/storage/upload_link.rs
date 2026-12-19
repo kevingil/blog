@@ -14,9 +14,13 @@ use uuid::Uuid;
 
 use crate::error::AppError;
 
+use super::UploadMetadataInput;
+
 /// How long a link stays usable.
 pub const UPLOAD_LINK_TTL_MINUTES: i64 = 15;
 const BLOCK: usize = 64;
+const MAX_ALT_TEXT_CHARS: usize = 300;
+const MAX_DESCRIPTION_CHARS: usize = 1000;
 
 #[derive(Clone)]
 pub struct UploadLinkSigner {
@@ -29,6 +33,15 @@ pub struct UploadGrant {
     pub key: String,
     pub account_id: Uuid,
     pub expires_at: DateTime<Utc>,
+    pub metadata: UploadMetadataInput,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+fn truncate_chars(value: String, max_chars: usize) -> String {
+    value.chars().take(max_chars).collect()
 }
 
 #[derive(Serialize, Deserialize)]
@@ -36,6 +49,14 @@ struct Claims {
     k: String,
     a: Uuid,
     e: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    d: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    t: Vec<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    c: bool,
 }
 
 impl UploadLinkSigner {
@@ -55,11 +76,32 @@ impl UploadLinkSigner {
         account_id: Uuid,
         now: DateTime<Utc>,
     ) -> (String, DateTime<Utc>) {
+        self.issue_with_metadata(key, account_id, now, UploadMetadataInput::default())
+    }
+
+    /// A token for one key carrying optional prefilled metadata or `classify` flag,
+    /// valid for [`UPLOAD_LINK_TTL_MINUTES`] from `now`.
+    pub fn issue_with_metadata(
+        &self,
+        key: &str,
+        account_id: Uuid,
+        now: DateTime<Utc>,
+        metadata: UploadMetadataInput,
+    ) -> (String, DateTime<Utc>) {
+        let metadata = metadata.normalized();
         let expires_at = now + Duration::minutes(UPLOAD_LINK_TTL_MINUTES);
         let claims = Claims {
             k: key.to_owned(),
             a: account_id,
             e: expires_at.timestamp(),
+            at: metadata
+                .alt_text
+                .map(|value| truncate_chars(value, MAX_ALT_TEXT_CHARS)),
+            d: metadata
+                .description
+                .map(|value| truncate_chars(value, MAX_DESCRIPTION_CHARS)),
+            t: metadata.tags,
+            c: metadata.classify,
         };
         let payload = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&claims).unwrap_or_default());
         let signature = URL_SAFE_NO_PAD.encode(self.mac(payload.as_bytes()));
@@ -88,6 +130,13 @@ impl UploadLinkSigner {
             key: claims.k,
             account_id: claims.a,
             expires_at,
+            metadata: UploadMetadataInput {
+                alt_text: claims.at,
+                description: claims.d,
+                tags: claims.t,
+                classify: claims.c,
+            }
+            .normalized(),
         })
     }
 
@@ -163,5 +212,48 @@ mod tests {
         );
         assert!(UploadLinkSigner::new(b"other").verify(&token, now).is_err());
         assert!(signer.verify("garbage", now).is_err());
+    }
+
+    #[test]
+    fn issued_link_preserves_prefilled_metadata_and_classify_flag() {
+        let signer = UploadLinkSigner::new(b"secret");
+        let account = Uuid::new_v4();
+        let now = Utc::now();
+
+        let (prefilled_token, _) = signer.issue_with_metadata(
+            "blog/coast.png",
+            account,
+            now,
+            UploadMetadataInput {
+                alt_text: Some("  Coastal cliffs at sunset  ".to_owned()),
+                description: Some("Golden sunset light over Pacific cliffs.".to_owned()),
+                tags: vec!["Coast".to_owned(), "#Sunset".to_owned(), "coast".to_owned()],
+                classify: false,
+            },
+        );
+        let prefilled = signer.verify(&prefilled_token, now).expect("valid");
+        assert_eq!(
+            prefilled.metadata.alt_text.as_deref(),
+            Some("Coastal cliffs at sunset")
+        );
+        assert_eq!(
+            prefilled.metadata.description.as_deref(),
+            Some("Golden sunset light over Pacific cliffs.")
+        );
+        assert_eq!(prefilled.metadata.tags, vec!["coast", "sunset"]);
+        assert!(!prefilled.metadata.classify);
+
+        let (classify_token, _) = signer.issue_with_metadata(
+            "blog/chart.png",
+            account,
+            now,
+            UploadMetadataInput {
+                classify: true,
+                ..Default::default()
+            },
+        );
+        let classify = signer.verify(&classify_token, now).expect("valid");
+        assert!(classify.metadata.classify);
+        assert!(!classify.metadata.has_any_metadata());
     }
 }
