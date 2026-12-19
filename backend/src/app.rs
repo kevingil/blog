@@ -21,6 +21,7 @@ use crate::{
     api::{
         article::ArticleState,
         auth::{AuthState, attach_resource_metadata},
+        book::BookState,
         datasource::DataSourceState,
         image::ImageState,
         insight::InsightState,
@@ -45,6 +46,7 @@ pub struct AppState {
     pub(crate) pool: PgPool,
     auth: AuthState,
     article: ArticleState,
+    book: BookState,
     datasource: DataSourceState,
     image: ImageState,
     insight: InsightState,
@@ -62,6 +64,7 @@ pub struct AppState {
 
 pub struct AppDependencies {
     pub article: ArticleState,
+    pub book: BookState,
     pub datasource: DataSourceState,
     pub image: ImageState,
     pub insight: InsightState,
@@ -87,6 +90,7 @@ impl AppState {
             pool,
             auth,
             article: dependencies.article,
+            book: dependencies.book,
             datasource: dependencies.datasource,
             image: dependencies.image,
             insight: dependencies.insight,
@@ -129,6 +133,7 @@ impl axum::extract::FromRef<AppState> for ArticleState {
         state.article.clone()
     }
 }
+from_app_state!(BookState, book);
 from_app_state!(DataSourceState, datasource);
 from_app_state!(ImageState, image);
 from_app_state!(InsightState, insight);

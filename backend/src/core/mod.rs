@@ -1,5 +1,6 @@
 pub mod article;
 pub mod auth;
+pub mod book;
 pub mod datasource;
 pub mod image;
 pub mod insight;

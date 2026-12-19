@@ -162,6 +162,71 @@ export type BatchDeleteResponse = {
     failed: Array<BatchDeleteFailureResponse>;
 };
 
+export type BookCreateRequest = {
+    title: string;
+    author?: string;
+    isbn?: string | null;
+    cover_url?: string;
+    goodreads_url?: string;
+    shelf?: string;
+    rating?: number | null;
+    read_at?: string | null;
+    review?: string;
+    is_favorite?: boolean;
+    is_bookmarked?: boolean;
+    sort_order?: number;
+};
+
+export type BookDeletedResponse = {
+    deleted: boolean;
+};
+
+export type BookListResponse = {
+    books: Array<BookResponse>;
+    total: number;
+    page: number;
+    per_page: number;
+    total_pages: number;
+    goodreads_profile_url: string;
+    goodreads_last_synced_at?: string | null;
+};
+
+export type BookResponse = {
+    id: string;
+    goodreads_book_id?: string | null;
+    title: string;
+    author: string;
+    isbn?: string | null;
+    cover_url: string;
+    goodreads_url: string;
+    shelf: string;
+    rating?: number | null;
+    read_at?: string | null;
+    goodreads_review: string;
+    review: string;
+    is_favorite: boolean;
+    is_bookmarked: boolean;
+    sort_order: number;
+    created_at: string;
+    updated_at: string;
+};
+
+export type BookUpdateRequest = {
+    title?: string | null;
+    author?: string | null;
+    isbn?: string | null;
+    cover_url?: string | null;
+    goodreads_url?: string | null;
+    shelf?: string | null;
+    rating?: number | null;
+    clear_rating?: boolean;
+    read_at?: string | null;
+    review?: string | null;
+    is_favorite?: boolean | null;
+    is_bookmarked?: boolean | null;
+    sort_order?: number | null;
+};
+
 export type CountPointResponse = {
     at: string;
     opens: number;
@@ -523,6 +588,18 @@ export type GithubImportResponse = {
     tags: Array<string>;
     image_url: string;
     url: string;
+};
+
+export type GoodreadsSyncRequest = {
+    goodreads_profile_url?: string | null;
+};
+
+export type GoodreadsSyncResponse = {
+    synced: number;
+    created: number;
+    updated: number;
+    goodreads_profile_url: string;
+    goodreads_last_synced_at?: string | null;
 };
 
 export type HealthResponse = {
@@ -1053,6 +1130,15 @@ export type PublishArticleRequest = {
     published_at?: number | null;
 };
 
+export type ReadsSettingsResponse = {
+    goodreads_profile_url: string;
+    goodreads_last_synced_at?: string | null;
+};
+
+export type ReadsSettingsUpdateRequest = {
+    goodreads_profile_url: string;
+};
+
 export type RecommendedArticle = {
     id: string;
     title: string;
@@ -1326,6 +1412,46 @@ export type SuccessResponseBatchDeleteResponse = {
     };
 };
 
+export type SuccessResponseBookDeletedResponse = {
+    data: {
+        deleted: boolean;
+    };
+};
+
+export type SuccessResponseBookListResponse = {
+    data: {
+        books: Array<BookResponse>;
+        total: number;
+        page: number;
+        per_page: number;
+        total_pages: number;
+        goodreads_profile_url: string;
+        goodreads_last_synced_at?: string | null;
+    };
+};
+
+export type SuccessResponseBookResponse = {
+    data: {
+        id: string;
+        goodreads_book_id?: string | null;
+        title: string;
+        author: string;
+        isbn?: string | null;
+        cover_url: string;
+        goodreads_url: string;
+        shelf: string;
+        rating?: number | null;
+        read_at?: string | null;
+        goodreads_review: string;
+        review: string;
+        is_favorite: boolean;
+        is_bookmarked: boolean;
+        sort_order: number;
+        created_at: string;
+        updated_at: string;
+    };
+};
+
 export type SuccessResponseCountResponse = {
     data: {
         count: number;
@@ -1498,6 +1624,16 @@ export type SuccessResponseGithubImportResponse = {
         tags: Array<string>;
         image_url: string;
         url: string;
+    };
+};
+
+export type SuccessResponseGoodreadsSyncResponse = {
+    data: {
+        synced: number;
+        created: number;
+        updated: number;
+        goodreads_profile_url: string;
+        goodreads_last_synced_at?: string | null;
     };
 };
 
@@ -1754,6 +1890,13 @@ export type SuccessResponsePublicProfileResponse = {
 export type SuccessResponsePublicSourcesResponse = {
     data: {
         sources: Array<PublicSourceResponse>;
+    };
+};
+
+export type SuccessResponseReadsSettingsResponse = {
+    data: {
+        goodreads_profile_url: string;
+        goodreads_last_synced_at?: string | null;
     };
 };
 
@@ -3255,6 +3398,144 @@ export type UpdatePageResponses = {
 
 export type UpdatePageResponse = UpdatePageResponses[keyof UpdatePageResponses];
 
+export type ListDashboardReadsData = {
+    body?: never;
+    path: {
+        shelf: string | null;
+        favorite: boolean | null;
+        bookmarked: boolean | null;
+        page: number | null;
+        perPage: number | null;
+    };
+    query?: never;
+    url: '/dashboard/reads';
+};
+
+export type ListDashboardReadsErrors = {
+    401: ErrorEnvelope;
+    500: ErrorEnvelope;
+};
+
+export type ListDashboardReadsError = ListDashboardReadsErrors[keyof ListDashboardReadsErrors];
+
+export type ListDashboardReadsResponses = {
+    200: SuccessResponseBookListResponse;
+};
+
+export type ListDashboardReadsResponse = ListDashboardReadsResponses[keyof ListDashboardReadsResponses];
+
+export type CreateReadData = {
+    body: BookCreateRequest;
+    path?: never;
+    query?: never;
+    url: '/dashboard/reads';
+};
+
+export type CreateReadErrors = {
+    400: ErrorEnvelope;
+    401: ErrorEnvelope;
+    500: ErrorEnvelope;
+};
+
+export type CreateReadError = CreateReadErrors[keyof CreateReadErrors];
+
+export type CreateReadResponses = {
+    201: SuccessResponseBookResponse;
+};
+
+export type CreateReadResponse = CreateReadResponses[keyof CreateReadResponses];
+
+export type UpdateReadsSettingsData = {
+    body: ReadsSettingsUpdateRequest;
+    path?: never;
+    query?: never;
+    url: '/dashboard/reads/settings';
+};
+
+export type UpdateReadsSettingsErrors = {
+    400: ErrorEnvelope;
+    401: ErrorEnvelope;
+    500: ErrorEnvelope;
+};
+
+export type UpdateReadsSettingsError = UpdateReadsSettingsErrors[keyof UpdateReadsSettingsErrors];
+
+export type UpdateReadsSettingsResponses = {
+    200: SuccessResponseReadsSettingsResponse;
+};
+
+export type UpdateReadsSettingsResponse = UpdateReadsSettingsResponses[keyof UpdateReadsSettingsResponses];
+
+export type SyncGoodreadsData = {
+    body: GoodreadsSyncRequest;
+    path?: never;
+    query?: never;
+    url: '/dashboard/reads/sync';
+};
+
+export type SyncGoodreadsErrors = {
+    400: ErrorEnvelope;
+    401: ErrorEnvelope;
+    500: ErrorEnvelope;
+    502: ErrorEnvelope;
+};
+
+export type SyncGoodreadsError = SyncGoodreadsErrors[keyof SyncGoodreadsErrors];
+
+export type SyncGoodreadsResponses = {
+    200: SuccessResponseGoodreadsSyncResponse;
+};
+
+export type SyncGoodreadsResponse = SyncGoodreadsResponses[keyof SyncGoodreadsResponses];
+
+export type DeleteReadData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/dashboard/reads/{id}';
+};
+
+export type DeleteReadErrors = {
+    400: ErrorEnvelope;
+    401: ErrorEnvelope;
+    404: ErrorEnvelope;
+    500: ErrorEnvelope;
+};
+
+export type DeleteReadError = DeleteReadErrors[keyof DeleteReadErrors];
+
+export type DeleteReadResponses = {
+    200: SuccessResponseBookDeletedResponse;
+};
+
+export type DeleteReadResponse = DeleteReadResponses[keyof DeleteReadResponses];
+
+export type UpdateReadData = {
+    body: BookUpdateRequest;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/dashboard/reads/{id}';
+};
+
+export type UpdateReadErrors = {
+    400: ErrorEnvelope;
+    401: ErrorEnvelope;
+    404: ErrorEnvelope;
+    500: ErrorEnvelope;
+};
+
+export type UpdateReadError = UpdateReadErrors[keyof UpdateReadErrors];
+
+export type UpdateReadResponses = {
+    200: SuccessResponseBookResponse;
+};
+
+export type UpdateReadResponse = UpdateReadResponses[keyof UpdateReadResponses];
+
 export type ListAllSourcesData = {
     body?: never;
     path?: never;
@@ -4557,6 +4838,54 @@ export type UpdateProjectResponses = {
 };
 
 export type UpdateProjectResponse = UpdateProjectResponses[keyof UpdateProjectResponses];
+
+export type ListPublicReadsData = {
+    body?: never;
+    path: {
+        shelf: string | null;
+        favorite: boolean | null;
+        bookmarked: boolean | null;
+        page: number | null;
+        perPage: number | null;
+    };
+    query?: never;
+    url: '/reads';
+};
+
+export type ListPublicReadsErrors = {
+    500: ErrorEnvelope;
+};
+
+export type ListPublicReadsError = ListPublicReadsErrors[keyof ListPublicReadsErrors];
+
+export type ListPublicReadsResponses = {
+    200: SuccessResponseBookListResponse;
+};
+
+export type ListPublicReadsResponse = ListPublicReadsResponses[keyof ListPublicReadsResponses];
+
+export type GetPublicReadData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/reads/{id}';
+};
+
+export type GetPublicReadErrors = {
+    400: ErrorEnvelope;
+    404: ErrorEnvelope;
+    500: ErrorEnvelope;
+};
+
+export type GetPublicReadError = GetPublicReadErrors[keyof GetPublicReadErrors];
+
+export type GetPublicReadResponses = {
+    200: SuccessResponseBookResponse;
+};
+
+export type GetPublicReadResponse = GetPublicReadResponses[keyof GetPublicReadResponses];
 
 export type CreateSourceData = {
     body: CreateSourceRequest;

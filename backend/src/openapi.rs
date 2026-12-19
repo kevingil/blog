@@ -11,6 +11,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .merge(api::health::router())
         .merge(api::auth::router())
         .merge(api::article::router())
+        .merge(api::book::router())
         .merge(api::datasource::router())
         .merge(api::image::router())
         .merge(api::insight::router())

@@ -1,5 +1,6 @@
 import * as React from "react"
 import {
+  IconBook,
   IconBulb,
   IconCamera,
   IconFileDescription,
@@ -53,6 +54,11 @@ const navigationData = {
           url: "/dashboard/blog/new",
         },
       ],
+    },
+    {
+      title: "Reads",
+      url: "/dashboard/reads",
+      icon: IconBook,
     },
     {
       title: "Pages",
