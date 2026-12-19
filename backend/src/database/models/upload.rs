@@ -1,5 +1,6 @@
 use chrono::{DateTime, Utc};
 use diesel::{Identifiable, Insertable, Queryable, Selectable};
+use pgvector::Vector;
 use uuid::Uuid;
 
 use crate::schema::upload_files;
@@ -32,6 +33,11 @@ pub struct UploadFileRow {
     pub preview_width: Option<i32>,
     pub preview_height: Option<i32>,
     pub variants_generated_at: Option<DateTime<Utc>>,
+    pub ai_caption: Option<String>,
+    pub ai_description: Option<String>,
+    pub ai_tags: Vec<String>,
+    pub ai_indexed_at: Option<DateTime<Utc>>,
+    pub ai_embedding: Option<Vector>,
 }
 
 #[derive(Debug, Clone, Insertable)]

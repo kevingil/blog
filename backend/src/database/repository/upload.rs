@@ -5,14 +5,15 @@ use diesel::{
     TextExpressionMethods,
 };
 use diesel_async::RunQueryDsl;
+use pgvector::{Vector, VectorExpressionMethods};
 use std::collections::HashMap;
 use uuid::Uuid;
 
 use crate::{
     core::storage::{
-        ImageAsset, StoredVariant, UploadFile, UploadListing, UploadRepository, VARIANTS_PREFIX,
-        VariantKind, object_filename, parent_directory, public_url, unlinked_image_like_patterns,
-        urls_match_upload,
+        AiMetadataUpdate, ImageAsset, SemanticCandidate, StoredVariant, UploadFile, UploadListing,
+        UploadRepository, VARIANTS_PREFIX, VariantKind, object_filename, parent_directory,
+        public_url, unlinked_image_like_patterns, urls_match_upload,
     },
     database::{
         models::upload::{NewUploadFileRow, UploadFileRow},
@@ -315,6 +316,107 @@ impl UploadRepository for DieselUploadRepository {
             .map(|row| row.is_some())
     }
 
+    async fn reference_counts(&self, ids: &[Uuid]) -> Result<HashMap<Uuid, i64>, AppError> {
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let mut connection = self.connection().await?;
+        let rows = diesel::sql_query(
+            "SELECT upload_id, COUNT(*)::bigint AS ref_count FROM ( \
+                SELECT draft_upload_file_id AS upload_id FROM article WHERE draft_upload_file_id = ANY($1) \
+                UNION ALL \
+                SELECT published_upload_file_id AS upload_id FROM article WHERE published_upload_file_id = ANY($1) \
+                UNION ALL \
+                SELECT upload_file_id AS upload_id FROM article_version WHERE upload_file_id = ANY($1) \
+                UNION ALL \
+                SELECT upload_file_id AS upload_id FROM page WHERE upload_file_id = ANY($1) \
+                UNION ALL \
+                SELECT upload_file_id AS upload_id FROM project WHERE upload_file_id = ANY($1) \
+                UNION ALL \
+                SELECT profile_upload_file_id AS upload_id FROM account WHERE profile_upload_file_id = ANY($1) \
+                UNION ALL \
+                SELECT logo_upload_file_id AS upload_id FROM organization WHERE logo_upload_file_id = ANY($1) \
+                UNION ALL \
+                SELECT upload_file_id AS upload_id FROM upload_file_refs WHERE upload_file_id = ANY($1) \
+             ) refs \
+             GROUP BY upload_id",
+        )
+        .bind::<diesel::sql_types::Array<diesel::sql_types::Uuid>, _>(ids)
+        .get_results::<ReferenceCountRow>(&mut connection)
+        .await
+        .map_err(AppError::database)?;
+        Ok(rows
+            .into_iter()
+            .map(|row| (row.upload_id, row.ref_count))
+            .collect())
+    }
+
+    async fn update_ai_metadata(
+        &self,
+        id: Uuid,
+        update: AiMetadataUpdate,
+    ) -> Result<Option<UploadFile>, AppError> {
+        let mut connection = self.connection().await?;
+        let embedding = update.embedding.map(Vector::from);
+        diesel::update(upload_files::table.find(id))
+            .set((
+                upload_files::ai_caption.eq(update.caption),
+                upload_files::ai_description.eq(update.description),
+                upload_files::ai_tags.eq(update.tags),
+                upload_files::ai_embedding.eq(embedding),
+                upload_files::ai_indexed_at.eq(update.indexed_at),
+                upload_files::updated_at.eq(Utc::now()),
+            ))
+            .returning(UploadFileRow::as_returning())
+            .get_result::<UploadFileRow>(&mut connection)
+            .await
+            .optional()
+            .map_err(AppError::database)
+            .map(|row| row.map(Into::into))
+    }
+
+    async fn search_by_embedding(
+        &self,
+        directory: &str,
+        embedding: &[f32],
+        limit: usize,
+    ) -> Result<Vec<SemanticCandidate>, AppError> {
+        if embedding.is_empty() || limit == 0 {
+            return Ok(Vec::new());
+        }
+        let directory = directory.trim().trim_matches('/');
+        let mut connection = self.connection().await?;
+        let vector = Vector::from(embedding.to_vec());
+        let mut query = upload_files::table
+            .filter(upload_files::s3_key.not_like(format!("{VARIANTS_PREFIX}%")))
+            .filter(upload_files::ai_embedding.is_not_null())
+            .into_boxed();
+        if !directory.is_empty() {
+            query = query.filter(
+                upload_files::directory_path
+                    .eq(directory)
+                    .or(upload_files::directory_path.like(like_child_pattern(directory))),
+            );
+        }
+        let rows = query
+            .order(upload_files::ai_embedding.cosine_distance(vector.clone()))
+            .limit(i64::try_from(limit).unwrap_or(i64::MAX))
+            .select((
+                UploadFileRow::as_select(),
+                upload_files::ai_embedding.cosine_distance(vector),
+            ))
+            .load::<(UploadFileRow, Option<f64>)>(&mut connection)
+            .await
+            .map_err(AppError::database)?;
+        Ok(rows
+            .into_iter()
+            .map(|(row, distance)| SemanticCandidate {
+                listing: listing_from(row),
+                similarity: (1.0 - distance.unwrap_or(1.0)).clamp(0.0, 1.0) as f32,
+            })
+            .collect())
+    }
+
     async fn rename_prefix(
         &self,
         old_prefix: &str,
@@ -483,6 +585,14 @@ impl UploadRepository for DieselUploadRepository {
 }
 
 #[derive(Debug, diesel::QueryableByName)]
+struct ReferenceCountRow {
+    #[diesel(sql_type = diesel::sql_types::Uuid)]
+    upload_id: Uuid,
+    #[diesel(sql_type = diesel::sql_types::BigInt)]
+    ref_count: i64,
+}
+
+#[derive(Debug, diesel::QueryableByName)]
 struct UnlinkedImageRow {
     #[diesel(sql_type = diesel::sql_types::Uuid)]
     id: Uuid,
@@ -560,6 +670,10 @@ impl From<UploadFileRow> for UploadFile {
                 row.preview_width,
                 row.preview_height,
             ),
+            ai_caption: row.ai_caption,
+            ai_description: row.ai_description,
+            ai_tags: row.ai_tags,
+            ai_indexed_at: row.ai_indexed_at,
         }
     }
 }

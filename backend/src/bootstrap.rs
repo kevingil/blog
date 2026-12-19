@@ -151,7 +151,10 @@ pub async fn build(config: Config) -> anyhow::Result<Application> {
             config.s3_url_prefix.clone(),
             cancellation.child_token(),
         )
-        .with_uploads(uploads.clone()),
+        .with_uploads(uploads.clone())
+        .with_vision_analyzer(openai.clone())
+        .with_embedding_provider(openai.clone())
+        .with_agentic_search_planner(openai.clone()),
     );
     let article_service = Arc::new(
         ArticleService::new(articles.clone(), accounts.clone(), tags.clone())

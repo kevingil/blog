@@ -1,11 +1,14 @@
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
 import {
   Dialog,
   DialogContent,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
-  DialogClose,
 } from "@/components/ui/dialog";
 import {
   ContextMenu,
@@ -18,48 +21,163 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Folder, File, Trash2, Copy, MoreVertical, FolderOpen, Image } from "lucide-react";
-import { FileData, FolderData } from "@/services/storage";
-import { GenerateBlurhash } from "@/components/media/GenerateBlurhash";
+import {
+  Folder,
+  File,
+  Trash2,
+  Copy,
+  MoreVertical,
+  FolderOpen,
+  Image as ImageIcon,
+  Sparkles,
+  Pencil,
+  Eye,
+  Link2,
+} from "lucide-react";
+import type { FileData, FolderData } from "@/services/storage";
 import { VITE_PUBLIC_S3_URL_PREFIX } from "@/services/constants";
 import { BlurhashImage } from "@/components/media/BlurhashImage";
-import { previewSrc, webSrc } from "@/lib/media";
-import { ScrollArea } from "@/components/ui/scroll-area";
+import { previewSrc } from "@/lib/media";
 import { useToast } from "@/hooks/use-toast";
+import { formatMarkdownLink } from "./file-detail-dialog";
+import { cn } from "@/lib/utils";
 
-export type UploadItem =
-  | (FileData & { type: "file" })
-  | (FolderData & { type: "folder" });
+export type FileMatchMeta = {
+  score: number;
+  matchReason: string;
+};
 
 interface FileGridProps {
-  data: UploadItem[];
-  onDelete: (key: string) => void;
+  folders: FolderData[];
+  files: FileData[];
+  density?: "comfortable" | "compact";
+  selectedKeys: Set<string>;
+  matchMetaByKey?: Map<string, FileMatchMeta>;
+  onToggleSelect: (key: string, shiftKey: boolean) => void;
+  onInspectFile: (file: FileData) => void;
+  onDeleteRequest: (file: FileData) => void;
+  onIndexFile: (file: FileData) => void;
   onFolderClick: (path: string) => void;
+  onRenameFolder?: (oldPath: string, newName: string) => void;
   isLoading?: boolean;
 }
-
-const formatMarkdownLink = (file: FileData) => {
-  return file.is_image
-    ? `![${file.key}](${file.url})`
-    : `[${file.key}](${file.url})`;
-};
 
 const formatShortDate = (d: Date | string) => {
   const date = typeof d === "string" ? new Date(d) : d;
   const now = new Date();
   const diff = now.getTime() - date.getTime();
   if (diff < 86400000) return "Today";
-  if (diff < 604800000)
-    return `${Math.floor(diff / 86400000)}d ago`;
-  return date.toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-  });
+  if (diff < 604800000) return `${Math.floor(diff / 86400000)}d ago`;
+  return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 };
 
-function FileDetailDialog({ file, onDelete }: { file: FileData; onDelete: (key: string) => void }) {
+function FolderCard({
+  folder,
+  onFolderClick,
+  onRenameFolder,
+}: {
+  folder: FolderData;
+  onFolderClick: (path: string) => void;
+  onRenameFolder?: (oldPath: string, newName: string) => void;
+}) {
+  const [renameOpen, setRenameOpen] = useState(false);
+  const [nameDraft, setNameDraft] = useState(folder.name);
+
+  const submitRename = () => {
+    const trimmed = nameDraft.trim();
+    if (trimmed && trimmed !== folder.name && onRenameFolder) {
+      onRenameFolder(folder.path, trimmed);
+    }
+    setRenameOpen(false);
+  };
+
+  return (
+    <>
+      <ContextMenu>
+        <ContextMenuTrigger asChild>
+          <button
+            type="button"
+            className="group flex items-center gap-3 p-3 rounded-lg border bg-card hover:bg-accent/50 transition-colors cursor-pointer text-left w-full"
+            onClick={() => onFolderClick(folder.path)}
+          >
+            <Folder className="h-8 w-8 text-blue-500 group-hover:text-blue-400 transition-colors shrink-0" />
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-medium truncate">{folder.name}</p>
+              <p className="text-[11px] text-muted-foreground">
+                {folder.fileCount} item{folder.fileCount === 1 ? "" : "s"}
+              </p>
+            </div>
+          </button>
+        </ContextMenuTrigger>
+        <ContextMenuContent>
+          <ContextMenuItem onClick={() => onFolderClick(folder.path)}>
+            <FolderOpen className="mr-2 h-4 w-4" />
+            Open
+          </ContextMenuItem>
+          {onRenameFolder ? (
+            <ContextMenuItem
+              onClick={() => {
+                setNameDraft(folder.name);
+                setRenameOpen(true);
+              }}
+            >
+              <Pencil className="mr-2 h-4 w-4" />
+              Rename
+            </ContextMenuItem>
+          ) : null}
+        </ContextMenuContent>
+      </ContextMenu>
+
+      <Dialog open={renameOpen} onOpenChange={setRenameOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Rename folder</DialogTitle>
+          </DialogHeader>
+          <div className="py-3">
+            <Input
+              value={nameDraft}
+              onChange={(e) => setNameDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") submitRename();
+              }}
+            />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setRenameOpen(false)}>
+              Cancel
+            </Button>
+            <Button onClick={submitRename}>Rename</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+function FileCard({
+  file,
+  compact,
+  selected,
+  selectionActive,
+  matchMeta,
+  onToggleSelect,
+  onInspect,
+  onDeleteRequest,
+  onIndexFile,
+}: {
+  file: FileData;
+  compact: boolean;
+  selected: boolean;
+  selectionActive: boolean;
+  matchMeta?: FileMatchMeta;
+  onToggleSelect: (shiftKey: boolean) => void;
+  onInspect: () => void;
+  onDeleteRequest: () => void;
+  onIndexFile: () => void;
+}) {
   const fileName = file.key.split("/").pop() || file.key;
   const { toast } = useToast();
 
@@ -75,334 +193,299 @@ function FileDetailDialog({ file, onDelete }: { file: FileData; onDelete: (key: 
   };
 
   return (
-    <DialogContent className="w-[90vw] h-[90vh] max-w-[90vw] sm:max-w-[90vw] flex flex-col p-0 gap-0 overflow-hidden !top-[5vh] !left-[5vw] !translate-x-0 !translate-y-0">
-      <div className="flex flex-1 min-h-0 flex-col md:flex-row">
-        {/* Left: Preview - 90% usable area (5% padding all sides) */}
-        <div className="flex-1 min-w-0 flex items-center justify-center bg-muted/20 p-[5%]">
-          {file.is_image ? (
-            <img
-              src={webSrc(file, `${VITE_PUBLIC_S3_URL_PREFIX}/${file.key}`)}
-              alt={fileName}
-              className="max-h-full max-w-full w-auto object-contain"
-            />
-          ) : (
-            <File className="w-24 h-24 text-muted-foreground" />
+    <ContextMenu>
+      <ContextMenuTrigger asChild>
+        <div
+          className={cn(
+            "group relative flex flex-col rounded-xl border bg-card overflow-hidden transition-all cursor-pointer",
+            selected
+              ? "ring-2 ring-primary border-primary shadow-sm"
+              : "hover:border-foreground/25 hover:shadow-sm"
           )}
-        </div>
-        {/* Right: Metadata - scrollable */}
-        <div className="w-full md:w-80 md:min-w-[20rem] border-t md:border-t-0 md:border-l flex flex-col min-h-0">
-          <ScrollArea className="flex-1">
-            <div className="p-4 space-y-4">
-              <DialogHeader>
-                <DialogTitle className="text-lg font-medium">
-                  File Detail
-                </DialogTitle>
-              </DialogHeader>
-              <div className="space-y-4">
-                <div>
-                  <p className="text-sm font-medium">File name</p>
-                  <p className="mt-1 break-all text-sm">{file.key}</p>
+        >
+          {/* Multi-select checkbox (top-left) */}
+          <div
+            className={cn(
+              "absolute top-2 left-2 z-20 transition-opacity",
+              selected || selectionActive
+                ? "opacity-100"
+                : "opacity-0 group-hover:opacity-100"
+            )}
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleSelect(e.shiftKey);
+            }}
+          >
+            <div className="rounded bg-background/90 backdrop-blur-xs p-0.5 shadow-xs border">
+              <Checkbox
+                checked={selected}
+                aria-label={`Select ${fileName}`}
+                className="block"
+              />
+            </div>
+          </div>
+
+          {/* Match score / AI badge (bottom-left of thumbnail) */}
+          <button
+            type="button"
+            onClick={(e) => {
+              if (e.metaKey || e.ctrlKey || e.shiftKey) {
+                e.preventDefault();
+                onToggleSelect(e.shiftKey);
+              } else {
+                onInspect();
+              }
+            }}
+            className="flex flex-col w-full text-left"
+          >
+            <div
+              className={cn(
+                "relative flex items-center justify-center overflow-hidden bg-muted/35",
+                compact ? "aspect-square" : "aspect-[4/3]"
+              )}
+            >
+              {file.is_image ? (
+                <BlurhashImage
+                  src={previewSrc(
+                    file,
+                    `${VITE_PUBLIC_S3_URL_PREFIX}/${file.key}`
+                  )}
+                  alt={file.ai_caption || fileName}
+                  blurhash={file.blurhash}
+                  className="h-full w-full"
+                  imgClassName="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                />
+              ) : (
+                <div className="flex flex-col items-center gap-1.5 text-muted-foreground">
+                  <File className="h-10 w-10" />
+                  <span className="text-[10px] font-mono uppercase">
+                    {fileName.split(".").pop()}
+                  </span>
                 </div>
-                <div>
-                  <p className="text-sm font-medium">Link</p>
-                  <div className="flex mt-1 gap-2">
-                    <a
-                      href={file.url}
-                      className="flex-1 min-w-0 break-all text-sm text-blue-600 dark:text-blue-400 hover:underline"
+              )}
+
+              {/* Overlay status pills on thumbnail bottom */}
+              <div className="absolute bottom-1.5 left-1.5 right-1.5 flex items-center justify-between gap-1 pointer-events-none">
+                <div className="flex items-center gap-1 min-w-0">
+                  {matchMeta && matchMeta.score > 0 && matchMeta.score < 1.001 ? (
+                    <Badge className="bg-violet-600/90 text-white border-0 text-[10px] h-5 px-1.5 shadow-xs">
+                      {Math.round(matchMeta.score * 100)}%
+                    </Badge>
+                  ) : file.ai_indexed_at ? (
+                    <span
+                      className="inline-flex items-center justify-center h-5 w-5 rounded-full bg-background/85 backdrop-blur-xs text-violet-500 shadow-xs"
+                      title="AI indexed"
                     >
-                      {file.url}
-                    </a>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="shrink-0"
-                      onClick={() => handleCopy(file.url, "Link")}
-                    >
-                      Copy
-                    </Button>
-                  </div>
+                      <Sparkles className="h-3 w-3" />
+                    </span>
+                  ) : null}
                 </div>
-                <div>
-                  <p className="text-sm font-medium">Markdown</p>
-                  <div className="flex mt-1 gap-2">
-                    <p className="flex-1 min-w-0 p-2 bg-muted rounded text-sm font-mono break-all">
-                      {formatMarkdownLink(file)}
-                    </p>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="shrink-0"
-                      onClick={() =>
-                        handleCopy(formatMarkdownLink(file), "Markdown")
-                      }
-                    >
-                      Copy
-                    </Button>
-                  </div>
-                </div>
-                <div>
-                  <p className="text-sm font-medium">Size</p>
-                  <p className="mt-1 text-sm">{file.size}</p>
-                </div>
-                <div>
-                  <p className="text-sm font-medium">Last modified</p>
-                  <p className="mt-1 text-sm">
-                    {file.last_modified
-                      ? new Date(file.last_modified).toLocaleString()
-                      : "—"}
-                  </p>
-                </div>
-                {file.is_image ? (
-                  <GenerateBlurhash
-                    fileKey={file.key}
-                    uploadId={file.id}
-                    blurhash={file.blurhash}
-                    testId="upload-blurhash"
-                  />
+
+                {file.reference_count > 0 ? (
+                  <Badge
+                    variant="secondary"
+                    className="bg-background/85 backdrop-blur-xs text-[10px] h-5 px-1.5 gap-0.5 shadow-xs"
+                  >
+                    <Link2 className="h-2.5 w-2.5" />
+                    In use
+                  </Badge>
                 ) : null}
               </div>
             </div>
-          </ScrollArea>
-          <div className="p-4 border-t flex gap-2 shrink-0">
-            <Button
-              onClick={() => onDelete(file.key)}
-              variant="destructive"
-              size="sm"
-            >
-              Delete
-            </Button>
-            <DialogClose asChild>
-              <Button type="button" variant="outline" size="sm">
-                Close
-              </Button>
-            </DialogClose>
-          </div>
-        </div>
-      </div>
-    </DialogContent>
-  );
-}
 
-function FolderCard({
-  folder,
-  onFolderClick,
-}: {
-  folder: FolderData & { type: "folder" };
-  onFolderClick: (path: string) => void;
-}) {
-  return (
-    <ContextMenu>
-      <ContextMenuTrigger asChild>
-        <button
-          className="group flex flex-col items-center gap-2 p-4 rounded-lg border bg-card hover:bg-accent/50 transition-colors cursor-pointer text-center w-full"
-          onDoubleClick={() => onFolderClick(folder.path)}
-          onClick={() => onFolderClick(folder.path)}
-        >
-          <Folder className="h-12 w-12 text-blue-500 group-hover:text-blue-400 transition-colors" />
-          <span className="text-sm font-medium truncate w-full">
-            {folder.name}
-          </span>
-          {folder.fileCount > 0 && (
-            <span className="text-xs text-muted-foreground">
-              {folder.fileCount} item{folder.fileCount !== 1 ? "s" : ""}
-            </span>
-          )}
-        </button>
+            {/* Metadata Footer */}
+            <div className={cn("flex flex-col gap-0.5", compact ? "px-2 py-1.5" : "px-2.5 py-2")}>
+              <span className="text-xs font-medium truncate" title={file.key}>
+                {fileName}
+              </span>
+              {!compact && (matchMeta?.matchReason || file.ai_caption) ? (
+                <p className="text-[11px] text-muted-foreground line-clamp-1">
+                  {matchMeta?.matchReason || file.ai_caption}
+                </p>
+              ) : null}
+              <div className="flex items-center justify-between gap-1 text-[10px] text-muted-foreground pt-0.5">
+                <span className="tabular-nums">
+                  {file.size}
+                  {!compact && file.width && file.height
+                    ? ` · ${file.width}×${file.height}`
+                    : ""}
+                </span>
+                {file.last_modified ? (
+                  <span className="shrink-0">{formatShortDate(file.last_modified)}</span>
+                ) : null}
+              </div>
+            </div>
+          </button>
+
+          {/* Kebab menu (top-right) */}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="absolute top-1.5 right-1.5 z-20 h-7 w-7 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity bg-background/85 hover:bg-background shadow-xs"
+                onClick={(e) => e.stopPropagation()}
+                aria-label={`Actions for ${fileName}`}
+              >
+                <MoreVertical className="h-4 w-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onClick={onInspect}>
+                <Eye className="mr-2 h-4 w-4" />
+                Inspect
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => handleCopy(file.url, "URL")}>
+                <Copy className="mr-2 h-4 w-4" />
+                Copy URL
+              </DropdownMenuItem>
+              {file.is_image ? (
+                <>
+                  <DropdownMenuItem
+                    onClick={() =>
+                      handleCopy(formatMarkdownLink(file), "Markdown")
+                    }
+                  >
+                    <ImageIcon className="mr-2 h-4 w-4" />
+                    Copy Markdown
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={onIndexFile}>
+                    <Sparkles className="mr-2 h-4 w-4 text-violet-500" />
+                    {file.ai_indexed_at ? "Re-analyze with AI" : "Analyze with AI"}
+                  </DropdownMenuItem>
+                </>
+              ) : null}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                onClick={onDeleteRequest}
+                className="text-destructive focus:text-destructive"
+              >
+                <Trash2 className="mr-2 h-4 w-4" />
+                Delete
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
       </ContextMenuTrigger>
+
       <ContextMenuContent>
-        <ContextMenuItem onClick={() => onFolderClick(folder.path)}>
-          <FolderOpen className="mr-2 h-4 w-4" />
-          Open
+        <ContextMenuItem onClick={onInspect}>
+          <Eye className="mr-2 h-4 w-4" />
+          Inspect
+        </ContextMenuItem>
+        <ContextMenuItem onClick={() => handleCopy(file.url, "URL")}>
+          <Copy className="mr-2 h-4 w-4" />
+          Copy URL
+        </ContextMenuItem>
+        {file.is_image ? (
+          <>
+            <ContextMenuItem
+              onClick={() => handleCopy(formatMarkdownLink(file), "Markdown")}
+            >
+              <ImageIcon className="mr-2 h-4 w-4" />
+              Copy Markdown
+            </ContextMenuItem>
+            <ContextMenuItem onClick={onIndexFile}>
+              <Sparkles className="mr-2 h-4 w-4 text-violet-500" />
+              {file.ai_indexed_at ? "Re-analyze with AI" : "Analyze with AI"}
+            </ContextMenuItem>
+          </>
+        ) : null}
+        <ContextMenuSeparator />
+        <ContextMenuItem onClick={onDeleteRequest} variant="destructive">
+          <Trash2 className="mr-2 h-4 w-4" />
+          Delete
         </ContextMenuItem>
       </ContextMenuContent>
     </ContextMenu>
   );
 }
 
-function FileCard({
-  file,
-  onDelete,
-}: {
-  file: FileData & { type: "file" };
-  onDelete: (key: string) => void;
-}) {
-  const fileName = file.key.split("/").pop() || file.key;
-  const { toast } = useToast();
-
-  const handleCopy = (text: string, label: string) => {
-    navigator.clipboard
-      .writeText(text)
-      .then(() =>
-        toast({ title: "Copied", description: `${label} copied to clipboard` })
-      )
-      .catch(() =>
-        toast({ title: "Failed to copy", variant: "destructive" })
-      );
-  };
-
-  return (
-    <Dialog>
-      <ContextMenu>
-        <ContextMenuTrigger asChild>
-          <div className="group relative flex flex-col rounded-lg border bg-card overflow-hidden hover:bg-accent/50 transition-colors cursor-pointer">
-            <DialogTrigger asChild>
-              <button className="flex flex-col w-full text-left">
-                {/* Upper: Preview (~70-75%) */}
-                <div className="relative aspect-[4/3] flex items-center justify-center overflow-hidden bg-muted/30">
-                  {file.is_image ? (
-                    <BlurhashImage
-                      src={previewSrc(file, `${VITE_PUBLIC_S3_URL_PREFIX}/${file.key}`)}
-                      alt={fileName}
-                      blurhash={file.blurhash}
-                      className="h-full w-full"
-                      imgClassName="h-full w-full object-cover"
-                    />
-                  ) : (
-                    <File className="h-12 w-12 text-muted-foreground" />
-                  )}
-                </div>
-                {/* Lower: Metadata (~25-30%) */}
-                <div className="px-2 py-1.5 flex flex-col gap-0.5">
-                  <span className="text-xs truncate">{fileName}</span>
-                  <div className="flex items-center justify-between gap-1 text-[10px] text-muted-foreground">
-                    <span>{file.size}</span>
-                    {file.last_modified && (
-                      <span>{formatShortDate(file.last_modified)}</span>
-                    )}
-                  </div>
-                </div>
-              </button>
-            </DialogTrigger>
-
-            {/* Kebab menu overlaid on preview (top-right) */}
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="absolute top-1 right-1 h-7 w-7 opacity-0 group-hover:opacity-100 transition-opacity bg-background/80 hover:bg-background"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <MoreVertical className="h-4 w-4" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem onClick={() => handleCopy(file.url, "URL")}>
-                  <Copy className="mr-2 h-4 w-4" />
-                  Copy URL
-                </DropdownMenuItem>
-                {file.is_image && (
-                  <DropdownMenuItem
-                    onClick={() =>
-                      handleCopy(formatMarkdownLink(file), "Markdown")
-                    }
-                  >
-                    <Image className="mr-2 h-4 w-4" />
-                    Copy Markdown
-                  </DropdownMenuItem>
-                )}
-                <DropdownMenuItem
-                  onClick={() => onDelete(file.key)}
-                  className="text-destructive"
-                >
-                  <Trash2 className="mr-2 h-4 w-4" />
-                  Delete
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-        </ContextMenuTrigger>
-
-        <ContextMenuContent>
-          <ContextMenuItem onClick={() => handleCopy(file.url, "URL")}>
-            <Copy className="mr-2 h-4 w-4" />
-            Copy URL
-          </ContextMenuItem>
-          {file.is_image && (
-            <ContextMenuItem
-              onClick={() =>
-                handleCopy(formatMarkdownLink(file), "Markdown")
-              }
-            >
-              <Image className="mr-2 h-4 w-4" />
-              Copy Markdown
-            </ContextMenuItem>
-          )}
-          <ContextMenuSeparator />
-          <ContextMenuItem
-            onClick={() => onDelete(file.key)}
-            variant="destructive"
-          >
-            <Trash2 className="mr-2 h-4 w-4" />
-            Delete
-          </ContextMenuItem>
-        </ContextMenuContent>
-      </ContextMenu>
-
-      <FileDetailDialog file={file} onDelete={onDelete} />
-    </Dialog>
-  );
-}
-
 export function FileGrid({
-  data,
-  onDelete,
+  folders,
+  files,
+  density = "comfortable",
+  selectedKeys,
+  matchMetaByKey,
+  onToggleSelect,
+  onInspectFile,
+  onDeleteRequest,
+  onIndexFile,
   onFolderClick,
+  onRenameFolder,
   isLoading = false,
 }: FileGridProps) {
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center h-48 text-muted-foreground">
-        Loading...
+      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 py-2">
+        {Array.from({ length: 10 }).map((_, idx) => (
+          <div
+            key={idx}
+            className="rounded-xl border bg-muted/30 animate-pulse aspect-[4/3]"
+          />
+        ))}
       </div>
     );
   }
 
-  if (data.length === 0) {
+  if (folders.length === 0 && files.length === 0) {
     return null;
   }
 
-  const folders = data.filter(
-    (item): item is FolderData & { type: "folder" } => item.type === "folder"
-  );
-  const files = data.filter(
-    (item): item is FileData & { type: "file" } => item.type === "file"
-  );
+  const compact = density === "compact";
+  const selectionActive = selectedKeys.size > 0;
 
   return (
-    <div className="space-y-6 pb-4">
-      {folders.length > 0 && (
+    <div className="space-y-6 pb-20">
+      {folders.length > 0 ? (
         <div>
-          <h3 className="text-sm font-medium text-muted-foreground mb-3">
-            Folders
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2.5">
+            Folders ({folders.length})
           </h3>
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2.5">
             {folders.map((folder) => (
               <FolderCard
                 key={folder.path}
                 folder={folder}
                 onFolderClick={onFolderClick}
+                onRenameFolder={onRenameFolder}
               />
             ))}
           </div>
         </div>
-      )}
-      {files.length > 0 && (
+      ) : null}
+
+      {files.length > 0 ? (
         <div>
-          <h3 className="text-sm font-medium text-muted-foreground mb-3">
-            Files
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2.5">
+            Files ({files.length})
           </h3>
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3">
+          <div
+            className={cn(
+              "grid gap-3",
+              compact
+                ? "grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-7 xl:grid-cols-8"
+                : "grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6"
+            )}
+          >
             {files.map((file) => (
               <FileCard
                 key={file.key}
                 file={file}
-                onDelete={onDelete}
+                compact={compact}
+                selected={selectedKeys.has(file.key)}
+                selectionActive={selectionActive}
+                matchMeta={matchMetaByKey?.get(file.key)}
+                onToggleSelect={(shiftKey) => onToggleSelect(file.key, shiftKey)}
+                onInspect={() => onInspectFile(file)}
+                onDeleteRequest={() => onDeleteRequest(file)}
+                onIndexFile={() => onIndexFile(file)}
               />
             ))}
           </div>
         </div>
-      )}
+      ) : null}
     </div>
   );
 }

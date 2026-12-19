@@ -29,6 +29,12 @@ export type ActivityResponse = {
     live: boolean;
 };
 
+export type AgentSearchStepResponse = {
+    tool: string;
+    summary: string;
+    result_count: number;
+};
+
 export type AllWorkersStatusResponse = {
     workers: Array<WorkerStatusResponse>;
     is_running: boolean;
@@ -130,6 +136,20 @@ export type AuthorizationServerMetadata = {
     code_challenge_methods_supported: Array<string>;
     token_endpoint_auth_methods_supported: Array<string>;
     scopes_supported: Array<string>;
+};
+
+export type BatchDeleteFailureResponse = {
+    key: string;
+    reason: string;
+};
+
+export type BatchDeleteRequest = {
+    keys: Array<string>;
+};
+
+export type BatchDeleteResponse = {
+    deleted: Array<string>;
+    failed: Array<BatchDeleteFailureResponse>;
 };
 
 export type CountPointResponse = {
@@ -357,6 +377,7 @@ export type FileDataResponse = {
     size_raw: number;
     url: string;
     is_image: boolean;
+    content_type: string;
     id?: string | null;
     blurhash?: string | null;
     width?: number | null;
@@ -369,6 +390,32 @@ export type FileDataResponse = {
      * Small rendition for grids and thumbnails.
      */
     preview_url?: string | null;
+    /**
+     * Concise AI-generated alt text / caption for the image.
+     */
+    ai_caption?: string | null;
+    /**
+     * Detailed AI-generated visual description used for semantic search.
+     */
+    ai_description?: string | null;
+    /**
+     * Normalized AI search tags.
+     */
+    ai_tags?: Array<string>;
+    /**
+     * Timestamp when AI vision & embedding indexing last ran.
+     */
+    ai_indexed_at?: string | null;
+    /**
+     * Number of articles, pages, projects, or profiles referencing this file.
+     */
+    reference_count: number;
+};
+
+export type FileSearchHitResponse = {
+    file: FileDataResponse;
+    score: number;
+    match_reason: string;
 };
 
 export type FolderDataResponse = {
@@ -486,6 +533,21 @@ export type ImportFileRequest = {
      * extension, one is added from the image type.
      */
     key: string;
+};
+
+export type IndexFilesRequest = {
+    id?: string | null;
+    key?: string | null;
+    prefix?: string | null;
+    force?: boolean;
+    limit?: number | null;
+};
+
+export type IndexFilesResponse = {
+    indexed: number;
+    skipped: number;
+    failed: number;
+    files: Array<FileDataResponse>;
 };
 
 export type InsightListResponse = {
@@ -711,6 +773,8 @@ export type OrganizationUpdateRequest = {
     } | null;
     meta_description?: string | null;
 };
+
+export type OrientationFilterDto = 'landscape' | 'portrait' | 'square';
 
 export type PageCreateRequest = {
     slug?: string;
@@ -953,6 +1017,34 @@ export type ScrapeSourceRequest = {
     url: string;
 };
 
+export type SearchFilesRequest = {
+    query?: string;
+    mode?: SearchModeDto;
+    prefix?: string | null;
+    only_images?: boolean;
+    unused_only?: boolean;
+    indexed_only?: boolean;
+    tags?: Array<string>;
+    orientation?: null | OrientationFilterDto;
+    min_size?: number | null;
+    max_size?: number | null;
+    sort?: SearchSortDto;
+    limit?: number | null;
+};
+
+export type SearchFilesResponse = {
+    mode_used: SearchModeDto;
+    fallback_used: boolean;
+    answer?: string | null;
+    steps?: Array<AgentSearchStepResponse>;
+    hits: Array<FileSearchHitResponse>;
+    total: number;
+};
+
+export type SearchModeDto = 'hybrid' | 'semantic' | 'keyword' | 'agentic';
+
+export type SearchSortDto = 'relevance' | 'newest' | 'oldest' | 'largest' | 'smallest' | 'name';
+
 export type SearchSourcesResponse = {
     sources: Array<SourceResponse>;
     query: string;
@@ -1014,6 +1106,16 @@ export type SourcesResponse = {
 export type StopWorkerResponse = {
     stopped: boolean;
     message: string;
+};
+
+export type StorageStatsResponse = {
+    total_files: number;
+    total_images: number;
+    total_bytes: number;
+    indexed_images: number;
+    unindexed_images: number;
+    unused_files: number;
+    top_tags: Array<TagCountResponse>;
 };
 
 export type SuccessFlag = {
@@ -1116,6 +1218,13 @@ export type SuccessResponseArticleVersionResponse = {
     };
 };
 
+export type SuccessResponseBatchDeleteResponse = {
+    data: {
+        deleted: Array<string>;
+        failed: Array<BatchDeleteFailureResponse>;
+    };
+};
+
 export type SuccessResponseCountResponse = {
     data: {
         count: number;
@@ -1194,6 +1303,50 @@ export type SuccessResponseDeleteArticleResponse = {
     };
 };
 
+export type SuccessResponseFileDataResponse = {
+    data: {
+        key: string;
+        last_modified: string;
+        size: string;
+        size_raw: number;
+        url: string;
+        is_image: boolean;
+        content_type: string;
+        id?: string | null;
+        blurhash?: string | null;
+        width?: number | null;
+        height?: number | null;
+        /**
+         * Resized rendition for article and page bodies.
+         */
+        web_url?: string | null;
+        /**
+         * Small rendition for grids and thumbnails.
+         */
+        preview_url?: string | null;
+        /**
+         * Concise AI-generated alt text / caption for the image.
+         */
+        ai_caption?: string | null;
+        /**
+         * Detailed AI-generated visual description used for semantic search.
+         */
+        ai_description?: string | null;
+        /**
+         * Normalized AI search tags.
+         */
+        ai_tags?: Array<string>;
+        /**
+         * Timestamp when AI vision & embedding indexing last ran.
+         */
+        ai_indexed_at?: string | null;
+        /**
+         * Number of articles, pages, projects, or profiles referencing this file.
+         */
+        reference_count: number;
+    };
+};
+
 export type SuccessResponseGenerateArticleResponse = {
     data: {
         article: Article;
@@ -1257,6 +1410,15 @@ export type SuccessResponseImageGenerationStatus = {
         outputUrl: string;
         request_id: string;
         output_url: string;
+    };
+};
+
+export type SuccessResponseIndexFilesResponse = {
+    data: {
+        indexed: number;
+        skipped: number;
+        failed: number;
+        files: Array<FileDataResponse>;
     };
 };
 
@@ -1492,6 +1654,17 @@ export type SuccessResponseRunningWorkersResponse = {
     };
 };
 
+export type SuccessResponseSearchFilesResponse = {
+    data: {
+        mode_used: SearchModeDto;
+        fallback_used: boolean;
+        answer?: string | null;
+        steps?: Array<AgentSearchStepResponse>;
+        hits: Array<FileSearchHitResponse>;
+        total: number;
+    };
+};
+
 export type SuccessResponseSearchSourcesResponse = {
     data: {
         sources: Array<SourceResponse>;
@@ -1542,6 +1715,18 @@ export type SuccessResponseStopWorkerResponse = {
     data: {
         stopped: boolean;
         message: string;
+    };
+};
+
+export type SuccessResponseStorageStatsResponse = {
+    data: {
+        total_files: number;
+        total_images: number;
+        total_bytes: number;
+        indexed_images: number;
+        unindexed_images: number;
+        unused_files: number;
+        top_tags: Array<TagCountResponse>;
     };
 };
 
@@ -1845,6 +2030,11 @@ export type SyncStatsResponse = {
     missing: Array<string>;
 };
 
+export type TagCountResponse = {
+    tag: string;
+    count: number;
+};
+
 export type TagData = {
     article_id: string;
     tag_id: number;
@@ -1959,6 +2149,14 @@ export type UpdateArticle = {
      */
     external_url?: string | null;
     image_upload_id?: string | null;
+};
+
+export type UpdateFileMetadataRequest = {
+    id?: string | null;
+    key?: string | null;
+    ai_caption?: string | null;
+    ai_description?: string | null;
+    ai_tags?: Array<string>;
 };
 
 export type UpdateFolderRequest = {
@@ -4566,6 +4764,27 @@ export type GetVisitorResponses = {
 
 export type GetVisitorResponse = GetVisitorResponses[keyof GetVisitorResponses];
 
+export type BatchDeleteStorageFilesData = {
+    body: BatchDeleteRequest;
+    path?: never;
+    query?: never;
+    url: '/storage/batch-delete';
+};
+
+export type BatchDeleteStorageFilesErrors = {
+    400: ErrorEnvelope;
+    401: ErrorEnvelope;
+    500: ErrorEnvelope;
+};
+
+export type BatchDeleteStorageFilesError = BatchDeleteStorageFilesErrors[keyof BatchDeleteStorageFilesErrors];
+
+export type BatchDeleteStorageFilesResponses = {
+    200: SuccessResponseBatchDeleteResponse;
+};
+
+export type BatchDeleteStorageFilesResponse = BatchDeleteStorageFilesResponses[keyof BatchDeleteStorageFilesResponses];
+
 export type GenerateStorageBlurhashData = {
     body: GenerateBlurhashRequest;
     path?: never;
@@ -4671,6 +4890,93 @@ export type ImportStorageFileResponses = {
 };
 
 export type ImportStorageFileResponse = ImportStorageFileResponses[keyof ImportStorageFileResponses];
+
+export type IndexStorageFilesData = {
+    body: IndexFilesRequest;
+    path?: never;
+    query?: never;
+    url: '/storage/index';
+};
+
+export type IndexStorageFilesErrors = {
+    400: ErrorEnvelope;
+    401: ErrorEnvelope;
+    404: ErrorEnvelope;
+    500: ErrorEnvelope;
+};
+
+export type IndexStorageFilesError = IndexStorageFilesErrors[keyof IndexStorageFilesErrors];
+
+export type IndexStorageFilesResponses = {
+    200: SuccessResponseIndexFilesResponse;
+};
+
+export type IndexStorageFilesResponse = IndexStorageFilesResponses[keyof IndexStorageFilesResponses];
+
+export type UpdateStorageFileMetadataData = {
+    body: UpdateFileMetadataRequest;
+    path?: never;
+    query?: never;
+    url: '/storage/metadata';
+};
+
+export type UpdateStorageFileMetadataErrors = {
+    400: ErrorEnvelope;
+    401: ErrorEnvelope;
+    404: ErrorEnvelope;
+    500: ErrorEnvelope;
+};
+
+export type UpdateStorageFileMetadataError = UpdateStorageFileMetadataErrors[keyof UpdateStorageFileMetadataErrors];
+
+export type UpdateStorageFileMetadataResponses = {
+    200: SuccessResponseFileDataResponse;
+};
+
+export type UpdateStorageFileMetadataResponse = UpdateStorageFileMetadataResponses[keyof UpdateStorageFileMetadataResponses];
+
+export type SearchStorageFilesData = {
+    body: SearchFilesRequest;
+    path?: never;
+    query?: never;
+    url: '/storage/search';
+};
+
+export type SearchStorageFilesErrors = {
+    400: ErrorEnvelope;
+    401: ErrorEnvelope;
+    500: ErrorEnvelope;
+};
+
+export type SearchStorageFilesError = SearchStorageFilesErrors[keyof SearchStorageFilesErrors];
+
+export type SearchStorageFilesResponses = {
+    200: SuccessResponseSearchFilesResponse;
+};
+
+export type SearchStorageFilesResponse = SearchStorageFilesResponses[keyof SearchStorageFilesResponses];
+
+export type GetStorageStatsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        prefix?: string;
+    };
+    url: '/storage/stats';
+};
+
+export type GetStorageStatsErrors = {
+    401: ErrorEnvelope;
+    500: ErrorEnvelope;
+};
+
+export type GetStorageStatsError = GetStorageStatsErrors[keyof GetStorageStatsErrors];
+
+export type GetStorageStatsResponses = {
+    200: SuccessResponseStorageStatsResponse;
+};
+
+export type GetStorageStatsResponse = GetStorageStatsResponses[keyof GetStorageStatsResponses];
 
 export type UploadStorageFileData = {
     body: UploadFileRequest;

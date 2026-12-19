@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
@@ -5,6 +7,21 @@ use uuid::Uuid;
 use crate::error::AppError;
 
 use super::{ImageAsset, UploadFile, UploadListing};
+
+#[derive(Debug, Clone)]
+pub struct AiMetadataUpdate {
+    pub caption: Option<String>,
+    pub description: Option<String>,
+    pub tags: Vec<String>,
+    pub embedding: Option<Vec<f32>>,
+    pub indexed_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone)]
+pub struct SemanticCandidate {
+    pub listing: UploadListing,
+    pub similarity: f32,
+}
 
 #[async_trait]
 pub trait UploadRepository: Send + Sync {
@@ -31,6 +48,32 @@ pub trait UploadRepository: Send + Sync {
     async fn find_by_public_urls(&self, urls: &[String]) -> Result<Vec<UploadFile>, AppError>;
     async fn delete_by_key(&self, key: &str) -> Result<(), AppError>;
     async fn is_referenced(&self, id: Uuid) -> Result<bool, AppError>;
+    async fn reference_counts(&self, ids: &[Uuid]) -> Result<HashMap<Uuid, i64>, AppError> {
+        let mut counts = HashMap::new();
+        for &id in ids {
+            if self.is_referenced(id).await? {
+                counts.insert(id, 1);
+            }
+        }
+        Ok(counts)
+    }
+    async fn update_ai_metadata(
+        &self,
+        id: Uuid,
+        update: AiMetadataUpdate,
+    ) -> Result<Option<UploadFile>, AppError> {
+        let _ = (id, update);
+        Ok(None)
+    }
+    async fn search_by_embedding(
+        &self,
+        directory: &str,
+        embedding: &[f32],
+        limit: usize,
+    ) -> Result<Vec<SemanticCandidate>, AppError> {
+        let _ = (directory, embedding, limit);
+        Ok(Vec::new())
+    }
     async fn rename_prefix(
         &self,
         old_prefix: &str,

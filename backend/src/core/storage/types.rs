@@ -130,6 +130,10 @@ pub struct UploadFile {
     pub created_by: Option<Uuid>,
     pub web: Option<StoredVariant>,
     pub preview: Option<StoredVariant>,
+    pub ai_caption: Option<String>,
+    pub ai_description: Option<String>,
+    pub ai_tags: Vec<String>,
+    pub ai_indexed_at: Option<DateTime<Utc>>,
 }
 
 impl UploadFile {
@@ -184,6 +188,7 @@ pub struct FileData {
     pub size_raw: i64,
     pub url: String,
     pub is_image: bool,
+    pub content_type: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub id: Option<Uuid>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -196,6 +201,15 @@ pub struct FileData {
     pub web_url: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub preview_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ai_caption: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ai_description: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ai_tags: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ai_indexed_at: Option<DateTime<Utc>>,
+    pub reference_count: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

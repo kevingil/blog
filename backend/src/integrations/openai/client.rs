@@ -24,6 +24,11 @@ use crate::{
             },
         },
         source,
+        storage::{
+            AgentFilterInput, AgentSearchStep, AgenticSearchOutput, AgenticSearchPlanner,
+            AgenticSearchSelection, ImageAnalysis, ImageEmbeddingProvider, ImageVisionAnalyzer,
+            StorageAgentToolbox, normalize_tags,
+        },
     },
     error::AppError,
 };
@@ -31,6 +36,8 @@ use crate::{
 const DEFAULT_BASE_URL: &str = "https://api.openai.com/v1";
 const DEFAULT_EMBEDDING_MODEL: &str = "text-embedding-3-small";
 const DEFAULT_GENERATION_MODEL: &str = "gpt-5-2025-08-07";
+const DEFAULT_VISION_MODEL: &str = "gpt-4.1-mini";
+const DEFAULT_SEARCH_AGENT_MODEL: &str = "gpt-4.1-mini";
 const COPILOT_MODEL_ID: &str = "gpt-6.1-sol";
 const COPILOT_API_MODEL: &str = "gpt-6.1-sol";
 const COPILOT_MAX_OUTPUT_TOKENS: i64 = 16_384;
@@ -483,6 +490,566 @@ impl TextGenerationPort for OpenAiClient {
     async fn generate_text(&self, instructions: &str, input: &str) -> Result<String, AppError> {
         OpenAiClient::generate_text(self, instructions, input).await
     }
+}
+
+#[async_trait]
+impl ImageEmbeddingProvider for OpenAiClient {
+    async fn generate_embedding(&self, text: &str) -> Result<Vec<f32>, AppError> {
+        OpenAiClient::generate_embedding(self, text).await
+    }
+}
+
+#[async_trait]
+impl ImageVisionAnalyzer for OpenAiClient {
+    async fn analyze_image(
+        &self,
+        bytes: &[u8],
+        content_type: &str,
+        filename: &str,
+        directory: &str,
+    ) -> Result<ImageAnalysis, AppError> {
+        if !self.is_configured() {
+            return Err(AppError::external("OpenAI client is not configured"));
+        }
+        if bytes.is_empty() {
+            return Err(AppError::InvalidInput("image payload is empty".to_owned()));
+        }
+        let mime = if content_type.starts_with("image/") {
+            content_type
+        } else {
+            "image/jpeg"
+        };
+        let prompt = format!(
+            "Analyze this uploaded image (filename: {filename}, folder: {directory}). \
+             Respond with ONLY valid JSON matching this schema: \
+             {{\"caption\": \"concise 1-sentence alt text under 15 words\", \
+               \"description\": \"2-3 sentences describing subjects, setting, lighting, mood, dominant colors, composition, and any visible text\", \
+               \"tags\": [\"5 to 12 concise lowercase search keywords\"]}}."
+        );
+        let input = serde_json::json!([{
+            "type": "message",
+            "role": "user",
+            "content": [
+                {
+                    "type": "input_text",
+                    "text": prompt,
+                },
+                {
+                    "type": "input_image",
+                    "image_url": format!("data:{mime};base64,{}", STANDARD.encode(bytes)),
+                    "detail": "low",
+                }
+            ]
+        }]);
+        let response = self
+            .client
+            .post(format!("{}/responses", self.base_url))
+            .bearer_auth(self.api_key.expose_secret())
+            .json(&ResponseRequest {
+                model: DEFAULT_VISION_MODEL,
+                instructions: "You are a precise image cataloging assistant. Always return strict JSON with caption, description, and tags fields and nothing else.".to_owned(),
+                input,
+                store: Some(false),
+                stream: false,
+                tools: Vec::new(),
+                max_output_tokens: Some(450),
+                reasoning: None,
+            })
+            .send()
+            .await
+            .map_err(AppError::external)?;
+        if !response.status().is_success() {
+            return Err(AppError::external(format!(
+                "upstream returned {}",
+                response.status()
+            )));
+        }
+        let body: ResponseBody = response.json().await.map_err(AppError::external)?;
+        let raw_text = extract_response_text(&body);
+        parse_image_analysis(&raw_text)
+    }
+}
+
+#[async_trait]
+impl AgenticSearchPlanner for OpenAiClient {
+    async fn search(
+        &self,
+        query: &str,
+        prefix: Option<&str>,
+        toolbox: Arc<dyn StorageAgentToolbox>,
+        cancellation: tokio_util::sync::CancellationToken,
+    ) -> Result<AgenticSearchOutput, AppError> {
+        if !self.is_configured() {
+            return Err(AppError::external("OpenAI client is not configured"));
+        }
+        let instructions = "You are an agentic media library search assistant for a blog CMS. \
+            Use the provided tools to find the best matching images or files for the user's request. \
+            You can call `library_overview` to see folders and top tags, `semantic_search_images` with one or more refined visual queries, \
+            and `filter_files` to filter by orientation (landscape/portrait/square), tags, folder prefix, dimensions, or unused status. \
+            When you have enough evidence, respond with ONLY valid JSON: \
+            {\"answer\": \"1-2 concise sentences summarizing what you found\", \
+             \"selections\": [{\"key\": \"exact s3 key from tool results\", \"reason\": \"short reason why it matches\"}]}. \
+            Never invent keys that were not returned by a tool.";
+
+        let scope = prefix
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .unwrap_or("(all folders)");
+        let mut input_items = vec![serde_json::json!({
+            "type": "message",
+            "role": "user",
+            "content": [{
+                "type": "input_text",
+                "text": format!("Search scope: {scope}\nUser query: {query}")
+            }]
+        })];
+        let tools = storage_search_tools();
+        let mut steps = Vec::new();
+        let mut gathered_keys: Vec<(String, String)> = Vec::new();
+        const MAX_TURNS: usize = 4;
+
+        for turn in 0..MAX_TURNS {
+            let allow_tools = turn + 1 < MAX_TURNS;
+            let request = self
+                .client
+                .post(format!("{}/responses", self.base_url))
+                .bearer_auth(self.api_key.expose_secret())
+                .timeout(Duration::from_secs(30))
+                .json(&ResponseRequest {
+                    model: DEFAULT_SEARCH_AGENT_MODEL,
+                    instructions: instructions.to_owned(),
+                    input: serde_json::Value::Array(input_items.clone()),
+                    store: Some(false),
+                    stream: false,
+                    tools: if allow_tools { tools.clone() } else { Vec::new() },
+                    max_output_tokens: Some(900),
+                    reasoning: None,
+                })
+                .send();
+            let response = tokio::select! {
+                biased;
+                () = cancellation.cancelled() => return Err(AppError::internal("search cancelled")),
+                response = request => response.map_err(AppError::external)?,
+            };
+            if !response.status().is_success() {
+                return Err(AppError::external(format!(
+                    "upstream returned {}",
+                    response.status()
+                )));
+            }
+            let body: ResponseBody = response.json().await.map_err(AppError::external)?;
+            let calls: Vec<&ResponseOutput> = body
+                .output
+                .iter()
+                .filter(|item| item.output_type == "function_call")
+                .collect();
+            if calls.is_empty() {
+                let raw_text = extract_response_text(&body);
+                return Ok(parse_agentic_search_output(&raw_text, steps, gathered_keys));
+            }
+
+            for call in calls {
+                input_items.push(serde_json::json!({
+                    "type": "function_call",
+                    "call_id": call.call_id,
+                    "name": call.name,
+                    "arguments": call.arguments,
+                }));
+                let (step, tool_payload, new_keys) =
+                    execute_storage_agent_tool(&toolbox, &call.name, &call.arguments, prefix).await;
+                steps.push(step);
+                for (key, reason) in new_keys {
+                    if !gathered_keys.iter().any(|(existing, _)| existing == &key) {
+                        gathered_keys.push((key, reason));
+                    }
+                }
+                input_items.push(serde_json::json!({
+                    "type": "function_call_output",
+                    "call_id": call.call_id,
+                    "output": tool_payload.to_string(),
+                }));
+            }
+        }
+
+        Ok(AgenticSearchOutput {
+            answer: format!("Found {} candidate files across {} search steps.", gathered_keys.len(), steps.len()),
+            selections: gathered_keys
+                .into_iter()
+                .map(|(key, reason)| AgenticSearchSelection { key, reason })
+                .collect(),
+            steps,
+        })
+    }
+}
+
+fn extract_response_text(body: &ResponseBody) -> String {
+    body.output
+        .iter()
+        .flat_map(|item| item.content.iter())
+        .filter_map(|content| content.text.as_deref())
+        .collect::<Vec<_>>()
+        .join("")
+}
+
+fn strip_json_fence(raw: &str) -> &str {
+    let trimmed = raw.trim();
+    if let Some(rest) = trimmed.strip_prefix("```json") {
+        rest.trim().trim_end_matches("```").trim()
+    } else if let Some(rest) = trimmed.strip_prefix("```") {
+        rest.trim().trim_end_matches("```").trim()
+    } else {
+        trimmed
+    }
+}
+
+#[derive(Deserialize)]
+struct RawImageAnalysis {
+    #[serde(default)]
+    caption: String,
+    #[serde(default)]
+    description: String,
+    #[serde(default)]
+    tags: Vec<String>,
+}
+
+fn parse_image_analysis(raw: &str) -> Result<ImageAnalysis, AppError> {
+    let cleaned = strip_json_fence(raw);
+    let parsed: RawImageAnalysis = serde_json::from_str(cleaned).map_err(|error| {
+        AppError::external(format!("vision model returned invalid JSON: {error}"))
+    })?;
+    let caption = parsed.caption.trim().to_owned();
+    let description = parsed.description.trim().to_owned();
+    if caption.is_empty() && description.is_empty() {
+        return Err(AppError::external("vision model returned an empty analysis"));
+    }
+    let caption = if parsed.caption.trim().is_empty() {
+        description.chars().take(120).collect()
+    } else {
+        parsed.caption.trim().to_owned()
+    };
+    let description = if description.is_empty() {
+        caption.clone()
+    } else {
+        description
+    };
+    Ok(ImageAnalysis {
+        caption,
+        description,
+        tags: normalize_tags(parsed.tags),
+    })
+}
+
+#[derive(Deserialize)]
+struct RawAgenticOutput {
+    #[serde(default)]
+    answer: String,
+    #[serde(default)]
+    selections: Vec<RawAgentSelection>,
+}
+
+#[derive(Deserialize)]
+struct RawAgentSelection {
+    key: String,
+    #[serde(default)]
+    reason: String,
+}
+
+fn parse_agentic_search_output(
+    raw: &str,
+    steps: Vec<AgentSearchStep>,
+    fallback_keys: Vec<(String, String)>,
+) -> AgenticSearchOutput {
+    let cleaned = strip_json_fence(raw);
+    if let Ok(parsed) = serde_json::from_str::<RawAgenticOutput>(cleaned) {
+        let selections = parsed
+            .selections
+            .into_iter()
+            .filter(|item| !item.key.trim().is_empty())
+            .map(|item| AgenticSearchSelection {
+                key: item.key.trim().to_owned(),
+                reason: item.reason.trim().to_owned(),
+            })
+            .collect::<Vec<_>>();
+        return AgenticSearchOutput {
+            answer: parsed.answer.trim().to_owned(),
+            selections,
+            steps,
+        };
+    }
+    AgenticSearchOutput {
+        answer: raw.trim().to_owned(),
+        selections: fallback_keys
+            .into_iter()
+            .map(|(key, reason)| AgenticSearchSelection { key, reason })
+            .collect(),
+        steps,
+    }
+}
+
+fn storage_search_tools() -> Vec<serde_json::Value> {
+    vec![
+        serde_json::json!({
+            "type": "function",
+            "name": "library_overview",
+            "description": "Inspect folders, file counts, AI-indexed counts, unused counts, and top tags in the library.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "prefix": {"type": ["string", "null"], "description": "Optional folder prefix"}
+                },
+                "required": ["prefix"],
+                "additionalProperties": false
+            },
+            "strict": true
+        }),
+        serde_json::json!({
+            "type": "function",
+            "name": "semantic_search_images",
+            "description": "Run hybrid pgvector semantic + keyword search across uploaded files and AI image descriptions.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Visual or conceptual search query"},
+                    "prefix": {"type": ["string", "null"], "description": "Optional folder prefix"},
+                    "limit": {"type": ["integer", "null"], "description": "Max results (1-20)"}
+                },
+                "required": ["query", "prefix", "limit"],
+                "additionalProperties": false
+            },
+            "strict": true
+        }),
+        serde_json::json!({
+            "type": "function",
+            "name": "filter_files",
+            "description": "Filter files by metadata: folder prefix, AI tags, image orientation (landscape/portrait/square), minimum width, unused status, or byte size.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "prefix": {"type": ["string", "null"]},
+                    "tags": {"type": ["array", "null"], "items": {"type": "string"}},
+                    "orientation": {"type": ["string", "null"], "enum": ["landscape", "portrait", "square", null]},
+                    "only_images": {"type": ["boolean", "null"]},
+                    "unused_only": {"type": ["boolean", "null"]},
+                    "min_width": {"type": ["integer", "null"]},
+                    "min_size": {"type": ["integer", "null"]},
+                    "max_size": {"type": ["integer", "null"]},
+                    "limit": {"type": ["integer", "null"]}
+                },
+                "required": ["prefix", "tags", "orientation", "only_images", "unused_only", "min_width", "min_size", "max_size", "limit"],
+                "additionalProperties": false
+            },
+            "strict": true
+        }),
+    ]
+}
+
+async fn execute_storage_agent_tool(
+    toolbox: &Arc<dyn StorageAgentToolbox>,
+    name: &str,
+    arguments: &str,
+    default_prefix: Option<&str>,
+) -> (AgentSearchStep, serde_json::Value, Vec<(String, String)>) {
+    let args: serde_json::Value =
+        serde_json::from_str(arguments).unwrap_or_else(|_| serde_json::json!({}));
+    match name {
+        "library_overview" => {
+            let prefix = args
+                .get("prefix")
+                .and_then(serde_json::Value::as_str)
+                .or(default_prefix);
+            match toolbox.library_overview(prefix).await {
+                Ok(overview) => {
+                    let count = overview
+                        .get("stats")
+                        .and_then(|s| s.get("total_files"))
+                        .and_then(serde_json::Value::as_u64)
+                        .unwrap_or(0) as usize;
+                    (
+                        AgentSearchStep {
+                            tool: "library_overview".to_owned(),
+                            summary: format!(
+                                "Inspected library overview ({} files)",
+                                count
+                            ),
+                            result_count: count,
+                        },
+                        overview,
+                        Vec::new(),
+                    )
+                }
+                Err(error) => (
+                    AgentSearchStep {
+                        tool: "library_overview".to_owned(),
+                        summary: format!("Overview failed: {error}"),
+                        result_count: 0,
+                    },
+                    serde_json::json!({"error": error.to_string()}),
+                    Vec::new(),
+                ),
+            }
+        }
+        "semantic_search_images" => {
+            let query = args
+                .get("query")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default();
+            let prefix = args
+                .get("prefix")
+                .and_then(serde_json::Value::as_str)
+                .or(default_prefix);
+            let limit = args
+                .get("limit")
+                .and_then(serde_json::Value::as_u64)
+                .map(|value| value as usize)
+                .unwrap_or(12);
+            match toolbox.semantic_search(query, prefix, limit).await {
+                Ok(hits) => {
+                    let count = hits.len();
+                    let keys = hits
+                        .iter()
+                        .map(|hit| (hit.file.key.clone(), hit.match_reason.clone()))
+                        .collect();
+                    let payload = serde_json::json!({
+                        "hits": hits.iter().map(compact_hit_json).collect::<Vec<_>>()
+                    });
+                    (
+                        AgentSearchStep {
+                            tool: "semantic_search_images".to_owned(),
+                            summary: format!("Semantic search for \"{query}\""),
+                            result_count: count,
+                        },
+                        payload,
+                        keys,
+                    )
+                }
+                Err(error) => (
+                    AgentSearchStep {
+                        tool: "semantic_search_images".to_owned(),
+                        summary: format!("Semantic search failed: {error}"),
+                        result_count: 0,
+                    },
+                    serde_json::json!({"error": error.to_string()}),
+                    Vec::new(),
+                ),
+            }
+        }
+        "filter_files" => {
+            let filter = AgentFilterInput {
+                prefix: args
+                    .get("prefix")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_owned)
+                    .or_else(|| default_prefix.map(str::to_owned)),
+                tags: args
+                    .get("tags")
+                    .and_then(serde_json::Value::as_array)
+                    .map(|items| {
+                        items
+                            .iter()
+                            .filter_map(serde_json::Value::as_str)
+                            .map(str::to_owned)
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+                orientation: args
+                    .get("orientation")
+                    .and_then(serde_json::Value::as_str)
+                    .and_then(|value| serde_json::from_value(serde_json::json!(value)).ok()),
+                only_images: args
+                    .get("only_images")
+                    .and_then(serde_json::Value::as_bool)
+                    .unwrap_or(false),
+                unused_only: args
+                    .get("unused_only")
+                    .and_then(serde_json::Value::as_bool)
+                    .unwrap_or(false),
+                min_width: args
+                    .get("min_width")
+                    .and_then(serde_json::Value::as_i64)
+                    .and_then(|value| i32::try_from(value).ok()),
+                min_size: args.get("min_size").and_then(serde_json::Value::as_i64),
+                max_size: args.get("max_size").and_then(serde_json::Value::as_i64),
+                limit: args
+                    .get("limit")
+                    .and_then(serde_json::Value::as_u64)
+                    .map(|value| value as usize),
+            };
+            let mut summary_parts = Vec::new();
+            if filter.unused_only {
+                summary_parts.push("unused".to_owned());
+            }
+            if let Some(orientation) = filter.orientation {
+                summary_parts.push(format!("{orientation:?}").to_ascii_lowercase());
+            }
+            if let Some(min_width) = filter.min_width {
+                summary_parts.push(format!("width >= {min_width}px"));
+            }
+            if !filter.tags.is_empty() {
+                summary_parts.push(format!("tags: {}", filter.tags.join(", ")));
+            }
+            let summary = if summary_parts.is_empty() {
+                "Filtered files by metadata".to_owned()
+            } else {
+                format!("Filtered files ({})", summary_parts.join(", "))
+            };
+            match toolbox.filter_files(filter).await {
+                Ok(hits) => {
+                    let count = hits.len();
+                    let keys = hits
+                        .iter()
+                        .map(|hit| (hit.file.key.clone(), hit.match_reason.clone()))
+                        .collect();
+                    let payload = serde_json::json!({
+                        "hits": hits.iter().map(compact_hit_json).collect::<Vec<_>>()
+                    });
+                    (
+                        AgentSearchStep {
+                            tool: "filter_files".to_owned(),
+                            summary,
+                            result_count: count,
+                        },
+                        payload,
+                        keys,
+                    )
+                }
+                Err(error) => (
+                    AgentSearchStep {
+                        tool: "filter_files".to_owned(),
+                        summary: format!("Filter failed: {error}"),
+                        result_count: 0,
+                    },
+                    serde_json::json!({"error": error.to_string()}),
+                    Vec::new(),
+                ),
+            }
+        }
+        other => (
+            AgentSearchStep {
+                tool: other.to_owned(),
+                summary: format!("Unknown tool {other}"),
+                result_count: 0,
+            },
+            serde_json::json!({"error": "unknown tool"}),
+            Vec::new(),
+        ),
+    }
+}
+
+fn compact_hit_json(hit: &crate::core::storage::FileSearchHit) -> serde_json::Value {
+    serde_json::json!({
+        "key": hit.file.key,
+        "content_type": hit.file.content_type,
+        "size": hit.file.size,
+        "size_raw": hit.file.size_raw,
+        "width": hit.file.width,
+        "height": hit.file.height,
+        "reference_count": hit.file.reference_count,
+        "ai_caption": hit.file.ai_caption,
+        "ai_description": hit.file.ai_description,
+        "ai_tags": hit.file.ai_tags,
+        "score": hit.score,
+        "match_reason": hit.match_reason,
+    })
 }
 
 #[async_trait]

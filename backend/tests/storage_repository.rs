@@ -111,3 +111,107 @@ async fn file_index_row_preserves_sql_null_empty_and_json_null_distinctions() ->
     .await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn upload_ai_metadata_and_pgvector_cosine_search_rank_matches() -> TestResult {
+    use blog_backend::{
+        core::storage::{AiMetadataUpdate, UploadFile, UploadRepository},
+        database::repository::upload::DieselUploadRepository,
+    };
+    use chrono::Utc;
+
+    let pool = test_pool()?;
+    let repo = DieselUploadRepository::new(pool);
+    let prefix = format!("pgvec-test-{}", Uuid::new_v4());
+    let sunset_id = Uuid::new_v4();
+    let mountain_id = Uuid::new_v4();
+    let sunset_key = format!("{prefix}/sunset.jpg");
+    let mountain_key = format!("{prefix}/mountain.jpg");
+
+    repo.upsert(UploadFile {
+        id: sunset_id,
+        s3_key: sunset_key.clone(),
+        public_url: format!("http://localhost:9000/blog/{sunset_key}"),
+        filename: "sunset.jpg".to_owned(),
+        directory_path: prefix.clone(),
+        content_type: "image/jpeg".to_owned(),
+        byte_size: 4096,
+        width: Some(1600),
+        height: Some(900),
+        blurhash: None,
+        created_by: None,
+        web: None,
+        preview: None,
+        ai_caption: None,
+        ai_description: None,
+        ai_tags: Vec::new(),
+        ai_indexed_at: None,
+    })
+    .await?;
+    repo.upsert(UploadFile {
+        id: mountain_id,
+        s3_key: mountain_key.clone(),
+        public_url: format!("http://localhost:9000/blog/{mountain_key}"),
+        filename: "mountain.jpg".to_owned(),
+        directory_path: prefix.clone(),
+        content_type: "image/jpeg".to_owned(),
+        byte_size: 2048,
+        width: Some(900),
+        height: Some(1200),
+        blurhash: None,
+        created_by: None,
+        web: None,
+        preview: None,
+        ai_caption: None,
+        ai_description: None,
+        ai_tags: Vec::new(),
+        ai_indexed_at: None,
+    })
+    .await?;
+
+    let mut sunset_vec = vec![0.0_f32; 1536];
+    sunset_vec[0] = 1.0;
+    let mut mountain_vec = vec![0.0_f32; 1536];
+    mountain_vec[1] = 1.0;
+
+    let updated = repo
+        .update_ai_metadata(
+            sunset_id,
+            AiMetadataUpdate {
+                caption: Some("Golden coastal sunset".to_owned()),
+                description: Some("Warm ocean horizon at dusk".to_owned()),
+                tags: vec!["sunset".to_owned(), "ocean".to_owned()],
+                embedding: Some(sunset_vec.clone()),
+                indexed_at: Some(Utc::now()),
+            },
+        )
+        .await?
+        .ok_or_else(|| io::Error::other("sunset row missing after update"))?;
+    assert_eq!(updated.ai_caption.as_deref(), Some("Golden coastal sunset"));
+    assert_eq!(updated.ai_tags, vec!["sunset", "ocean"]);
+
+    repo.update_ai_metadata(
+        mountain_id,
+        AiMetadataUpdate {
+            caption: Some("Snowy mountain ridge".to_owned()),
+            description: Some("Alpine summit under blue sky".to_owned()),
+            tags: vec!["mountain".to_owned(), "snow".to_owned()],
+            embedding: Some(mountain_vec),
+            indexed_at: Some(Utc::now()),
+        },
+    )
+    .await?;
+
+    let hits = repo.search_by_embedding(&prefix, &sunset_vec, 5).await?;
+    assert_eq!(hits.len(), 2);
+    assert_eq!(hits[0].listing.file.id, sunset_id);
+    assert!(hits[0].similarity > 0.99);
+    assert!(hits[1].similarity < 0.05);
+
+    let counts = repo.reference_counts(&[sunset_id, mountain_id]).await?;
+    assert!(counts.is_empty());
+
+    repo.delete_by_key(&sunset_key).await?;
+    repo.delete_by_key(&mountain_key).await?;
+    Ok(())
+}

@@ -16,9 +16,11 @@ use crate::{
 
 use super::{
     dto::{
-        CreateFolderRequest, CreateUploadLinkRequest, GenerateBlurhashRequest,
-        GenerateBlurhashResponse, ImportFileRequest, ListFilesQuery, ListFilesResponse,
-        SuccessFlagResponse, UpdateFolderRequest, UploadFileRequest, UploadFileResponse,
+        BatchDeleteRequest, BatchDeleteResponse, CreateFolderRequest, CreateUploadLinkRequest,
+        FileDataResponse, GenerateBlurhashRequest, GenerateBlurhashResponse, ImportFileRequest,
+        IndexFilesRequest, IndexFilesResponse, ListFilesQuery, ListFilesResponse,
+        SearchFilesRequest, SearchFilesResponse, StorageStatsResponse, SuccessFlagResponse,
+        UpdateFileMetadataRequest, UpdateFolderRequest, UploadFileRequest, UploadFileResponse,
         UploadLinkResponse, UploadWithLinkRequest,
     },
     state::StorageState,
@@ -176,6 +178,150 @@ pub async fn upload_file(
         )
         .await?;
     Ok(Json(SuccessResponse::new(upload_response(recorded))))
+}
+
+#[utoipa::path(
+    get,
+    path = "/storage/stats",
+    params(ListFilesQuery),
+    responses(
+        (status = 200, body = SuccessResponse<StorageStatsResponse>),
+        (status = 401, body = crate::error::ErrorEnvelope),
+        (status = 500, body = crate::error::ErrorEnvelope)
+    ),
+    security(("bearerAuth" = [])),
+    tag = "storage",
+    operation_id = "getStorageStats",
+    description = "Return aggregate library metrics: file/image counts, total storage bytes, AI indexing coverage, unused file count, and top AI tags."
+)]
+pub async fn get_stats(
+    _authenticated: AuthenticatedAccount,
+    State(state): State<StorageState>,
+    Query(query): Query<ListFilesQuery>,
+) -> ApiResult<StorageStatsResponse> {
+    let stats = state.service()?.get_stats(query.prefix.as_deref()).await?;
+    Ok(Json(SuccessResponse::new(stats.into())))
+}
+
+#[utoipa::path(
+    post,
+    path = "/storage/search",
+    request_body = SearchFilesRequest,
+    responses(
+        (status = 200, body = SuccessResponse<SearchFilesResponse>),
+        (status = 400, body = crate::error::ErrorEnvelope),
+        (status = 401, body = crate::error::ErrorEnvelope),
+        (status = 500, body = crate::error::ErrorEnvelope)
+    ),
+    security(("bearerAuth" = [])),
+    tag = "storage",
+    operation_id = "searchStorageFiles",
+    description = "Search uploaded files and images using keyword, pgvector semantic, hybrid, or multi-step agentic AI search with optional metadata filters."
+)]
+pub async fn search_files(
+    _authenticated: AuthenticatedAccount,
+    State(state): State<StorageState>,
+    JsonBody(request): JsonBody<SearchFilesRequest>,
+) -> ApiResult<SearchFilesResponse> {
+    let result = state.service()?.search_files(request.into()).await?;
+    Ok(Json(SuccessResponse::new(result.into())))
+}
+
+#[utoipa::path(
+    post,
+    path = "/storage/index",
+    request_body = IndexFilesRequest,
+    responses(
+        (status = 200, body = SuccessResponse<IndexFilesResponse>),
+        (status = 400, body = crate::error::ErrorEnvelope),
+        (status = 401, body = crate::error::ErrorEnvelope),
+        (status = 404, body = crate::error::ErrorEnvelope),
+        (status = 500, body = crate::error::ErrorEnvelope)
+    ),
+    security(("bearerAuth" = [])),
+    tag = "storage",
+    operation_id = "indexStorageFiles",
+    description = "Run AI vision captioning, tagging, and pgvector embedding indexing on one file or a batch of unindexed images."
+)]
+pub async fn index_files(
+    _authenticated: AuthenticatedAccount,
+    State(state): State<StorageState>,
+    JsonBody(request): JsonBody<IndexFilesRequest>,
+) -> ApiResult<IndexFilesResponse> {
+    let result = state
+        .service()?
+        .index_files(
+            request.id,
+            request.key.as_deref(),
+            request.prefix.as_deref(),
+            request.force,
+            request.limit.unwrap_or(20),
+        )
+        .await?;
+    Ok(Json(SuccessResponse::new(result.into())))
+}
+
+#[utoipa::path(
+    patch,
+    path = "/storage/metadata",
+    request_body = UpdateFileMetadataRequest,
+    responses(
+        (status = 200, body = SuccessResponse<FileDataResponse>),
+        (status = 400, body = crate::error::ErrorEnvelope),
+        (status = 401, body = crate::error::ErrorEnvelope),
+        (status = 404, body = crate::error::ErrorEnvelope),
+        (status = 500, body = crate::error::ErrorEnvelope)
+    ),
+    security(("bearerAuth" = [])),
+    tag = "storage",
+    operation_id = "updateStorageFileMetadata",
+    description = "Update a file's AI caption, description, and search tags and refresh its pgvector search embedding."
+)]
+pub async fn update_file_metadata(
+    _authenticated: AuthenticatedAccount,
+    State(state): State<StorageState>,
+    JsonBody(request): JsonBody<UpdateFileMetadataRequest>,
+) -> ApiResult<FileDataResponse> {
+    let updated = state
+        .service()?
+        .update_file_metadata(
+            request.id,
+            request.key.as_deref(),
+            request.ai_caption,
+            request.ai_description,
+            request.ai_tags,
+        )
+        .await?;
+    Ok(Json(SuccessResponse::new(updated.into())))
+}
+
+#[utoipa::path(
+    post,
+    path = "/storage/batch-delete",
+    request_body = BatchDeleteRequest,
+    responses(
+        (status = 200, body = SuccessResponse<BatchDeleteResponse>),
+        (status = 400, body = crate::error::ErrorEnvelope),
+        (status = 401, body = crate::error::ErrorEnvelope),
+        (status = 500, body = crate::error::ErrorEnvelope)
+    ),
+    security(("bearerAuth" = [])),
+    tag = "storage",
+    operation_id = "batchDeleteStorageFiles",
+    description = "Delete multiple files in one request, skipping any still referenced by published or draft content and reporting per-key results."
+)]
+pub async fn batch_delete_files(
+    _authenticated: AuthenticatedAccount,
+    State(state): State<StorageState>,
+    JsonBody(request): JsonBody<BatchDeleteRequest>,
+) -> ApiResult<BatchDeleteResponse> {
+    if request.keys.is_empty() {
+        return Err(AppError::InvalidInput(
+            "At least one file key is required".to_owned(),
+        ));
+    }
+    let result = state.service()?.batch_delete_files(&request.keys).await?;
+    Ok(Json(SuccessResponse::new(result.into())))
 }
 
 #[utoipa::path(

@@ -4,7 +4,10 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use async_trait::async_trait;
 use blog_backend::{
     core::storage::{
-        ObjectEntry, ObjectListing, ObjectStore, StorageService, UploadFile, UploadListing,
+        AgentSearchStep, AgenticSearchOutput, AgenticSearchPlanner, AgenticSearchSelection,
+        AiMetadataUpdate, FileSearchQuery, ImageAnalysis, ImageEmbeddingProvider,
+        ImageVisionAnalyzer, ObjectEntry, ObjectListing, ObjectStore, SearchMode,
+        SemanticCandidate, StorageAgentToolbox, StorageService, UploadFile, UploadListing,
         UploadRepository, VariantKind,
     },
     error::AppError,
@@ -218,6 +221,10 @@ async fn recording_an_existing_object_keeps_the_stored_row() {
                 created_by: None,
                 web: None,
                 preview: None,
+                ai_caption: None,
+                ai_description: None,
+                ai_tags: Vec::new(),
+                ai_indexed_at: None,
             },
             at(10),
         )
@@ -390,6 +397,8 @@ async fn generate_blurhash_reads_the_stored_image() {
 struct MemoryState {
     files: Vec<UploadFile>,
     created_at: std::collections::HashMap<String, chrono::DateTime<chrono::Utc>>,
+    embeddings: std::collections::HashMap<uuid::Uuid, Vec<f32>>,
+    referenced: std::collections::HashSet<uuid::Uuid>,
 }
 
 #[derive(Default)]
@@ -491,12 +500,71 @@ impl UploadRepository for MemoryUploads {
         Ok(Vec::new())
     }
 
-    async fn delete_by_key(&self, _key: &str) -> Result<(), AppError> {
+    async fn delete_by_key(&self, key: &str) -> Result<(), AppError> {
+        let mut state = self.state();
+        state.files.retain(|file| file.s3_key != key);
         Ok(())
     }
 
-    async fn is_referenced(&self, _id: uuid::Uuid) -> Result<bool, AppError> {
-        Ok(false)
+    async fn is_referenced(&self, id: uuid::Uuid) -> Result<bool, AppError> {
+        Ok(self.state().referenced.contains(&id))
+    }
+
+    async fn update_ai_metadata(
+        &self,
+        id: uuid::Uuid,
+        update: AiMetadataUpdate,
+    ) -> Result<Option<UploadFile>, AppError> {
+        let mut state = self.state();
+        let Some(file) = state.files.iter_mut().find(|file| file.id == id) else {
+            return Ok(None);
+        };
+        file.ai_caption = update.caption;
+        file.ai_description = update.description;
+        file.ai_tags = update.tags;
+        file.ai_indexed_at = update.indexed_at;
+        let updated = file.clone();
+        if let Some(embedding) = update.embedding {
+            state.embeddings.insert(id, embedding);
+        }
+        Ok(Some(updated))
+    }
+
+    async fn search_by_embedding(
+        &self,
+        _directory: &str,
+        embedding: &[f32],
+        limit: usize,
+    ) -> Result<Vec<SemanticCandidate>, AppError> {
+        let state = self.state();
+        let mut out = Vec::new();
+        for file in &state.files {
+            let Some(stored) = state.embeddings.get(&file.id) else {
+                continue;
+            };
+            let dot: f32 = stored.iter().zip(embedding).map(|(a, b)| a * b).sum();
+            let norm_a = stored.iter().map(|v| v * v).sum::<f32>().sqrt();
+            let norm_b = embedding.iter().map(|v| v * v).sum::<f32>().sqrt();
+            let sim = if norm_a > 0.0 && norm_b > 0.0 {
+                (dot / (norm_a * norm_b)).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            out.push(SemanticCandidate {
+                listing: UploadListing {
+                    created_at: state
+                        .created_at
+                        .get(&file.s3_key)
+                        .copied()
+                        .unwrap_or_else(Utc::now),
+                    file: file.clone(),
+                },
+                similarity: sim,
+            });
+        }
+        out.sort_by(|a, b| b.similarity.total_cmp(&a.similarity));
+        out.truncate(limit);
+        Ok(out)
     }
 
     async fn rename_prefix(
@@ -547,6 +615,10 @@ async fn generate_blurhash_saves_the_hash_on_the_upload() {
         created_by: Some(owner),
         web: None,
         preview: None,
+        ai_caption: None,
+        ai_description: None,
+        ai_tags: Vec::new(),
+        ai_indexed_at: None,
     });
     let service = StorageService::new(store, "https://cdn.example.test", CancellationToken::new())
         .with_uploads(uploads.clone());
@@ -736,4 +808,174 @@ async fn small_upload_keeps_only_the_original_and_preview_falls_back() {
     let asset = uploads.state().files[0].asset();
     assert_eq!(asset.web_url, None);
     assert_eq!(asset.preview_url, None);
+}
+
+struct StubVision;
+
+#[async_trait]
+impl ImageVisionAnalyzer for StubVision {
+    async fn analyze_image(
+        &self,
+        _bytes: &[u8],
+        _content_type: &str,
+        filename: &str,
+        _directory: &str,
+    ) -> Result<ImageAnalysis, AppError> {
+        if filename.contains("sunset") {
+            Ok(ImageAnalysis {
+                caption: "Golden sunset over ocean cliffs".to_owned(),
+                description: "Warm amber sunlight over Pacific waves.".to_owned(),
+                tags: vec!["sunset".to_owned(), "ocean".to_owned(), "warm".to_owned()],
+            })
+        } else {
+            Ok(ImageAnalysis {
+                caption: "Snowy mountain ridge".to_owned(),
+                description: "Crisp alpine peaks covered in snow.".to_owned(),
+                tags: vec!["mountain".to_owned(), "snow".to_owned()],
+            })
+        }
+    }
+}
+
+struct StubEmbeddings;
+
+#[async_trait]
+impl ImageEmbeddingProvider for StubEmbeddings {
+    async fn generate_embedding(&self, text: &str) -> Result<Vec<f32>, AppError> {
+        let lower = text.to_ascii_lowercase();
+        let sunset_score = if lower.contains("sunset") || lower.contains("ocean") || lower.contains("warm") {
+            1.0
+        } else {
+            0.0
+        };
+        let mountain_score = if lower.contains("mountain") || lower.contains("snow") || lower.contains("alpine") {
+            1.0
+        } else {
+            0.0
+        };
+        Ok(vec![sunset_score, mountain_score, 0.1])
+    }
+}
+
+struct StubAgentPlanner;
+
+#[async_trait]
+impl AgenticSearchPlanner for StubAgentPlanner {
+    async fn search(
+        &self,
+        query: &str,
+        prefix: Option<&str>,
+        toolbox: Arc<dyn StorageAgentToolbox>,
+        _cancellation: CancellationToken,
+    ) -> Result<AgenticSearchOutput, AppError> {
+        let _overview = toolbox.library_overview(prefix).await?;
+        let hits = toolbox.semantic_search(query, prefix, 5).await?;
+        let selections = hits
+            .iter()
+            .map(|hit| AgenticSearchSelection {
+                key: hit.file.key.clone(),
+                reason: "Matched by agent semantic lookup".to_owned(),
+            })
+            .collect();
+        Ok(AgenticSearchOutput {
+            answer: format!("Found {} match(es) for {query}.", hits.len()),
+            selections,
+            steps: vec![
+                AgentSearchStep {
+                    tool: "library_overview".to_owned(),
+                    summary: "Checked library folders and stats".to_owned(),
+                    result_count: 2,
+                },
+                AgentSearchStep {
+                    tool: "semantic_search_images".to_owned(),
+                    summary: format!("Semantic search for \"{query}\""),
+                    result_count: hits.len(),
+                },
+            ],
+        })
+    }
+}
+
+#[tokio::test]
+async fn upload_auto_indexes_and_supports_semantic_agentic_search_and_batch_delete() {
+    let store = Arc::new(MemoryObjectStore::default());
+    let uploads = Arc::new(MemoryUploads::default());
+    let service = StorageService::new(
+        store.clone(),
+        "https://kevingil.com/media",
+        CancellationToken::new(),
+    )
+    .with_uploads(uploads.clone())
+    .with_vision_analyzer(Arc::new(StubVision))
+    .with_embedding_provider(Arc::new(StubEmbeddings))
+    .with_agentic_search_planner(Arc::new(StubAgentPlanner));
+
+    let sunset = service
+        .put_recorded("photos/coast-sunset.png", "image/png", solid_red_png(), None)
+        .await
+        .unwrap();
+    let mountain = service
+        .put_recorded("photos/alpine-peak.png", "image/png", solid_red_png(), None)
+        .await
+        .unwrap();
+
+    // Mark sunset as referenced so batch delete keeps it and deletes the unused mountain image.
+    uploads.state().referenced.insert(sunset.id.unwrap());
+
+    let stats = service.get_stats(None).await.unwrap();
+    assert_eq!(stats.total_files, 2);
+    assert_eq!(stats.total_images, 2);
+    assert_eq!(stats.indexed_images, 2);
+    assert_eq!(stats.unindexed_images, 0);
+    assert_eq!(stats.unused_files, 1);
+
+    let semantic = service
+        .search_files(FileSearchQuery {
+            query: "warm ocean evening".to_owned(),
+            mode: SearchMode::Semantic,
+            limit: 10,
+            ..FileSearchQuery::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(semantic.hits.len(), 1);
+    assert_eq!(semantic.hits[0].file.key, "photos/coast-sunset.png");
+
+    let agentic = service
+        .search_files(FileSearchQuery {
+            query: "alpine snow".to_owned(),
+            mode: SearchMode::Agentic,
+            limit: 10,
+            ..FileSearchQuery::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(agentic.mode_used, SearchMode::Agentic);
+    assert!(!agentic.fallback_used);
+    assert_eq!(agentic.steps.len(), 2);
+    assert_eq!(agentic.hits[0].file.key, "photos/alpine-peak.png");
+
+    let updated = service
+        .update_file_metadata(
+            mountain.id,
+            None,
+            Some("Updated alpine caption".to_owned()),
+            Some("Snowy summit at dawn".to_owned()),
+            vec!["#Alpine".to_owned(), "Winter Peak".to_owned()],
+        )
+        .await
+        .unwrap();
+    assert_eq!(updated.ai_caption.as_deref(), Some("Updated alpine caption"));
+    assert_eq!(updated.ai_tags, vec!["alpine", "winter-peak"]);
+
+    let deleted = service
+        .batch_delete_files(&[
+            "photos/coast-sunset.png".to_owned(),
+            "photos/alpine-peak.png".to_owned(),
+        ])
+        .await
+        .unwrap();
+    assert_eq!(deleted.deleted, vec!["photos/alpine-peak.png"]);
+    assert_eq!(deleted.failed.len(), 1);
+    assert_eq!(deleted.failed[0].key, "photos/coast-sunset.png");
 }
